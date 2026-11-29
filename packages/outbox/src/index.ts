@@ -481,6 +481,137 @@ export async function relayOnce(
 }
 
 /**
+ * drizzle's db.execute returns a driver-specific shape: postgres-js yields a
+ * RowList (array-like); node-postgres yields { rows }. Normalise to an array.
+ */
+function rowsOf(res: unknown): Record<string, unknown>[] {
+  if (Array.isArray(res)) return res as Record<string, unknown>[];
+  const r = (res as { rows?: unknown }).rows;
+  return Array.isArray(r) ? (r as Record<string, unknown>[]) : [];
+}
+
+export interface RelayHealth {
+  /** _outbox.messages has RLS enabled or FORCED — a NOBYPASSRLS relay role is blind. */
+  rlsEnforced: boolean;
+  /** Unpublished rows visible to THIS db role (0 when RLS hides them — see rlsEnforced). */
+  backlog: number;
+  /** Age of the oldest unpublished row visible to this role, or null when none. */
+  oldestUnpublishedSeconds: number | null;
+  /** Short stable labels for the alarms raised this probe. */
+  alarms: string[];
+}
+
+export const DEFAULT_RELAY_BACKLOG_ALARM_SEC = 900;
+
+/**
+ * One-shot relay health probe. RLS drift on `_outbox.messages` (the table being
+ * FORCE RLS'd while the relay role is NOBYPASSRLS) makes relayOnce select ZERO
+ * rows every cycle WITH NO ERROR — the exact failure that stalled a production
+ * pilot's CRM outbox silently for 8 days (65k→77k unpublished, incl. audit
+ * events). A backlog-count alarm alone cannot catch that: the blind relay role
+ * also counts zero. So this probe reads the CATALOG (RLS-independent) to detect
+ * enforced RLS directly, AND — for ordinary poison-row / broker stalls where
+ * rows ARE visible — alarms on the oldest unpublished row's age. Pure read;
+ * never throws; a failed probe is itself captured, not propagated.
+ */
+export async function checkRelayHealth(
+  db: DrizzleTx,
+  service = process.env.SERVICE_NAME ?? "service",
+  backlogAlarmSec = Number(process.env.OUTBOX_RELAY_BACKLOG_ALARM_SEC ?? DEFAULT_RELAY_BACKLOG_ALARM_SEC),
+): Promise<RelayHealth> {
+  const health: RelayHealth = { rlsEnforced: false, backlog: 0, oldestUnpublishedSeconds: null, alarms: [] };
+  try {
+    // Catalog read — visible regardless of row-level security, so it detects a
+    // blind relay even when the data rows themselves are hidden from this role.
+    const cat = await db.execute(sql`
+      select c.relrowsecurity as rls, c.relforcerowsecurity as force
+      from pg_class c
+      where c.oid = to_regclass('_outbox.messages')
+    `);
+    const catRow = rowsOf(cat)[0];
+    if (catRow) {
+      const rls = catRow.rls === true || catRow.rls === "t";
+      const force = catRow.force === true || catRow.force === "t";
+      if (rls || force) {
+        health.rlsEnforced = true;
+        health.alarms.push("rls_enforced");
+        // THE decisive alarm for this defect class. A NOBYPASSRLS relay role
+        // under (FORCE) RLS on _outbox.messages is structurally blind: it will
+        // publish nothing, forever, with no error. Recovery = re-run the
+        // service's `NNNN_outbox_messages_drop_rls.sql` migration.
+        captureError(
+          new Error(
+            `_outbox.messages has row-level security enforced (rls=${rls}, force=${force}); ` +
+            `the relay role cannot see unpublished rows — the publisher is silently stalled`,
+          ),
+          { service, event: "outbox_relay_rls_enforced" },
+        );
+      }
+    }
+
+    // Backlog age (as the relay role). Catches poison-row / broker stalls where
+    // rows ARE visible. Under enforced RLS this reads 0/null (that blindness is
+    // precisely why the catalog check above exists).
+    const b = await db.execute(sql`
+      select count(*)::int as backlog,
+             extract(epoch from (now() - min(created_at)))::float as age_sec
+      from _outbox.messages
+      where published_at is null
+    `);
+    const bRow = rowsOf(b)[0];
+    if (bRow) {
+      health.backlog = Number(bRow.backlog ?? 0);
+      const age = bRow.age_sec;
+      health.oldestUnpublishedSeconds = age == null ? null : Number(age);
+      if (health.oldestUnpublishedSeconds != null && health.oldestUnpublishedSeconds > backlogAlarmSec) {
+        health.alarms.push("backlog_stalled");
+        captureError(
+          new Error(
+            `outbox relay backlog stalled: ${health.backlog} unpublished, ` +
+            `oldest ${Math.round(health.oldestUnpublishedSeconds)}s old (> ${backlogAlarmSec}s threshold)`,
+          ),
+          { service, event: "outbox_relay_backlog_stalled" },
+        );
+      }
+    }
+
+    // Heartbeat: a healthy relay still leaves a periodic, greppable trace of its
+    // depth — "no alarm" then reads differently from "the probe never ran".
+    // eslint-disable-next-line no-console
+    console.log(JSON.stringify({
+      level: "info", event: "outbox_relay_health", service,
+      rlsEnforced: health.rlsEnforced, backlog: health.backlog,
+      oldestUnpublishedSeconds: health.oldestUnpublishedSeconds,
+    }));
+  } catch (err) {
+    // The probe must never destabilise the relay; a failed probe is captured, not thrown.
+    captureError(err, { service, event: "outbox_relay_health_check_failed" });
+  }
+  return health;
+}
+
+/**
+ * Run checkRelayHealth on an interval. `.unref()`'d so it never keeps the
+ * process alive and callers need not manage its lifecycle. `intervalMs <= 0`
+ * (e.g. OUTBOX_RELAY_HEALTH_INTERVAL_MS=0) disables it and returns undefined.
+ */
+export function startRelayHealthCheck(
+  db: DrizzleTx,
+  service = process.env.SERVICE_NAME ?? "service",
+  intervalMs = Number(process.env.OUTBOX_RELAY_HEALTH_INTERVAL_MS ?? 60_000),
+): NodeJS.Timeout | undefined {
+  if (!(intervalMs > 0)) return undefined;
+  let running = false;
+  const t = setInterval(() => {
+    if (running) return;
+    running = true;
+    void checkRelayHealth(db, service).finally(() => { running = false; });
+  }, intervalMs);
+  t.unref?.();
+  return t;
+}
+
+/**
  * Run relayOnce on an interval. Never rethrows: a failing cycle is logged +
  * captured and the loop continues (the old copies rethrew here, which produced
  * an uncaught exception that could kill the relay).
@@ -492,6 +623,9 @@ export function startRelay(db: DrizzleTx, queue: Queue, intervalMs = 500, servic
   // rows and pile more in-flight SendMessage calls onto an already-saturated
   // socket pool — the runaway that exhausted the pool under load.
   let running = false;
+  // OBSERVABILITY: an RLS/poison/broker stall is otherwise invisible for days
+  // (see checkRelayHealth). Fire-and-forget, self-unref'ing; interval <= 0 disables.
+  startRelayHealthCheck(db, service);
   return setInterval(() => {
     if (running) return;
     running = true;
