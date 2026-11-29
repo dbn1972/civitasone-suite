@@ -48,4 +48,24 @@ describe("outbox RLS re-force regression lock", () => {
     // And it must explicitly assert the off-state.
     expect(PARTITION).toMatch(/_outbox\.messages[\s\S]*?DISABLE ROW LEVEL SECURITY/);
   });
+
+  it("invokes the sweep in the per-service loop tail: after the [ABORT] break, before the summary", () => {
+    // Structural guard: a source-text check alone can't catch the sweep being
+    // moved into the per-file loop, hoisted out of the outer loop, or left as a
+    // dead call. Pin its position relative to known landmarks instead.
+    const posBreak = MIGRATE_ALL.indexOf("break;");
+    const posAbort = MIGRATE_ALL.indexOf("[ABORT]");
+    const posSweep = MIGRATE_ALL.indexOf("input: OUTBOX_RLS_OFF_SQL");
+    const posSummary = MIGRATE_ALL.indexOf("Migration summary");
+    expect(posBreak).toBeGreaterThan(-1);
+    expect(posAbort).toBeGreaterThan(-1);
+    expect(posSweep).toBeGreaterThan(-1);
+    expect(posSummary).toBeGreaterThan(-1);
+    // After the mid-chain abort (so it runs even when a service aborts)...
+    expect(posSweep).toBeGreaterThan(posBreak);
+    expect(posSweep).toBeGreaterThan(posAbort);
+    // ...and before the end-of-run summary (so it is still inside the svc loop,
+    // not hoisted past the loop as a run-once call).
+    expect(posSweep).toBeLessThan(posSummary);
+  });
 });
