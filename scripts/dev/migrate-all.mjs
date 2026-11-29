@@ -134,6 +134,21 @@ let applied = 0;
 let skipped = 0;
 let errors  = 0;
 
+// Idempotent "ensure the transactional-outbox relay table is NOT RLS-forced".
+// Mirrors every service's *_outbox_messages_drop_rls.sql. Safe on any DB and a
+// no-op when the service has no _outbox table. See the OUTBOX-RLS GUARANTEE note
+// in the loop below for why this exists.
+const OUTBOX_RLS_OFF_SQL = `
+SET lock_timeout='5s';
+DO $outbox_rls_off$ BEGIN
+  IF to_regclass('_outbox.messages') IS NULL THEN RETURN; END IF;
+  EXECUTE 'DROP POLICY IF EXISTS tenant_isolation ON _outbox.messages';
+  EXECUTE 'DROP POLICY IF EXISTS tenant_isolation_policy ON _outbox.messages';
+  EXECUTE 'ALTER TABLE _outbox.messages NO FORCE ROW LEVEL SECURITY';
+  EXECUTE 'ALTER TABLE _outbox.messages DISABLE ROW LEVEL SECURITY';
+END $outbox_rls_off$;
+`;
+
 for (const svc of SERVICES) {
   const migrationsDir = join(ROOT, "services", svc.name, "migrations");
   if (!existsSync(migrationsDir)) {
@@ -184,6 +199,24 @@ for (const svc of SERVICES) {
         break;
       }
     }
+  }
+
+  // OUTBOX-RLS GUARANTEE (fixes the recurring silent relay stall). The early
+  // rls/partition migrations ENABLE+FORCE RLS on _outbox.messages before a later
+  // *_outbox_messages_drop_rls.sql drops it. Because this script replays every
+  // migration each run (no applied-tracking) and aborts a service mid-chain on
+  // the first error (the break above), a DB can be left with _outbox.messages
+  // still FORCE-RLS'd — and a NOBYPASSRLS relay role then goes silently blind
+  // (see packages/outbox checkRelayHealth). Re-assert RLS-off for every service
+  // AFTER its migrations, INCLUDING after an [ABORT], so no run ever leaves the
+  // relay blind. Idempotent; no-op when the service has no _outbox table.
+  try {
+    const invRls = psqlInvocation(svc.db);
+    execFileSync(invRls.file, invRls.args, { input: OUTBOX_RLS_OFF_SQL, stdio: ["pipe", "pipe", "pipe"], env: invRls.env });
+    console.log(`[outbox-rls] ${svc.name}: _outbox.messages RLS asserted off`);
+  } catch (err) {
+    const msg = (err.stderr?.toString() || err.stdout?.toString() || err.message || "").trim().slice(0, 200);
+    console.error(`[outbox-rls] ${svc.name}: WARN could not assert outbox RLS off: ${msg}`);
   }
 }
 

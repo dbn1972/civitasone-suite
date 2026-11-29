@@ -121,23 +121,18 @@ END $$;
 CREATE INDEX IF NOT EXISTS idx_outbox_unpublished
   ON _outbox.messages(created_at) WHERE published_at IS NULL;
 
--- Step 7: Re-enable RLS on partitioned table (uses service-specific current_tenant fn)
--- NOTE: Uncomment and adjust the current_tenant function name for your service.
--- Common patterns:
---   analytics: current_setting('app.tenant_id')::uuid
---   identity:  users.current_tenant_id()
---   hrms:      employee.current_tenant_id()
---   workflow:   workflow.current_tenant_id()
---   Most others: current_setting('app.tenant_id')::uuid
-
-ALTER TABLE _outbox.messages ENABLE ROW LEVEL SECURITY;
-ALTER TABLE _outbox.messages FORCE ROW LEVEL SECURITY;
+-- Step 7: Ensure _outbox.messages RLS stays OFF (it is an internal relay table).
+-- DO NOT force RLS here. _outbox.messages is polled cross-tenant by a
+-- NOBYPASSRLS relay role with no app.tenant_id GUC; ENABLE/FORCE RLS makes the
+-- relay see zero rows and the publisher stalls silently (production incident
+-- 2026-11, multiple service DBs). Tenant isolation is enforced on DOMAIN tables
+-- at insert time and again in consumers via runWithTenant, never on the relay
+-- table itself. Re-partitioning drops policies, which is the desired end state
+-- here, so we explicitly assert RLS-off rather than re-applying a policy.
 DROP POLICY IF EXISTS tenant_isolation_policy ON _outbox.messages;
 DROP POLICY IF EXISTS tenant_isolation ON _outbox.messages;
-CREATE POLICY tenant_isolation_policy ON _outbox.messages
-  FOR ALL
-  USING (tenant_id = current_setting('app.tenant_id')::uuid)
-  WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);
+ALTER TABLE _outbox.messages NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE _outbox.messages DISABLE ROW LEVEL SECURITY;
 
 -- Step 8: Helper function to auto-create partitions 3 months ahead
 -- Call this monthly (e.g., via pg_cron or application scheduler).
