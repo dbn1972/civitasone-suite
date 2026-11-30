@@ -334,6 +334,34 @@ export function idempotentId(ctx: { idempotencyKey?: string; tenantId?: string }
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
+/**
+ * P0-1 (queue/idempotency): deterministic messageId for a state-change command
+ * publish, so a client retry dedupes at the consumer (`_inbox` / command_results
+ * keyed on message_id) instead of creating a duplicate that only a DB unique
+ * constraint can (noisily) reject. Companion to idempotentId() above.
+ *
+ * Precedence:
+ *   1. explicit client idempotency key (x-idempotency-key) -> idempotentId(ctx)
+ *      (tenant-scoped; same key => same id across distinct correlation ids).
+ *   2. else a stable hash of (tenant, entity, action, correlationId): a retried
+ *      HTTP request reuses its x-correlation-id so it collapses to one effect,
+ *      while genuinely distinct operations keep their own correlation id and
+ *      stay distinct (not silently swallowed).
+ * The ctx param is structural so command contexts that are not a full
+ * RequestContext (e.g. parks-service CommandCtx, which carries no
+ * idempotencyKey) still get the correlationId fallback.
+ */
+export function commandMessageId(
+  ctx: { idempotencyKey?: string; tenantId?: string; correlationId?: string },
+  entity: string,
+  action: string,
+): string {
+  if (ctx.idempotencyKey) return idempotentId(ctx);
+  const scoped = `${ctx.tenantId ?? ""}:${entity}:${action}:${ctx.correlationId ?? ""}`;
+  const h = cryptoCreateHash("sha256").update(scoped).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
 export function hasAnyRole(ctx: RequestContext, required: string[]): boolean {
   return required.some((r) => ctx.roles.includes(r));
 }

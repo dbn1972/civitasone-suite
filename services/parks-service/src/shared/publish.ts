@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { commandMessageId } from "@civitasone/auth";
 import { queue } from "./infra.js";
 
 export interface Accepted {
@@ -20,7 +20,7 @@ export async function publishCommand(
   payload: Record<string, unknown>,
 ): Promise<Accepted> {
   await queue.publish(type, {
-    messageId: randomUUID(),
+    messageId: commandMessageId(ctx, id, type),
     type,
     tenantId: ctx.tenantId,
     actorId: ctx.actorId,
