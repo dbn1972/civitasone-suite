@@ -91,8 +91,21 @@ export async function rtiRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/legal/rti/applications/:id/appeals/:appealId/order", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, APPELLATE_ROLES);
+    const { id } = idParam.parse(req.params);
     const { appealId } = appealIdParam.parse(req.params);
     const body = appealOrderBody.parse(req.body);
+    // RTI lifecycle E2E gap: a repeat decision must fail SYNCHRONOUSLY with 409,
+    // not return 202 and then be silently dropped by the consumer (where it
+    // throws NonRetryableError -> DLQ and the client, already 202'd, never learns
+    // the second decision was rejected). Pre-check the appeal state here, mirroring
+    // the consumer-side guard (orderStatus !== "pending").
+    const application = await queries.getApplication(ctx.tenantId, id);
+    if (!application) throw new HttpError(404, "NOT_FOUND", "rti application not found");
+    const appeal = application.appeals.find((a) => a.id === appealId);
+    if (!appeal) throw new HttpError(404, "NOT_FOUND", "appeal not found");
+    if (appeal.orderStatus !== "pending") {
+      throw new HttpError(409, "APPEAL_ALREADY_DECIDED", `appeal is ${appeal.orderStatus}; only a pending appeal can be decided`);
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.decideAppeal(ctx, appealId, body));
   });
 

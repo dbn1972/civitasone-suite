@@ -291,6 +291,52 @@ describe("RTI routes + consumer integration", () => {
     expect(rows[0]!.decidedBy).toBe(ACTOR_B);
   });
 
+  it("a repeat appellate decision is rejected synchronously (409), not 202-then-silently-dropped", async () => {
+    const q = wireTenantAwareQueue(new MemoryQueue());
+    registerRtiConsumers(q);
+    await q.start();
+    const appId = randomUUID();
+    const appealId = randomUUID();
+    await q.publish(COMMANDS.rtiApplicationCreate, {
+      messageId: randomUUID(), type: COMMANDS.rtiApplicationCreate,
+      tenantId: TENANT_A, actorId: ACTOR_A, correlationId: "rpt1", schemaVersion: "1.0",
+      payload: { id: appId, tenantId: TENANT_A, applicationNo: "RTI-RPT-1", applicantName: "P", subject: "s", requestText: "r" },
+    });
+    await drainOrFail(q);
+    await q.publish(COMMANDS.rtiAppealFile, {
+      messageId: randomUUID(), type: COMMANDS.rtiAppealFile,
+      tenantId: TENANT_A, actorId: ACTOR_A, correlationId: "rpt2", schemaVersion: "1.0",
+      payload: { appealId, applicationId: appId, tenantId: TENANT_A, tier: "first", appellateAuthority: "FAA", grounds: "no response" },
+    });
+    await drainOrFail(q);
+
+    const HA = { authorization: `Bearer ${token(["rti_appellate"], TENANT_A, ACTOR_B)}`, "content-type": "application/json" };
+    const order = (aid: string) =>
+      app.inject({
+        method: "POST",
+        url: `/v1/legal/rti/applications/${appId}/appeals/${aid}/order`,
+        headers: HA,
+        payload: { orderStatus: "allowed", orderText: "disclose" },
+      });
+
+    // a non-existent appeal is a synchronous 404, not an accepted 202
+    expect((await order(randomUUID())).statusCode).toBe(404);
+
+    // first decision: accepted (202), then applied by the consumer
+    expect((await order(appealId)).statusCode).toBe(202);
+    await drainOrFail(q);
+    const rows = await runWithTenant(TENANT_A, () =>
+      db.transaction((tx) => tx.select().from(rtiAppeals).where(eq(rtiAppeals.id, appealId))),
+    );
+    expect(rows[0]!.orderStatus).toBe("allowed");
+
+    // repeat decision: now rejected SYNCHRONOUSLY with 409 (not 202 + silent drop)
+    const repeat = await order(appealId);
+    expect(repeat.statusCode).toBe(409);
+    expect(repeat.json().code).toBe("APPEAL_ALREADY_DECIDED");
+    await q.stop();
+  });
+
   it("second appeal carries NO disposal deadline; the first appeal keeps its §19(6) deadline", async () => {
     // APP_APPEAL already has a DISPOSED first appeal (APPEAL_1 was decided above),
     // so a second appeal is now competent.
@@ -387,7 +433,7 @@ describe("RTI routes + consumer integration", () => {
     expect((await post(`/v1/legal/rti/applications/${APP_1}/additional-fee`, { additionalFee: 40 })).statusCode).toBe(202);
     expect((await post(`/v1/legal/rti/applications/${APP_1}/respond`, { decision: "partial", responseText: "partial disclosure", exemptions: [{ section: "8(1)(j)", justification: "personal info" }] })).statusCode).toBe(202);
     expect((await post(`/v1/legal/rti/applications/${APP_1}/appeals`, { tier: "first", appellateAuthority: "FAA", grounds: "delay" })).statusCode).toBe(202);
-    expect((await post(`/v1/legal/rti/applications/${APP_1}/appeals/${randomUUID()}/order`, { orderStatus: "allowed", orderText: "disclose" }, HA)).statusCode).toBe(202);
+    // appeal-order 404/202/409 is covered by the dedicated repeat-decision test above.
     expect((await post(`/v1/legal/rti/disclosures`, { category: "budget", description: "annual budget published" })).statusCode).toBe(202);
   });
 
