@@ -543,6 +543,11 @@ function svc(name, port, dbUser, dbName, extra = {}, opts = {}) {
     max_restarts: 10,
     ...(opts.graceful ? GRACEFUL_LIFECYCLE : {}),
     env: {
+      // OBS-ATTR: unify service identity with the queue bus (bus.ts derives
+      // `services/<name>-service` from pm_exec_path when SERVICE_NAME is unset);
+      // setting it to the SAME value is a no-op for queue names (perServiceQueueName)
+      // but gives the outbox relay health alarm a real service label instead of "service".
+      SERVICE_NAME: `${name}-service`,
       NODE_ENV: RUNTIME_NODE_ENV,
       PORT: port,
       ...AUTH_ENV,
@@ -569,6 +574,10 @@ function worker(name, dbUser, dbName, extra = {}, scriptFile = "dist/worker.js",
     max_restarts: 10,
     ...(opts.graceful ? GRACEFUL_LIFECYCLE : {}),
     env: {
+      // OBS-ATTR: same service id as the app + the queue bus path-derivation
+      // (`<name>-service`), so the relay health alarm attributes drift to the
+      // service, and app/worker stay on the same per-service queues.
+      SERVICE_NAME: `${name}-service`,
       NODE_ENV: RUNTIME_NODE_ENV,
       ...AUTH_ENV,
       INTERNAL_SERVICE_SECRET,
