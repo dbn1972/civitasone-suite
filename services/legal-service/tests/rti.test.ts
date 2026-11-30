@@ -322,8 +322,18 @@ describe("RTI routes + consumer integration", () => {
     // a non-existent appeal is a synchronous 404, not an accepted 202
     expect((await order(randomUUID())).statusCode).toBe(404);
 
-    // first decision: accepted (202), then applied by the consumer
+    // the appeal is still pending -> the route accepts the first decision (202)
     expect((await order(appealId)).statusCode).toBe(202);
+
+    // Apply the decision the way the worker consumer would. app.inject publishes
+    // to the app's OWN queue (not this test's `q`), so — exactly like the
+    // maker-checker test above — drive the consumer on `q` directly. ACTOR_B is
+    // the decider and ACTOR_A filed the appeal, so the maker-checker guard passes.
+    await q.publish(COMMANDS.rtiAppealOrder, {
+      messageId: randomUUID(), type: COMMANDS.rtiAppealOrder,
+      tenantId: TENANT_A, actorId: ACTOR_B, correlationId: "rpt3", schemaVersion: "1.0",
+      payload: { appealId, tenantId: TENANT_A, orderStatus: "allowed", orderText: "disclose" },
+    });
     await drainOrFail(q);
     const rows = await runWithTenant(TENANT_A, () =>
       db.transaction((tx) => tx.select().from(rtiAppeals).where(eq(rtiAppeals.id, appealId))),
