@@ -377,11 +377,32 @@ function recordRelayFailure(row: { id: string; topic: string; correlationId: str
   relayBackoff.set(row.id, { attempts, nextAt: now + delay, reported });
 }
 
+/**
+ * Resolve this process's service name for relay health / attribution labels.
+ * Mirrors queue-service/src/bus.ts: under pm2, SERVICE_NAME is usually unset and
+ * process.argv[1] is the pm2 wrapper, but pm2 sets pm_exec_path to the app's own
+ * script (.../services/<name>-service/dist/index.js), so derive the name from it.
+ * Keeps relay alarms attributable (e.g. "finance-service") even when the fleet
+ * runs without SERVICE_NAME exported, instead of the opaque literal "service".
+ */
+export function resolveServiceName(): string {
+  const fromPath = (p: string | undefined): string | undefined => {
+    const m = (p ?? "").match(/[/\\]services[/\\]([^/\\]+)[/\\]/);
+    return m ? m[1] : undefined;
+  };
+  return (
+    process.env.SERVICE_NAME ??
+    fromPath(process.env.pm_exec_path) ??
+    fromPath(process.argv[1]) ??
+    "service"
+  );
+}
+
 export async function relayOnce(
   db: DrizzleTx,
   queue: Queue,
   batch = 100,
-  service = process.env.SERVICE_NAME ?? "service",
+  service = resolveServiceName(),
   concurrency = resolveRelayConcurrency(),
 ): Promise<number> {
   const skip = backedOffIds(Date.now());
@@ -516,7 +537,7 @@ export const DEFAULT_RELAY_BACKLOG_ALARM_SEC = 900;
  */
 export async function checkRelayHealth(
   db: DrizzleTx,
-  service = process.env.SERVICE_NAME ?? "service",
+  service = resolveServiceName(),
   backlogAlarmSec = Number(process.env.OUTBOX_RELAY_BACKLOG_ALARM_SEC ?? DEFAULT_RELAY_BACKLOG_ALARM_SEC),
 ): Promise<RelayHealth> {
   const health: RelayHealth = { rlsEnforced: false, backlog: 0, oldestUnpublishedSeconds: null, alarms: [] };
@@ -597,7 +618,7 @@ export async function checkRelayHealth(
  */
 export function startRelayHealthCheck(
   db: DrizzleTx,
-  service = process.env.SERVICE_NAME ?? "service",
+  service = resolveServiceName(),
   intervalMs = Number(process.env.OUTBOX_RELAY_HEALTH_INTERVAL_MS ?? 60_000),
 ): NodeJS.Timeout | undefined {
   if (!(intervalMs > 0)) return undefined;
@@ -616,7 +637,7 @@ export function startRelayHealthCheck(
  * captured and the loop continues (the old copies rethrew here, which produced
  * an uncaught exception that could kill the relay).
  */
-export function startRelay(db: DrizzleTx, queue: Queue, intervalMs = 500, service = process.env.SERVICE_NAME ?? "service"): NodeJS.Timeout {
+export function startRelay(db: DrizzleTx, queue: Queue, intervalMs = 500, service = resolveServiceName()): NodeJS.Timeout {
   // Backpressure: only one cycle runs at a time. Without this guard the fixed
   // interval fires a fresh relayOnce even while the previous one is still waiting
   // on slow or stuck publishes, stacking concurrent batches that each grab 100
