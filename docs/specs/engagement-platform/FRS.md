@@ -1,368 +1,336 @@
 ---
-title: "AI Services (ai-agent and ml) - Functional Requirements Spec"
+title: "Customer Data & Engagement Platform - Functional Requirements (cdp, loyalty, recommendation, journey)"
 doc_type: frs
 status: draft
-owner: AI/ML domain
-segments: []   # segment-agnostic; no segment-specific behaviour found in either service
+owner: Engagement/CDP domain
+segments: []   # segment-agnostic in code; ⚠ ASSUMPTION - verify which segments buy these services (none are catalogued)
 version: 0.1.0
 last_updated: 2026-12-01
 grounded_in:
-  - services/ai-agent-service/src/app.ts
-  - services/ai-agent-service/src/worker.ts
-  - services/ai-agent-service/src/topics.ts
-  - services/ai-agent-service/.env.example
-  - services/ai-agent-service/migrations/0001_ai_agent_foundation.sql
-  - services/ai-agent-service/migrations/0002_ai_agent_sprint2.sql
-  - services/ai-agent-service/src/shared/roles.ts
-  - services/ai-agent-service/src/modules/chat/routes.ts
-  - services/ai-agent-service/src/modules/chat/consumer.ts
-  - services/ai-agent-service/src/modules/chat/domain.ts
-  - services/ai-agent-service/src/modules/copilot/routes.ts
-  - services/ai-agent-service/src/modules/copilot/consumer.ts
-  - services/ai-agent-service/src/modules/copilot/suggest-domain.ts
-  - services/ai-agent-service/src/modules/agents/routes.ts
-  - services/ai-agent-service/src/modules/agents/consumer.ts
-  - services/ai-agent-service/src/modules/agents/orchestration-domain.ts
-  - services/ai-agent-service/src/modules/tools/README.md
-  - services/ai-agent-service/src/modules/tools/routes.ts
-  - services/ai-agent-service/src/modules/guardrails/domain.ts
-  - services/ai-agent-service/src/modules/guardrails/injection-domain.ts
-  - services/ai-agent-service/src/modules/governance/quality-routes.ts
-  - services/ai-agent-service/src/modules/governance/quality-domain.ts
-  - services/ai-agent-service/src/modules/protocols/README.md
-  - services/ml-service/src/app.ts
-  - services/ml-service/src/worker.ts
-  - services/ml-service/src/topics.ts
-  - services/ml-service/migrations/0001_ml_schema.sql
-  - services/ml-service/src/modules/inference/routes.ts
-  - services/ml-service/src/modules/inference/domain.ts
-  - services/ml-service/src/modules/model-registry/domain.ts
-  - services/ml-service/src/modules/models/routes.ts
-  - services/ml-service/src/modules/training/orchestrator.ts
-  - services/ml-service/src/modules/algorithms/logistic-regression.ts
-  - services/ml-service/src/modules/delay-forecast/routes.ts
-  - services/ml-service/src/modules/feature-store/consumer.ts
-  - services/gateway-service/src/registry.ts:81,101
-  - services/gateway-service/src/module-guard.ts:60-90,368-376
-  - services/analytics-service/src/modules/kpi/routes.ts:146-171
-  - services/crm-service/src/modules/leads/ml-scoring.ts
-  - services/billing-service/src/modules/churn/routes.ts
-  - services/billing-service/src/modules/churn/adapter.ts
-  - services/project-service/src/modules/delay-forecast/adapter.ts
-  - services/notification-service/src/modules/ml-predictions/consumer.ts
-  - apps/web/src/app/(app)/ai/copilot/AskCopilotForm.tsx
+  - services/cdp-service/src/ (modules, topics.ts, worker.ts, shared/pii.ts)
+  - services/cdp-service/migrations/0001_cdp_foundation.sql .. 0012_perf008_outbox_schema_version.sql
+  - services/loyalty-service/src/ (modules, topics.ts, worker.ts)
+  - services/loyalty-service/migrations/0001_redemptions.sql .. 0006_redemptions_fulfilment.sql
+  - services/recommendation-service/src/ (modules, topics.ts, worker.ts)
+  - services/recommendation-service/migrations/0001_recommendation_foundation.sql .. 0009_perf008_outbox_schema_version.sql
+  - services/journey-service/src/ (modules, topics.ts, worker.ts)
+  - services/journey-service/migrations/0001_create_journeys.sql .. 0007_perf008_outbox_schema_version.sql
+  - services/gateway-service/src/registry.ts:93-102
+  - services/gateway-service/src/module-guard.ts:60-113
+  - docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:68,81-91
+  - docs/specs/crm/FRS.md:343-351
+  - docs/gap-ledger/cdp.md, docs/gap-ledger/loyalty.md, docs/gap-ledger/journeys.md, docs/gap-ledger/recommendations.md
 ---
 
-# AI Services (ai-agent and ml) - Functional Requirements Spec
+# Customer Data & Engagement Platform - Functional Requirements
 
 ## Purpose
 
-This document specifies, from source, what the two AI-labelled services in the suite actually do: `ai-agent-service` and `ml-service`. It is for product owners, solution architects, reviewers and anyone deciding whether an AI feature can be shown to a department. The headline finding is stated up front so no reader assumes otherwise: **neither service calls a large language model, and `ml-service` has no model that can currently produce a trained prediction.** Where a section describes intended behaviour that the code does not deliver, it says so.
+This is one consolidated functional spec for the four customer-experience services: `cdp-service` (customer data platform), `loyalty-service` (points and rewards), `recommendation-service` (next-best-action and account intelligence) and `journey-service` (multi-step customer journeys). It records what each service really does today, how mature it is, and where it is not connected to the rest of the suite. It is for product owners, QA and engineers deciding what to catalogue, wire up or retire.
 
 ## Scope
 
-In scope: `services/ai-agent-service` (port 3041, gateway prefix `/api/v1/ai`) and `services/ml-service` (port 3032, gateway prefix `/api/v1/ml`), their routes, tables, events, and the places other services consume their output.
+In scope: the four services above, their gateway exposure, their data and events, and the web screens that sit on them (page list only).
 
-Out of scope: the HRMS "hrms-ai" module key (a separate gateway key in `services/gateway-service`, not this service); analytics dashboards beyond the one "AI insights" endpoint; client adapters. No segment-specific behaviour was found; the cluster is segment-agnostic.
+Out of scope: `notification-service` internals (journey only hands off to it), the CRM service (it is the one upstream source for cdp), web UI behaviour, and any BRD-level requirement that has no code. No governing BRD is linked here; ⚠ ASSUMPTION - verify which section of the repo-root BRD owns this cluster before moving to in-review.
 
 ## Module overview
 
-Platform principle (project CLAUDE.md, rule 1): scoring paths are deterministic and ML/LLM output is advisory only. This cluster is consistent with the second half of that rule, and in practice satisfies the first half only because there is no real AI output yet.
+All four are Fastify services with a CQRS split: routes validate and publish a command, a queue consumer (`worker.ts`) performs the write through a transactional outbox and writes an audit row. This is visible in every service's `src/worker.ts` and `src/modules/*/consumer.ts`. Each service owns its own Postgres schema (`cdp`, `loyalty`, `recommendation`, `journey`) with row-level security enabled (for example `services/loyalty-service/migrations/0002_loyalty_foundation.sql`, `services/cdp-service/migrations/0001_cdp_foundation.sql:56`).
 
-| Service | What it is today | Maturity |
-|---|---|---|
-| `ai-agent-service` | A governance and bookkeeping layer for AI conversations (chat, copilot, agents, tools, guardrails, audit). It stores prompts, applies deterministic guardrails, records audit, and accepts caller-supplied results. It never generates an answer. | Scaffold with real governance plumbing; no model integration |
-| `ml-service` | Feature store, model registry, inference route, A/B experiments, drift and evaluation code, and a Monte Carlo simulator. Algorithms are real code. Training is a placeholder, so no model is ever registered. | Partial: one real endpoint (Monte Carlo), the rest scaffold |
+**Maturity summary (re-derived from source, not from earlier audit labels):**
 
-Upstream and downstream:
+| Service | Maturity | One-line verdict | Evidence (path) |
+|---|---|---|---|
+| cdp | **full** (service-internal); downstream hand-off **partial** | Largest and deepest: ~8.5k lines in modules, 28 test files, 12 migrations, 7 web pages. Activation stops at an event with no consumer. | `services/cdp-service/src/modules/`, `services/cdp-service/tests/`, `apps/web/src/app/(app)/cdp/` |
+| loyalty | **partial** | Money-path ledger (accrue, redeem, void, tiers) is real and tested, but nothing feeds it: accrual is an admin-only call. | `services/loyalty-service/src/modules/accruals/routes.ts:20`, `services/loyalty-service/src/topics.ts` |
+| recommendation | **partial** | Deterministic ranking, matrix, health, trigger-rules and measurement are built; no external signal feeds it and its events have no consumer. | `services/recommendation-service/src/modules/nba/ranking-domain.ts`, `services/recommendation-service/src/topics.ts:53` |
+| journey | **partial** | Definitions, step dispatch (send, wait, condition, api_call) and wait sweeper are real; automatic trigger firing is not wired. | `services/journey-service/src/modules/steps/dispatch.ts`, `services/journey-service/src/modules/triggers/domain.ts:51-70` |
 
-- `ai-agent-service` is reached through the web app pages under `apps/web/src/app/(app)/ai/` and the gateway route `ai` (`services/gateway-service/src/registry.ts:101`). Its events (`ai.*`) have no consumer outside the service in the code read. ⚠ ASSUMPTION - verify: no other service subscribes to `ai.*` topics; a repo-wide grep for `ai-agent` outside the service and gateway returned nothing.
-- `ml-service` consumes domain events to build feature vectors and is called over HTTP by crm-service, billing-service and project-service (see "Where output is consumed").
+None is a pure skeleton. The earlier "dark/thin" description fits the **integration**, not the code: each service works against its own database, but the cluster is an island. Across `services/*/src`, a search for these services' event names outside their own folders found no consumer. The one inbound edge is CRM to cdp (`services/cdp-service/src/worker.ts:48-49`), and the one outbound edge is journey to notification (`services/journey-service/src/modules/steps/consumer.ts:42`, topic `notification.send` defined in `services/notification-service/src/topics.ts:6`).
+
+### Entitlement and uncatalogued-route exposure
+
+- The gateway registers all four prefixes: `/api/v1/cdp`, `/api/v1/journeys`, `/api/v1/recommendations`, `/api/v1/loyalty` (`services/gateway-service/src/registry.ts:96-102`).
+- `ROUTE_TO_MODULE` (`services/gateway-service/src/module-guard.ts:60`) has no entry for `cdp`, `loyalty`, `journeys` or `recommendations`, and `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:81-91` lists them as uncatalogued, with no module a tenant can buy or be denied.
+- Effect: in `off` mode the guard fails open, so these APIs are reachable by any authenticated tenant; in `enforce` mode an unmapped route fails closed (`services/gateway-service/src/module-guard.ts:8-22`). Which mode production runs is not verified here. ⚠ ASSUMPTION - verify.
+- The web has `ModuleGate` keys `cdp`, `loyalty`, `journey`, `recommendation` that match no catalogue module (`docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:68,87`), so the screen can close while the API stays open.
+- The only access control left is each service's own role check (see Actors). The owner decision "catalogue the CX services or declare them platform" is still open (`docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:91`).
 
 ## Actors & permissions
 
+Roles are checked per route with `requireRole`. They are service-local role names; ⚠ ASSUMPTION - verify that identity/Keycloak provisions `cdp_*`, `loyalty_*`, `recommendation_admin`, `journey_admin` and `marketing_admin`.
+
 | Role | Can | Cannot | Source (path) |
 |---|---|---|---|
-| `ai_user` | Chat, ask copilot, invoke active agents, record react steps, check guardrails, read tools/protocols/guardrail rules; sees own conversations and copilot turns only | Create or edit agents, tools, protocols, guardrail rules; abort orchestrations | `services/ai-agent-service/src/shared/roles.ts` |
-| `ai_admin` / `super_admin` | All of the above plus agent lifecycle, authoring, tool/protocol/guardrail administration, orchestration abort; tenant-wide visibility of conversations and turns | - | `services/ai-agent-service/src/shared/roles.ts` |
-| `audit_officer` | Read governance audit, quality, ops views (with `ai_user`, `ai_admin`) | Any write | `services/ai-agent-service/src/shared/roles.ts` (`GOVERNANCE_ROLES`) |
-| `ml_admin` | Experiments, model list/promote, evaluations, prediction reads, delay-forecast simulate | - | `services/ml-service/src/modules/experiments/routes.ts`, `.../models/routes.ts`, `.../delay-forecast/routes.ts` |
-| `analytics_admin` | Evaluations, prediction reads, model card | Promote models, run experiments | `services/ml-service/src/modules/evaluations/routes.ts`, `.../predictions/routes.ts`, `.../models/routes.ts` |
-| `tenant_admin` | List, view and promote models | Evaluations, experiments | `services/ml-service/src/modules/models/routes.ts` (`MODEL_ADMIN_ROLES`) |
-| Any authenticated caller | `POST /v1/ml/predict` (no `requireRole`; tenant in body must equal JWT tenant) | - | `services/ml-service/src/modules/inference/routes.ts` |
+| `cdp_user` | Read/ingest profiles, events, segments, devices; sees PII masked | Merge, delete, taxonomy writes, activate | `services/cdp-service/src/modules/profiles/routes.ts:12-13` |
+| `cdp_steward` | Steward queue, quality, DSAR read/write, approve taxonomy | Segment writes | `services/cdp-service/src/modules/steward/routes.ts:7`, `services/cdp-service/src/modules/dsar/routes.ts:12-13` |
+| `cdp_admin`, `tenant_admin` | Taxonomy writes, segment compute, activation, cleartext PII | - | `services/cdp-service/src/modules/activations/routes.ts:13-14`, `services/cdp-service/src/shared/pii.ts:22` |
+| `ml_service` | Write profile scores (cdp) and predictive scores (recommendation) | Anything else | `services/cdp-service/src/modules/profiles/scores-routes.ts:15`, `services/recommendation-service/src/modules/predictive/routes.ts:18` |
+| `loyalty_user` | Read programmes, enrolments, balances, tiers, redemptions | Any write | `services/loyalty-service/src/modules/programs/routes.ts:8-9` |
+| `loyalty_admin` | Create programmes, enrol, accrue, redeem, void, fulfil, reject | - | `services/loyalty-service/src/modules/accruals/routes.ts:20` |
+| `recommendation_admin` | Matrix, trigger-rule, health recompute writes | - | `services/recommendation-service/src/modules/matrix/routes.ts:18-19` |
+| `crm_user`, `sales_user` | Read and use recommendations; `sales_user` also writes feedback/collateral | Matrix and trigger-rule admin | `services/recommendation-service/src/modules/collateral/routes.ts:9-10` |
+| `journey_admin`, `marketing_admin` | All journey, trigger, step and execution routes | - | `services/journey-service/src/modules/journeys/routes.ts:9` |
+| `super_admin` | All of the above, except loyalty accrual | - | each routes file above |
+
+Note: loyalty accrual is restricted to `loyalty_admin` only (`super_admin` is excluded), which is stricter than the other loyalty write routes (`services/loyalty-service/src/modules/accruals/routes.ts:20`).
 
 ## Functional behaviours
 
-### FR-AI-001: Chat message intake (ai-agent)
+Behaviours are grouped per service. Each cites the file that implements it.
 
-- **Trigger / precondition:** `POST /v1/ai/chat` by a role in `READ_ROLES`.
-- **Main flow:**
-  1. Load the tenant's active guardrail rules and evaluate the message (`evaluateRules`).
-  2. If blocked, record a blocked audit entry and return 422 `GUARDRAIL_BLOCKED`.
-  3. Resolve or create the conversation; reject if it is `handed_off` or not `active`.
-  4. Estimate tokens at about 4 characters per token (`estimateTokens`) and decide on a human handoff (`decideHandoff`).
-  5. Publish `ai.chat.send`, return 202 with `conversationId` and `messageId`.
-  6. The worker stores the user message, emits `ai.turn.completed`, and writes audit.
-- **Alternate / error flows:** 404 when the conversation belongs to someone else (non-admin); 422 when ended or handed off.
-- **Postcondition:** the user message is persisted. **No assistant message is generated or stored by any code path read**; the only `insertMessage` call in the chat consumer stores `p.role ?? "user"` content supplied by the caller.
-- **Source (path):** `services/ai-agent-service/src/modules/chat/routes.ts:64-170`, `services/ai-agent-service/src/modules/chat/consumer.ts:21-80`.
+### cdp-service (maturity: full service-internally)
 
-### FR-AI-002: Human handoff (ai-agent)
+#### FR-CDP-001: Profile lifecycle and merge
 
-- **Trigger / precondition:** the customer asks for a person, a caller-supplied `confidence` is low, or a guardrail fires; or `POST /v1/ai/chat/:conversationId/handoff`.
-- **Main flow:** state moves `active -> handed_off -> ended`; a handed-off conversation can never return to `active`. A context bundle of recent turns is built for the human.
-- **Notes:** `confidence` is a request-body field. The service does not compute it; the "bot" that would report it does not exist in this repo. ⚠ ASSUMPTION - verify: an external client is expected to supply it.
-- **Source (path):** `services/ai-agent-service/src/modules/chat/domain.ts`, `services/ai-agent-service/src/modules/chat/routes.ts:173-215`.
+- **Trigger / precondition:** an authorised caller creates, updates, lists or merges profiles.
+- **Main flow:** the route validates and publishes `cdp.profile.create|update|merge`; the consumer writes the profile and emits `cdp.profile.created|updated|merged`. Profile reads return summary, timeline, lineage, scores and quality.
+- **Alternate / error flows:** non-admin callers get PII attributes masked.
+- **Postcondition:** profile row and audit entry exist; summary and profile caches are invalidated.
+- **Source (path):** `services/cdp-service/src/modules/profiles/routes.ts:63-162`, `services/cdp-service/src/modules/profiles/consumer.ts:25-83`
 
-### FR-AI-003: Copilot ask and summarize (ai-agent) - accepts, never answers
+#### FR-CDP-002: Event ingest and taxonomy
 
-- **Trigger / precondition:** `POST /v1/ai/copilot/ask` or `/summarize`.
-- **Main flow:** validate the prompt, run guardrails, build citations from caller-supplied `sources`, publish the command, return 202 with `status: "accepted"`, the citations and a latency bucket.
-- **Behaviour in fact:** the consumer inserts the turn with `response: null` and `tokens: null` and writes audit with `output: null`. Nothing later fills `response`. The `model` field is a caller-supplied label that is stored, not used to select or call a model. Latency is the time to enqueue, not model latency.
-- **Mismatch with the UI:** the web form tells the user "The answer is being generated and will appear in the history below" and the page copy says prompts are "recorded in full with the response". No answer will appear. This is user-facing text that implies a working AI.
-- **Source (path):** `services/ai-agent-service/src/modules/copilot/routes.ts:41-143`, `services/ai-agent-service/src/modules/copilot/consumer.ts:20-78`, `apps/web/src/app/(app)/ai/copilot/AskCopilotForm.tsx`.
+- **Trigger / precondition:** a source posts events singly, in a batch, or through near-real-time ingest-batch.
+- **Main flow:** the ingest route only publishes (`cdp.event.ingest_batch`); the consumer performs the event-store write. Events validate against an approved, versioned event taxonomy (create, approve, activate, deprecate versions).
+- **Alternate / error flows:** a refusal test covers Aadhaar numbers in ingest.
+- **Postcondition:** rows in `cdp.event_store`; `cdp.event.ingested` emitted.
+- **Source (path):** `services/cdp-service/src/modules/events/ingest-routes.ts:28`, `services/cdp-service/src/modules/events/consumer.ts:144-147`, `services/cdp-service/src/modules/events/taxonomy-version-routes.ts:61-199`, `services/cdp-service/tests/cdp-aadhaar-ingest-refusal.test.ts`
 
-### FR-AI-004: Copilot suggest (ai-agent) - static playbooks
+#### FR-CDP-003: Identity resolution and stitching
 
-- **Trigger / precondition:** `POST /v1/ai/copilot/suggest` with a task type (`draft_reply`, `summarize`, `next_action`, `classify`, `escalate`, `explain`).
-- **Main flow:** returns a fixed ordered list of steps per task type from a hard-coded `PLAYBOOKS` table. The source states the envelope is deterministic so the same context always yields the same guidance. This is guidance text, not generation.
-- **Source (path):** `services/ai-agent-service/src/modules/copilot/suggest-domain.ts:1-40`.
+- **Trigger / precondition:** a caller resolves an identifier, links a device, registers an anonymous visitor, or CRM publishes a contact event.
+- **Main flow:** deterministic resolve, phonetic name matching, probabilistic resolve, anonymous-visitor stitch, device-token linking. Uncertain pairs go to a merge queue that a steward decides (`/v1/cdp/steward/decide`).
+- **Alternate / error flows:** a CRM contact already stitched is a logged no-op.
+- **Postcondition:** identity-graph rows and merge decisions with audit.
+- **Source (path):** `services/cdp-service/src/modules/identity/routes.ts:28-102`, `services/cdp-service/src/modules/identity/visitor-routes.ts:72-149`, `services/cdp-service/src/modules/identity/crm-consumer.ts:155,464`, `services/cdp-service/src/modules/steward/routes.ts:22-31`
 
-### FR-AI-005: Agent registry, lifecycle and invoke (ai-agent)
+#### FR-CDP-004: Segments and materialised membership
 
-- **Trigger / precondition:** CRUD, pause/resume under `/v1/ai/agents`; admin roles for writes.
-- **Invoke:** `POST /v1/ai/agents/:id/invoke` requires an `active` agent, runs guardrails on the input, publishes `ai.agent.invoke`, returns 202 `status: "invoked"`. The consumer only emits `ai.turn.completed` and an audit record with `output: null`. No agent logic, prompt, tool or model runs.
-- **Source (path):** `services/ai-agent-service/src/modules/agents/routes.ts:261-330`, `services/ai-agent-service/src/modules/agents/consumer.ts:217-256`.
+- **Trigger / precondition:** `cdp_admin` creates a segment with criteria and requests a compute.
+- **Main flow:** criteria are validated (field/operator/value conditions on `attributes.*` or `profileType`); the compute route returns 202 and publishes an F3 write; the F3 consumer materialises `cdp.segment_memberships`.
+- **Alternate / error flows:** an invalid stored criteria returns 422 `INVALID_CRITERIA`.
+- **Postcondition:** `cdp.segment.computed` emitted; member list readable at `/v1/cdp/segments/:id/members`.
+- **Source (path):** `services/cdp-service/src/modules/segments/compute-routes.ts:21-55`, `services/cdp-service/src/modules/segments/domain.ts`, `services/cdp-service/src/modules/f3-consumer.ts:43`
 
-### FR-AI-006: Multi-agent orchestration ledger (ai-agent)
+#### FR-CDP-005: DSAR handling
 
-- **Behaviour:** orchestrations record agent-to-agent hops and enforce depth (default 5) and hop (default 20) limits, emitting `ai.orchestration.limit_exceeded` when exceeded; admins can abort. It is a ledger of hops reported by the caller, not an executor.
-- **Source (path):** `services/ai-agent-service/src/modules/agents/orchestration-domain.ts:23-70`, `services/ai-agent-service/src/modules/agents/orchestration-routes.ts`.
+- **Trigger / precondition:** a steward or admin raises an access, erasure, rectification or portability request for a profile.
+- **Main flow:** raise publishes `cdp.dsar.raise`; the consumer records the request, moves it to `in_progress`, and for `erasure` deletes the profile's device tokens and identity links; for `erasure` and `rectification` it deletes segment memberships. Completion is a separate call.
+- **Alternate / error flows:** the purge covers only the three cdp tables named above; it does not delete the profile row or its event-store rows (see Gaps).
+- **Postcondition:** DSAR row, `cdp.dsar.in_progress|completed` events, audit with purge counts.
+- **Source (path):** `services/cdp-service/src/modules/dsar/consumer.ts:46-110`, `services/cdp-service/src/modules/dsar/domain.ts:5-28`
 
-### FR-AI-007: Governed tool catalogue and ReAct step trace (ai-agent)
+#### FR-CDP-006: Segment activation
 
-- **Behaviour:** per-tenant tool catalogue with default CRM and helpdesk templates seeded on request. `POST /v1/ai/agents/:id/react-step` records a step whose `thought`, `action`, `actionInput` and `observation` are all supplied by the caller. A tool with `requires_approval = true` is never marked executed: the step is stored as `pending_approval` and the route answers 202 `PENDING_APPROVAL`. The decision comes from `decideReactStep`, not the request body. Unknown tool: 404 `TOOL_NOT_FOUND`; disabled tool: 422 `TOOL_DISABLED`.
-- **Notes:** this is a sound approval gate for tool execution, but no component in this repo actually executes tools. The gate protects a future executor.
-- **Source (path):** `services/ai-agent-service/src/modules/tools/README.md`, `services/ai-agent-service/src/modules/tools/routes.ts:171-231`.
+- **Trigger / precondition:** `cdp_admin` activates a segment to channel `sms|whatsapp|push|email|umang`.
+- **Main flow:** the consumer inserts a `cdp.activations` row, sets `completed` immediately (or `pending` if scheduled) and emits `cdp.activation.requested` and, if immediate, `cdp.activation.dispatched`.
+- **Alternate / error flows:** none handled for delivery failure, because delivery is not performed here.
+- **Postcondition:** an activation record. No message is sent by this service.
+- **Source (path):** `services/cdp-service/src/modules/activations/consumer.ts:33-96`, `services/cdp-service/src/modules/activations/domain.ts:6-9`
 
-### FR-AI-008: Guardrails and prompt-injection screening (ai-agent)
+### loyalty-service (maturity: partial)
 
-- **Behaviour:** deterministic, rule-based checks with no IO and no LLM. Per-tenant rules are evaluated on chat, copilot and invoke inputs. PII detectors cover email, phone, PAN, Aadhaar, IFSC and card patterns. A separate injection detector matches pattern families (for example role reassignment). Blocked inputs return 422 and are audited.
-- **Source (path):** `services/ai-agent-service/src/modules/guardrails/domain.ts`, `services/ai-agent-service/src/modules/guardrails/injection-domain.ts`, `services/ai-agent-service/src/modules/guardrails/routes.ts`.
+#### FR-LOY-001: Programme definition and lifecycle
 
-### FR-AI-009: Interaction quality scoring (ai-agent)
+- **Trigger / precondition:** `loyalty_admin` creates a programme with earn ratio, expiry days and tier config.
+- **Main flow:** programmes move `draft` to `active` to `suspended` to `archived` under a transition table; edits are limited by `canEdit`; tier thresholds are validated.
+- **Source (path):** `services/loyalty-service/src/modules/programs/domain.ts:6-67`, `services/loyalty-service/src/modules/programs/routes.ts:66-133`
 
-- **Behaviour:** `PUT /v1/ai/quality/:conversationId/:turnId` takes `relevance`, `coherence`, `safety` in the body and computes a weighted overall (weights 0.35, 0.25, 0.40; safety gate 0.5; overall floor 0.6). Flagged turns are listed for governance roles. The three inputs are caller-supplied, not model-judged; the score is arithmetic over human or client input.
-- **Source (path):** `services/ai-agent-service/src/modules/governance/quality-domain.ts:1-40`, `services/ai-agent-service/src/modules/governance/quality-routes.ts:50-85`.
+#### FR-LOY-002: Enrolment
 
-### FR-AI-010: Protocol registry (ai-agent)
+- **Trigger / precondition:** a member profile id is enrolled into an active programme.
+- **Main flow:** enrolment row with status; the profile id is held as a reference and shown masked, with an audited reveal endpoint.
+- **Source (path):** `services/loyalty-service/src/modules/enrolments/routes.ts:33-118`, `services/loyalty-service/src/topics.ts` (`revealEnrolmentProfile`), `services/loyalty-service/tests/profile-ref-privacy.test.ts`
 
-- **Behaviour:** registers MCP, A2A, OpenAI-tools and Anthropic-tools endpoints (https required except loopback). It is a registry of descriptors; the service makes no outbound call to those endpoints.
-- **Source (path):** `services/ai-agent-service/src/modules/protocols/README.md`, `services/ai-agent-service/src/modules/protocols/domain.ts:6-19`.
+#### FR-LOY-003: Points accrual and balance ledger
 
-### FR-ML-001: Prediction (`POST /v1/ml/predict`)
+- **Trigger / precondition:** `loyalty_admin` posts an accrual of type `purchase|bonus|referral|promotion|adjustment` with an amount in paise.
+- **Main flow:** points = amount x programme earn ratio (bigint arithmetic); expiry date computed from `expiry_days`; balance recalculated in the same transaction as the ledger row.
+- **Source (path):** `services/loyalty-service/src/modules/accruals/domain.ts:7-70`, `services/loyalty-service/src/modules/accruals/routes.ts:41-105`, `services/loyalty-service/tests/closure3-s5-03-accrual-balance-ledger-consistency.test.ts`
 
-- **Trigger / precondition:** `FEATURE_ML_ENABLED === "true"`; otherwise it returns `fallback: true, reason: "feature_disabled"`.
-- **Main flow:**
-  1. Validate the body; require the JWT tenant to equal `body.tenantId` (else 403 `TENANT_MISMATCH`).
-  2. Pick champion or challenger via any active A/B experiment.
-  3. Load the active model for the tenant and domain through `getCurrentModel`, which reads `ml_models` rows with `status = 'active'`. If none, return `fallback: true, reason: "model_unavailable"`.
-  4. Build the feature vector (override or feature store), run logistic regression, compute confidence as `|p - 0.5| * 2`, return the top-3 factors, and log the prediction.
-  5. Emit a domain event through the outbox (see Data & events).
-- **Alternate / error flows:** never returns 5xx; every failure returns HTTP 200 with `prediction: null, fallback: true` and a `reason` (`circuit_breaker_open`, `inference_error`, `internal_error`, `auth_error`, `features_unavailable`). Every response carries `advisory: true`; `lowConfidence: true` when confidence is below 0.50.
-- **Defect (two interacting stubs):** artifact loading is a stub. `loadModel` calls `cache.getOrLoad` on the key `ml:<tenant>:model-artifact:<domain>:<version>` with a loader that simply returns `null` ("In production, this would fetch from S3"). No code in the service writes that cache key (grep for `model-artifact` finds only the read). When the artifact is null the code substitutes all-zero weights, zero bias and identity normalization. The result: for any registered active model, `predictLogistic` returns exactly `0.5` (sigmoid of 0), confidence `0`, `lowConfidence: true`, and `fallback: false`. A caller that checks only `fallback` (crm-service does: `!mlResponse.fallback && mlResponse.prediction != null`) would treat the constant 0.5 as a genuine prediction. This should be fixed by returning a fallback when the artifact is absent.
-- **Source (path):** `services/ml-service/src/modules/inference/routes.ts:37-125`, `services/ml-service/src/modules/inference/domain.ts:107-160` (`loadModel`), `services/ml-service/src/modules/algorithms/logistic-regression.ts:271-294`.
+#### FR-LOY-004: Redemption, void, fulfil, reject
 
-### FR-ML-002: Model registry, promotion and model card
+- **Trigger / precondition:** an active enrolment redeems points.
+- **Main flow:** valid only if enrolment is active, points are positive, within balance and above any minimum; a redemption starts `pending`, then is fulfilled, rejected or voided; void and reject return points to the balance.
+- **Alternate / error flows:** insufficient balance and inactive enrolment are rejected with a message; rollback behaviour is tested.
+- **Source (path):** `services/loyalty-service/src/modules/redemptions/domain.ts:6-66`, `services/loyalty-service/src/modules/redemptions/routes.ts:38-135`, `services/loyalty-service/tests/closure3-s5-02-redeem-void-adjust-balance-rollback.test.ts`
 
-- **Behaviour:** register candidate with artifact size limit 50 MB (`MAX_ARTIFACT_SIZE_BYTES`), promote when `meetsPromotionCriteria`, deactivate on degradation, version history, model card with bias checks. Routes: list, get, promote, card.
-- **Gap:** `registerCandidate` has no caller outside its own module and tests, and there is no route to register a candidate. Promotion therefore has nothing to promote in a clean deployment.
-- **Source (path):** `services/ml-service/src/modules/model-registry/domain.ts:23,123,175,226,354`, `services/ml-service/src/modules/models/routes.ts:39-220`.
+#### FR-LOY-005: Tier evaluation
 
-### FR-ML-003: Training pipeline (cron) - placeholder
+- **Trigger / precondition:** `POST /v1/loyalty/tiers/evaluate` for an enrolment.
+- **Main flow:** the highest tier whose threshold is at or below lifetime points is chosen; upgrade or downgrade is recorded with history and `loyalty.tier.changed` is emitted. Grace period and tier expiry helpers exist.
+- **Alternate / error flows:** with no tier definitions the result is "base", level 0, unchanged.
+- **Source (path):** `services/loyalty-service/src/modules/tiers/domain.ts:25-94`, `services/loyalty-service/src/modules/tiers/routes.ts:79`
 
-- **Behaviour:** when `FEATURE_ML_TRAINING_ENABLED === "true"`, a cron loop enumerates tenants and six domains (leads, tickets, inventory, subscriptions, tasks, transactions), checks minimum record counts, creates a `ml_training_runs` row and emits `ml.training.completed`. The function that does the training, `executeTraining`, is explicitly labelled "Core training logic placeholder" and returns `{ metrics: {}, modelId: null }` without extracting data, training or registering anything. The run is therefore recorded as completed with empty metrics.
-- **Contrast:** `trainLogisticRegression`, the data extractor, evaluation and drift code exist as tested library functions but are not wired into `executeTraining`.
-- **Source (path):** `services/ml-service/src/modules/training/orchestrator.ts:164-335`, `:276-290` (`executeTraining`), `:403-432` (cron), `services/ml-service/src/modules/algorithms/logistic-regression.ts:156`.
+### recommendation-service (maturity: partial)
 
-### FR-ML-004: Feature store (event-driven)
+#### FR-REC-001: Next-best-action ranking
 
-- **Behaviour:** consumers subscribe to lead, ticket, inventory movement and issue, subscription, task and transaction events and compute and cache per-entity feature vectors. A purge consumer handles tenant deletion.
-- **Source (path):** `services/ml-service/src/modules/feature-store/consumer.ts:70-107`, `services/ml-service/src/modules/purge/consumer.ts:260`.
+- **Trigger / precondition:** a rep asks for ranked actions for a profile.
+- **Main flow:** candidates come from the cross-sell matrix; eligibility filters apply (channels, segments, consent, minimum health score, suppression); a weighted sum of affinity, propensity, value and urgency ranks them. Ranking is pure and deterministic (4 dp rounding, `priority DESC` then `id ASC`). `generate` does not persist; serving is recorded by `POST /v1/recommendations`.
+- **Alternate / error flows:** the caller supplies the signals; none are pulled from cdp.
+- **Source (path):** `services/recommendation-service/src/modules/nba/ranking-domain.ts:1-25`, `services/recommendation-service/src/modules/nba/ranking-routes.ts:27-204`
 
-### FR-ML-005: Project delay forecast (Monte Carlo) - real computation
+#### FR-REC-002: Served, accept, reject, feedback
 
-- **Trigger / precondition:** `POST /v1/ml/internal/delay-forecast/simulate`, role `ml_admin` or `super_admin` (internal service-to-service headers).
-- **Main flow:** runs `simulateProjectDelay` over a caller-supplied task graph (1 to 5000 tasks, up to 5000 iterations, optional seed) and returns P50, P80, P95 completion offsets and risk and bottleneck data. It is a pure function with no database or model dependency, so it works without any trained model.
-- **Source (path):** `services/ml-service/src/modules/delay-forecast/routes.ts:26-123`, `services/ml-service/src/modules/algorithms/monte-carlo.ts`, `services/project-service/src/modules/delay-forecast/adapter.ts`.
+- **Main flow:** served recommendations are logged, then accepted or rejected with reason codes; a rejection summary report is available.
+- **Source (path):** `services/recommendation-service/src/modules/nba/routes.ts:115-167`, `services/recommendation-service/src/modules/feedback/reason-routes.ts:21`
 
-### FR-ML-006: Experiments, evaluations, prediction audit export
+#### FR-REC-003: Cross-sell matrix, trigger rules, health, intelligence, measurement
 
-- **Behaviour:** A/B experiment CRUD (`ml_admin`), evaluation metrics listing and prediction export audit (`ml_admin`, `analytics_admin`), prediction reads, `/v1/ml/health` (public), Prometheus metrics appended to `/metrics`.
-- **Source (path):** `services/ml-service/src/modules/experiments/routes.ts`, `.../evaluations/routes.ts:46,122`, `.../predictions/routes.ts:38`, `.../health/routes.ts:22`, `.../observability/metrics.ts`.
+- **Main flow:** matrix rules are admin-managed with effective-dated weights; trigger rules are evaluated on request (`/trigger-rules/evaluate`) and raise recommendations; account health scores are stored with history and an at-risk list; account intelligence and predictive scores are written (predictive by `ml_service`); exposure and attribution produce attach-rate and uplift reports; collateral links attach to a recommendation.
+- **Alternate / error flows:** trigger rules never fire themselves; evaluation is an API call.
+- **Source (path):** `services/recommendation-service/src/modules/triggers/routes.ts:185`, `services/recommendation-service/src/modules/health/scoring-routes.ts:53-73`, `services/recommendation-service/src/modules/measurement/routes.ts:106-252`, `services/recommendation-service/src/modules/matrix/routes.ts:101-209`
+
+### journey-service (maturity: partial)
+
+#### FR-JRN-001: Journey definition lifecycle
+
+- **Main flow:** create, update (draft only), activate, pause, archive (soft delete); steps are stored as jsonb on `journey.journeys`.
+- **Source (path):** `services/journey-service/src/modules/journeys/routes.ts:33-165`, `services/journey-service/migrations/0001_create_journeys.sql`
+
+#### FR-JRN-002: Step dispatch
+
+- **Trigger / precondition:** a step is executed for an enrolled profile.
+- **Main flow:** `planStep` validates config per step type (`send_notification`, `wait`, `condition_check`, `api_call`) and decides the effect. `send_notification` enqueues `notification.send` through the outbox (category defaults to marketing so the notification consent gate applies); `wait` parks the row until `resumeAt`; `api_call` runs outside the DB transaction with a 100 ms to 30 s timeout.
+- **Alternate / error flows:** an unknown or invalid step is a terminal `failed` step (codes in `FAILURE_CODES`), never a recorded success; temporary failures retry through the queue.
+- **Source (path):** `services/journey-service/src/modules/steps/dispatch.ts:1-110`, `services/journey-service/src/modules/steps/consumer.ts:94-233`, `services/journey-service/tests/step-dispatch.test.ts`
+
+#### FR-JRN-003: Wait sweeper and execution advance
+
+- **Main flow:** a sweeper in the worker finds elapsed waits and publishes `journey.step.wait_resume` with a deterministic message id; after a terminal step the run advances to the next step. A scanner DB role is used for the sweep.
+- **Source (path):** `services/journey-service/src/modules/steps/sweeper.ts`, `services/journey-service/src/worker.ts:12,42`, `services/journey-service/src/shared/scanner-db.ts`, `services/journey-service/migrations/0006_journey_scanner_role.sql`
+
+#### FR-JRN-004: Triggers and enrolment
+
+- **Main flow:** trigger definitions of type `event_based`, `time_based` or `segment_entry` can be created and managed. Enrolment of a profile into an active journey happens through `POST /v1/journeys/executions/enroll`.
+- **Alternate / error flows:** nothing consumes events to fire a trigger (see Gaps).
+- **Source (path):** `services/journey-service/src/modules/triggers/domain.ts:11,51-70`, `services/journey-service/src/modules/executions/routes.ts:61`, `services/journey-service/src/topics.ts:71`
 
 ## Business rules
 
 | ID | Rule | Source (path) |
 |---|---|---|
-| BRL-AI-001 | Every AI input passes tenant guardrails before it is accepted; a blocked input is audited and returns 422. | `services/ai-agent-service/src/modules/chat/routes.ts:64-84` |
-| BRL-AI-002 | A conversation handed to a human can never return to `active`. | `services/ai-agent-service/src/modules/chat/domain.ts` (`TRANSITIONS`) |
-| BRL-AI-003 | A tool requiring approval is never recorded as executed; the decision is server-derived. | `services/ai-agent-service/src/modules/tools/README.md` |
-| BRL-AI-004 | Orchestration depth is capped at 5 and hops at 20 by default. | `services/ai-agent-service/src/modules/agents/orchestration-domain.ts:23-24` |
-| BRL-AI-005 | Non-admin `ai_user` sees only their own conversations and copilot turns. | `services/ai-agent-service/src/shared/roles.ts` |
-| BRL-ML-001 | All predictions are advisory (`advisory: true`); inference never returns 5xx. | `services/ml-service/src/modules/inference/domain.ts:1-12,30-45` |
-| BRL-ML-002 | JWT tenant must equal request tenant on predict. | `services/ml-service/src/modules/inference/routes.ts` |
-| BRL-ML-003 | Inference circuit breaker opens after 5 failures in 60 s and recovers after 30 s. | `services/ml-service/src/modules/inference/domain.ts:77-81` |
-| BRL-ML-004 | Model artifacts are limited to 50 MB. | `services/ml-service/src/modules/model-registry/domain.ts:23` |
-| BRL-ML-005 | Minimum training records per domain: leads 100, tickets 200, inventory 30, subscriptions 50, tasks 5, transactions 1000. | `services/ml-service/src/modules/training/orchestrator.ts:29-40` |
-| BRL-ML-006 | Transaction anomaly severity bands: above 0.70 high, above 0.40 medium, otherwise low. | `services/ml-service/src/modules/inference/domain.ts` (`anomalySeverity`) |
+| BRL-ENG-001 | Reads of cdp profiles mask email, phone, PAN, Aadhaar-like and DOB values unless the caller is `cdp_admin`, `super_admin` or `tenant_admin`. | `services/cdp-service/src/shared/pii.ts:1-22` |
+| BRL-ENG-002 | Event ingest refuses Aadhaar numbers. | `services/cdp-service/tests/cdp-aadhaar-ingest-refusal.test.ts` |
+| BRL-ENG-003 | Events are validated against an approved taxonomy version before they are accepted. | `services/cdp-service/src/modules/events/taxonomy-version-routes.ts:199` |
+| BRL-ENG-004 | Loyalty points are computed in integer (bigint) arithmetic from paise; balance and ledger change in one transaction. | `services/loyalty-service/src/modules/accruals/domain.ts:17` |
+| BRL-ENG-005 | A redemption needs an active enrolment, positive points, sufficient balance and any minimum threshold. | `services/loyalty-service/src/modules/redemptions/domain.ts:11-34` |
+| BRL-ENG-006 | Only `pending` or `fulfilled` redemptions can be voided. | `services/loyalty-service/src/modules/redemptions/domain.ts:36` |
+| BRL-ENG-007 | NBA ranking is pure and reproducible: no I/O, no clock, no randomness. | `services/recommendation-service/src/modules/nba/ranking-domain.ts:2-12` |
+| BRL-ENG-008 | The ranking path is deterministic and rule-based; ML scores are inputs written by `ml_service`, not computed in the service. | `services/recommendation-service/src/modules/predictive/routes.ts:18` |
+| BRL-ENG-009 | A journey step that cannot be honoured is recorded as failed, never as completed. | `services/journey-service/src/modules/steps/dispatch.ts:2-9` |
+| BRL-ENG-010 | Journey notification sends default to category `marketing` so the notification consent gate applies. | `services/journey-service/src/modules/steps/dispatch.ts:56-62` |
 
 ## Data & events
 
-### Tables
-
 | Entity / event | Key fields | Notes | Source (path) |
 |---|---|---|---|
-| `ai_agent.conversations`, `messages` | status, language, role, content, tokens | Only user-role content is written by code read | `services/ai-agent-service/migrations/0001_ai_agent_foundation.sql` |
-| `ai_agent.copilot_turns` | prompt, `response`, source_citations, model, latency_ms | `response` is always null in practice | same; `services/ai-agent-service/src/modules/copilot/consumer.ts:31` |
-| `ai_agent.agent_definitions`, `agent_authoring_definitions` | status, version | Draft and publish lifecycle | `0001`, `0002` migrations |
-| `ai_agent.ai_audit_log`, `interaction_quality` | input, output, blocked, scores | `output` is null for copilot ask and invoke | `0001`, `0002` migrations |
-| `ai_agent.guardrail_rules`, `protocol_registrations`, `tool_definitions`, `react_steps`, `orchestrations`, `orchestration_hops` | - | Governance data | `0001`, `0002` migrations |
-| `ml.ml_models`, `ml_predictions`, `ml_feature_vectors`, `ml_training_runs`, `ml_experiments` | tenant_id, domain, status, prediction, confidence, is_fallback | RLS forced on tables | `services/ml-service/migrations/0001_ml_schema.sql` |
+| `cdp.profiles`, `cdp.identity_graph`, `cdp.event_store`, `cdp.segments`, `cdp.merge_queue` | tenant, profile type, attributes jsonb, criteria jsonb | Foundation tables | `services/cdp-service/migrations/0001_cdp_foundation.sql` |
+| `cdp.event_taxonomy`, `cdp.event_taxonomy_versions` | event name, schema version, status | Versioned taxonomy | `services/cdp-service/migrations/0002_cdp_event_taxonomy.sql`, `0010_cdp_event_taxonomy_versions.sql` |
+| `cdp.segment_memberships`, `cdp.device_tokens`, `cdp.profile_scores`, `cdp.dsar_requests`, `cdp.activations`, `cdp.profile_templates`, `cdp.profile_name_keys`, `cdp.anonymous_visitors` | see each migration | One migration each | `services/cdp-service/migrations/0003..0011` |
+| `loyalty.programs`, `enrolments`, `accruals`, `tier_definitions`, `tier_assignments`, `redemptions` | earn_ratio, expiry_days, tier_config, version | RLS forced | `services/loyalty-service/migrations/0001_redemptions.sql`, `0002_loyalty_foundation.sql` |
+| `recommendation.recommendations`, `cross_sell_matrix`, `health_scores`, `recommendation_feedback`, `predictive_scores`, `collateral_links`, `account_intelligence`, `trigger_rules`, `cross_sell_exposures`, `cross_sell_attributions` | see each migration | | `services/recommendation-service/migrations/0001..0008` |
+| `journey.journeys`, `step_executions`, `triggers`, `journey_executions` | steps jsonb, status, resumeAt | | `services/journey-service/migrations/0001..0005` |
+| cdp events | `cdp.event.ingested`, `cdp.identity.resolved`, `cdp.profile.created\|updated\|merged`, `cdp.segment.created\|updated\|deleted\|computed`, `cdp.dsar.raised\|in_progress\|completed`, `cdp.activation.requested\|dispatched` | Published; no consumer outside cdp found | `services/cdp-service/src/topics.ts:44-82` |
+| cdp consumed | `crm.contact.created`, `crm.contact.updated` | Only inbound edge in the cluster | `services/cdp-service/src/topics.ts:189-195`, `services/cdp-service/src/worker.ts:48-49` |
+| loyalty events | `loyalty.member.enrolled`, `points.accrued`, `points.redeemed`, `redemption.voided`, `tier.changed`, `program.*`, `enrolment.status_changed` | No consumer found; consumes nothing | `services/loyalty-service/src/topics.ts` |
+| recommendation events | `recommendation.nba.served\|accepted\|rejected`, `health.updated`, `matrix.*`, `feedback.recorded` | `CONSUMED_EVENTS = {}` | `services/recommendation-service/src/topics.ts:37-53` |
+| journey events | `journey.journey.created\|updated\|started\|paused\|archived`, step completed | `CONSUMED_EVENTS = {}`; emits command `notification.send` | `services/journey-service/src/topics.ts:71`, `services/journey-service/src/modules/steps/consumer.ts:42` |
 
-### Events emitted
-
-| Event | Producer | Consumer found | Source (path) |
-|---|---|---|---|
-| `ai.conversation.started`, `ai.turn.completed`, `ai.conversation.handed_off`, `ai.quality.flagged`, `ai.orchestration.*`, `ai.tool.*`, `ai.agent.react_step_*` | ai-agent | None found outside the service | `services/ai-agent-service/src/topics.ts` |
-| `audit.event.record` | ai-agent | Platform audit pipeline | `services/ai-agent-service/src/topics.ts:66` |
-| `ml.prediction.lead_scored`, `.breach_risk_high`, `.anomaly_detected`, `.churn_risk_high`, `.stockout_risk`, `.task_high_risk` | ml-service on each predict (a default of lead_scored for unknown domains) | notification-service (breach, task, churn, anomaly) | `services/ml-service/src/topics.ts`, `services/notification-service/src/modules/ml-predictions/consumer.ts:45-48` |
-| `ml.model.promoted`, `ml.model.drift_detected`, `ml.training.completed` | ml-service | Not traced | `services/ml-service/src/topics.ts` |
-
-Note: the event topic is chosen by domain, not by the prediction value. Per `logPrediction`, every logged prediction (including a constant 0.5 or a fallback) is published under the domain's topic, so a "breach_risk_high" or "churn_risk_high" event is not proof that risk is high. ⚠ ASSUMPTION - verify: whether notification-service applies a threshold before alerting; its consumer was not read in full.
-
-### Events consumed by ml-service
-
-Lead, ticket, inventory movement and issue, subscription, task and transaction events feed the feature store; `tenant.deleted` triggers purge (`services/ml-service/src/modules/feature-store/consumer.ts`, `.../purge/consumer.ts`).
+State machines: loyalty programme `draft|active|suspended|archived` (`services/loyalty-service/src/modules/programs/domain.ts:6`); redemption `pending|fulfilled|cancelled|voided|rejected` (`services/loyalty-service/src/modules/redemptions/domain.ts:6`); DSAR `pending|in_progress|completed|rejected` (`services/cdp-service/src/modules/dsar/domain.ts:8`); activation `pending|running|completed|failed` (`services/cdp-service/src/modules/activations/domain.ts:9`).
 
 ## API surface
 
+Only representative routes are listed to keep this spec proportional. Route totals counted from source by `app.<verb>("/` in each service's `src`: cdp 58, loyalty 26, recommendation 44, journey 17.
+
 | Method | Path | Purpose | Auth / role | Source (path) |
 |---|---|---|---|---|
-| POST | `/v1/ai/chat`, `/v1/ai/chat/:id/handoff`, `/v1/ai/chat/:id/end` | Message intake, escalate, end | `ai_user`+ | `services/ai-agent-service/src/modules/chat/routes.ts` |
-| GET | `/v1/ai/chat`, `/v1/ai/chat/:id`, `/v1/ai/chat/:id/history` | Read conversations | `ai_user` (own) / admin (all) | same |
-| POST | `/v1/ai/chat/sessions`, `/v1/ai/chat/sessions/:id/messages`; GET `.../transcript` | Session chat | `ai_user`+ | `services/ai-agent-service/src/modules/chat/session-routes.ts` |
-| POST | `/v1/ai/copilot/ask`, `/summarize`, `/suggest`; GET `/turns`, `/turns/:id` | Copilot (record only) | `ai_user`+ | `services/ai-agent-service/src/modules/copilot/routes.ts`, `suggest-routes.ts` |
-| GET/POST/PATCH/DELETE | `/v1/ai/agents`, `/:id`, `/:id/pause`, `/:id/resume` | Agent lifecycle | read `ai_user`+, write admin | `services/ai-agent-service/src/modules/agents/routes.ts` |
-| POST | `/v1/ai/agents/:id/invoke`, `/v1/ai/agents/handoff`, `/v1/ai/agents/:id/react-step` | Invoke (records only), handoff, ReAct trace | `ai_user`+ | `agents/routes.ts`, `tools/routes.ts:171` |
-| POST/GET | `/v1/ai/orchestrations`, `/:id`, `/:id/handoff`, `/:id/abort` | Orchestration ledger | `ai_user`+, abort admin | `services/ai-agent-service/src/modules/agents/orchestration-routes.ts` |
-| GET/POST/PATCH | `/v1/ai/authoring/agents...`, `/publish`, `/archive`, `/validate` | Agent definition authoring | admin for writes | `services/ai-agent-service/src/modules/authoring/routes.ts` |
-| GET/POST/PATCH/DELETE | `/v1/ai/guardrails/rules...`; POST `/check`, `/check-injection` | Guardrails | read `ai_user`+, write admin | `services/ai-agent-service/src/modules/guardrails/routes.ts` |
-| GET/POST/PATCH | `/v1/ai/tools...`, `/v1/ai/protocols...` | Tool and protocol registries | read `ai_user`+, write admin | `tools/routes.ts`, `protocols/routes.ts` |
-| GET/PUT | `/v1/ai/governance/*`, `/v1/ai/quality/*`, `/v1/ai/ops/*` | Audit, quality, ops views | `GOVERNANCE_ROLES` (PUT quality: `ai_user`+) | `governance/routes.ts`, `quality-routes.ts`, `agents/ops-routes.ts` |
-| POST | `/v1/ml/predict` | Prediction (see FR-ML-001) | any authenticated; tenant match | `services/ml-service/src/modules/inference/routes.ts:37` |
-| GET | `/v1/ml/models`, `/models/:id`, `/models/:id/card`; POST `/models/:id/promote` | Registry | see Actors | `services/ml-service/src/modules/models/routes.ts` |
-| GET/POST/PATCH | `/v1/ml/experiments`, `/:id` | A/B experiments | `ml_admin` | `services/ml-service/src/modules/experiments/routes.ts` |
-| GET/POST | `/v1/ml/evaluations`, `/v1/ml/predictions`, `/v1/ml/predictions/export-audit` | Evaluation and audit | `ml_admin`, `analytics_admin` | `.../evaluations/routes.ts`, `.../predictions/routes.ts` |
-| POST | `/v1/ml/internal/delay-forecast/simulate` | Monte Carlo | `ml_admin`, internal headers | `services/ml-service/src/modules/delay-forecast/routes.ts:75` |
-| GET | `/v1/ml/health` | Health | public | `services/ml-service/src/modules/health/routes.ts:22` |
-
-## Model and provider integration
-
-| Question | Finding | Evidence (path) |
-|---|---|---|
-| Does ai-agent call an LLM or any external AI provider? | No. No `fetch`, SDK import, API key or provider setting exists in `src`. The words "anthropic" and "openai" appear only as protocol-name enum values in the registry. | `services/ai-agent-service/src/modules/protocols/domain.ts:8,18-19`; `services/ai-agent-service/.env.example` (no provider keys) |
-| Does ml-service call an external ML runtime? | No. Inference is in-process logistic regression over weights taken from a cache; no ONNX, TensorFlow, Python or HTTP call. | `services/ml-service/src/modules/inference/domain.ts`, `.../algorithms/logistic-regression.ts` |
-| Is there a trained model anywhere? | No path produces one: `executeTraining` is a placeholder, no route registers a candidate, and the artifact loader returns null. | `services/ml-service/src/modules/training/orchestrator.ts:276-290`; `inference/domain.ts:107-160` |
-| Is any AI output fabricated and shown as real? | Risk points: (a) the copilot UI promises an answer that never arrives; (b) predict returns a constant 0.5 with `fallback:false` for a registered model; (c) billing churn computes on canned features (already labelled `dataSource: "stub"`); (d) analytics `/ai-insights` returns an empty list. | `AskCopilotForm.tsx`; `inference/domain.ts`; `services/billing-service/src/modules/churn/routes.ts:1-40`; `services/analytics-service/src/modules/kpi/routes.ts:146-171` |
-
-Principle recorded for this cluster: never ship fabricated AI output as real. A feature that has no real model must return an explicit "unavailable" or empty state, and must not return a plausible number or promise text that will not arrive.
-
-## Where output is consumed
-
-| Consumer | How it uses AI/ML output | Real, stub or fallback | Governed? | Source (path) |
-|---|---|---|---|---|
-| crm-service lead scoring | Calls `POST /v1/ml/predict`; if `!fallback` it uses `round(prediction*100)` as the lead score; otherwise rule-based fallback | In practice always the fallback (no active model), but would accept a constant 0.5 as 50 if a model row were active (FR-ML-001 defect) | Advisory score; circuit breaker present; no human approval step | `services/crm-service/src/modules/leads/ml-scoring.ts:141-196,310-345` |
-| billing-service churn risk | Calls predict on features from stub functions | Marked `dataSource: "stub"` in responses; ML call is on canned input | Labelled | `services/billing-service/src/modules/churn/routes.ts:1-40`, `.../adapter.ts:84-111` |
-| project-service delay forecast | Calls the Monte Carlo endpoint | Real computation over the project's own task graph | Advisory | `services/project-service/src/modules/delay-forecast/adapter.ts`, `services/ml-service/src/modules/delay-forecast/routes.ts` |
-| notification-service | Subscribes to breach, task, churn and anomaly events and sends alerts | Events are emitted from every logged prediction, including constants | ⚠ ASSUMPTION - verify threshold handling | `services/notification-service/src/modules/ml-predictions/consumer.ts` |
-| analytics-service AI insights | Reads a cache loader that returns `[]`; comment says a separate scheduled process generates insights behind `FEATURE_AI_ASSISTANT_ENABLED` | Stub: always empty; no generator found in the code read | n/a | `services/analytics-service/src/modules/kpi/routes.ts:146-171` |
-| cdp-service profile scores | Schema and comments say ml-service writes `profile_scores`; no write from ml-service was found | Unwired | n/a | `services/cdp-service/src/modules/profiles/schema.ts:32`; grep of `services/ml-service/src` for `profile_scores` found nothing |
-
-Safety assessment: no code path read feeds an AI or ML output into a legal, financial or personnel decision. Outputs are advisory fields (a lead score, a risk flag, a forecast percentile). The inference route labels every response `advisory: true`, and the ReAct tool gate keeps approval-required tools from being marked executed. The unsafe pieces are presentation and signalling (FR-AI-003 copy, the constant-0.5 prediction, events emitted for non-predictions), not decision automation. The cluster has no model governance in effect today because there is no model.
-
-## Gateway and module catalogue status
-
-- Gateway prefix `ai` -> ai-agent exists (`services/gateway-service/src/registry.ts:101`), and `ml` -> ml-service (`:81`).
-- `ROUTE_TO_MODULE` in `services/gateway-service/src/module-guard.ts:60-90` has `ml: "analytics"` but **no entry for `ai`** (searched the map; also no `ai` match in `packages/schemas/src/module-catalogue.ts` other than the unrelated `hrms-ai` key). The guard's unmapped-route branch allows the request in `off` and `shadow` mode and returns module-disabled in `enforce` mode (`module-guard.ts:371-376`). Consequence: the `ai` route cannot be licensed or switched off per tenant by the module catalogue, and under `enforce` it is blocked for every tenant. This confirms the prior audit finding.
-- `ml` is gated under the `analytics` module, so a tenant licensed for analytics gets `/api/v1/ml/*` access; whether that is intended is a product decision. ⚠ ASSUMPTION - verify.
+| GET/POST/PATCH | `/v1/cdp/profiles`, `/v1/cdp/profiles/:id` | Profile list, create, update | `cdp_user`; write `cdp_admin` | `services/cdp-service/src/modules/profiles/routes.ts:63-141` |
+| POST | `/v1/cdp/profiles/merge` | Merge profiles | admin | `services/cdp-service/src/modules/profiles/routes.ts:141` |
+| POST | `/v1/cdp/events`, `/events/batch`, `/events/ingest-batch` | Event ingest (publish only) | `cdp_user` | `services/cdp-service/src/modules/events/routes.ts:37-57` |
+| POST | `/v1/cdp/resolve`, `/identity/resolve-probabilistic` | Identity resolve | `cdp_user` | `services/cdp-service/src/modules/identity/routes.ts:28` |
+| GET/POST | `/v1/cdp/segments`, `/segments/:id/compute`, `/segments/:id/activate` | Segment CRUD, compute, activate | `cdp_admin` | `services/cdp-service/src/modules/segments/routes.ts:37-123` |
+| POST/GET | `/v1/cdp/dsar`, `/dsar/:id/complete` | DSAR | `cdp_steward` and up | `services/cdp-service/src/modules/dsar/routes.ts:35-68` |
+| GET/POST | `/v1/cdp/steward/queue`, `/steward/decide` | Merge review | `cdp_steward` | `services/cdp-service/src/modules/steward/routes.ts:22-31` |
+| POST | `/v1/loyalty/enrol`, `/accrue`, `/redeem` | Enrol, accrue, redeem | `loyalty_admin` | `services/loyalty-service/src/modules/enrolments/routes.ts:33`, `accruals/routes.ts:41`, `redemptions/routes.ts:38` |
+| POST | `/v1/loyalty/redemptions/:id/void\|fulfil\|reject` | Redemption decisions | `loyalty_admin` | `services/loyalty-service/src/modules/redemptions/routes.ts:70-118` |
+| GET | `/v1/loyalty/enrolments/:id/balance`, `/tiers/:enrolmentId` | Balance and tier reads | `loyalty_user` | `services/loyalty-service/src/modules/accruals/routes.ts:105`, `tiers/routes.ts:44` |
+| POST | `/v1/loyalty/programs`, `/programs/:id/activate`, `/tiers/evaluate` | Programme and tier admin | `loyalty_admin` | `services/loyalty-service/src/modules/programs/routes.ts:66-113` |
+| POST/GET | `/v1/recommendations/nba/generate`, `/recommendations/:profileId`, `/:id/accept`, `/:id/reject` | NBA | `crm_user`, `sales_user` | `services/recommendation-service/src/modules/nba/ranking-routes.ts:132`, `nba/routes.ts:82-167` |
+| GET/POST/PATCH/DELETE | `/v1/recommendations/matrix`, `/trigger-rules` | Rules admin | `recommendation_admin` | `services/recommendation-service/src/modules/matrix/routes.ts:72-264` |
+| GET/POST | `/v1/recommendations/health/*`, `/measurement/*`, `/predictive/*` | Health, uplift, scores | role per route | `services/recommendation-service/src/modules/health/routes.ts:33-66` |
+| POST/GET/PATCH/DELETE | `/v1/journeys`, `/:id/activate`, `/:id/pause` | Journey lifecycle | `journey_admin`, `marketing_admin` | `services/journey-service/src/modules/journeys/routes.ts:33-165` |
+| POST/GET | `/v1/journeys/executions/enroll`, `/executions`, `/steps/execute`, `/triggers` | Runs, steps, triggers | same | `services/journey-service/src/modules/executions/routes.ts:28-61`, `steps/routes.ts:49`, `triggers/routes.ts:32-116` |
 
 ## Non-functional requirements
 
-| ID | Category | Requirement | Verification |
+| ID | Category (performance, security, audit, availability, accessibility, i18n) | Requirement | Verification |
 |---|---|---|---|
-| NFR-AI-001 | security | Per-user rate limit 300 requests per minute, health, ready and metrics excluded, in both services | `app.ts` of each service |
-| NFR-AI-002 | security | Request body capped at 1 MiB in both services | `app.ts` of each service |
-| NFR-AI-003 | security | Tenant isolation by RLS GUC set per request (`createTenantTxHook`); ml tables use FORCE RLS | `app.ts`; `services/ml-service/migrations/0001_ml_schema.sql:193-197` |
-| NFR-AI-004 | audit | Every guardrail block, copilot ask and agent invoke writes an audit row and an `audit.event.record` event | `services/ai-agent-service/src/modules/*/consumer.ts` |
-| NFR-ML-001 | availability | Inference never returns 5xx; circuit breaker and fallback reasons | `inference/domain.ts`, `inference/routes.ts` |
-| NFR-ML-002 | performance | Model cold-load timeout 5000 ms | `inference/domain.ts` (`MODEL_LOAD_TIMEOUT_MS`) |
-| NFR-AI-005 | availability, accuracy | Latency and accuracy targets for AI answers: ⚠ ASSUMPTION - verify; none exist because no model answers | n/a |
+| NFR-ENG-001 | security | Tenant isolation by row-level security enabled on the service tables. | `services/cdp-service/migrations/0001_cdp_foundation.sql:56`, `services/loyalty-service/migrations/0002_loyalty_foundation.sql`, `services/recommendation-service/migrations/0001_recommendation_foundation.sql`, `services/journey-service/migrations/0002_journey_foundation.sql` (policy correctness not reviewed) |
+| NFR-ENG-002 | security | PII masked server-side for non-admin roles; DSAR erasure purges cdp device tokens, identity links and memberships. | `services/cdp-service/tests/pii-mask.test.ts`, `services/cdp-service/tests/cdp-dsar.test.ts` |
+| NFR-ENG-003 | audit | State changes write an audit row inside the same transaction. | `services/cdp-service/src/shared/audit.ts`, `services/loyalty-service/src/shared/audit.ts`, `services/journey-service/src/shared/audit.ts`, `services/recommendation-service/src/shared/audit.ts` |
+| NFR-ENG-004 | availability | Queue consumers are idempotent through an inbox table keyed by message id. | `services/cdp-service/src/modules/activations/consumer.ts:41` |
+| NFR-ENG-005 | performance | No sourced latency or throughput figures exist for these services. ⚠ ASSUMPTION - verify. | N+1 regression tests exist at `services/cdp-service/tests/perf-005-tranche2-n-plus-one.test.ts` |
+| NFR-ENG-006 | security | Outbound `api_call` steps run outside the DB transaction with a bounded timeout and a blocked/not-configured failure class. SSRF controls ⚠ ASSUMPTION - verify. | `services/journey-service/src/modules/steps/dispatch.ts:30-43` |
+| NFR-ENG-007 | i18n | Not assessed in this version. | - |
 
 ## Segment variations
 
 | Segment | Difference from baseline | Verified for segment? |
 |---|---|---|
-| govt_dept, psu, section8, msme, education | None found in either service | no |
+| govt_dept | `umang` is an activation channel, which suggests a government citizen-reach use case (`services/cdp-service/src/modules/activations/domain.ts:6`) | no |
+| psu / section8 / msme / education | No segment-specific code found in the four services | no |
 
 ## Acceptance criteria
 
 | ID | Given / When / Then | Covers |
 |---|---|---|
-| AC-AI-001 | Given a message that violates an active guardrail, when posted to `/v1/ai/chat`, then 422 `GUARDRAIL_BLOCKED` and a blocked audit row | FR-AI-001, FR-AI-008 |
-| AC-AI-002 | Given a handed-off conversation, when a message is posted, then 422 `CONVERSATION_HANDED_OFF` | FR-AI-002 |
-| AC-AI-003 | Given an `ai_user`, when listing chats, then only their own conversations are returned | FR-AI-001 |
-| AC-AI-004 | Given an approval-required tool, when a ReAct step names it, then the step is `pending_approval`, `executed = false`, and the route returns 202 `PENDING_APPROVAL` | FR-AI-007 |
-| AC-AI-005 | Given a copilot ask, when no model is configured, then the UI must not claim an answer will appear (target behaviour; currently fails) | FR-AI-003 |
-| AC-ML-001 | Given `FEATURE_ML_ENABLED` unset, when predicting, then `fallback: true, reason: "feature_disabled"` | FR-ML-001 |
-| AC-ML-002 | Given no active model, when predicting, then `fallback: true, reason: "model_unavailable"` | FR-ML-001 |
-| AC-ML-003 | Given an active model with no cached artifact, when predicting, then the response must be a fallback (target behaviour; currently returns 0.5 with `fallback: false`) | FR-ML-001 |
-| AC-ML-004 | Given a JWT for tenant A and a body for tenant B, when predicting, then 403 `TENANT_MISMATCH` | FR-ML-001 |
-| AC-ML-005 | Given a valid task graph and a seed, when simulating, then P50, P80 and P95 are returned and repeat runs with the same seed agree | FR-ML-005 |
+| AC-ENG-001 | Given a `cdp_user`, when they read a profile with an email attribute, then the value is masked; given a `cdp_admin`, it is cleartext. | FR-CDP-001, BRL-ENG-001 |
+| AC-ENG-002 | Given an approved taxonomy version, when an event with a non-conforming payload is validated, then it is rejected. | FR-CDP-002 |
+| AC-ENG-003 | Given a segment with valid criteria, when `compute` is called, then 202 is returned and membership appears after the consumer runs. | FR-CDP-004 |
+| AC-ENG-004 | Given an erasure DSAR, when it is processed, then the profile's device tokens, identity links and memberships are deleted and the counts are audited. | FR-CDP-005 |
+| AC-ENG-005 | Given a `loyalty_admin` and an active enrolment, when an accrual is posted, then points follow the earn-ratio formula and balance equals the ledger sum. | FR-LOY-003 |
+| AC-ENG-006 | Given a balance below the request, when a redemption is posted, then it is refused with "insufficient points balance". | FR-LOY-004 |
+| AC-ENG-007 | Given the same candidates and signals, when NBA is generated twice, then the order is identical. | FR-REC-001 |
+| AC-ENG-008 | Given an unsupported step type, when the step runs, then the step is `failed` with `UNKNOWN_STEP_TYPE` and no success event is emitted. | FR-JRN-002 |
+| AC-ENG-009 | Given a `send_notification` step, when it runs, then a `notification.send` command with category `marketing` is enqueued. | FR-JRN-002 |
+| AC-ENG-010 | Given a tenant without entitlement to these services, when it calls a `/api/v1/cdp` route in `enforce` mode, then the gateway denies it. | Not met until catalogued (see Gaps) |
 
 ## Gaps
 
 | Item | State | Evidence (path) |
 |---|---|---|
-| No LLM or provider integration in ai-agent (chat reply, copilot answer, agent execution, summarize) | missing; endpoints accept and record only | `services/ai-agent-service/src/modules/copilot/consumer.ts:31-45`; `agents/consumer.ts:217-256` |
-| Copilot UI copy promises an answer that is never produced | misleading user text | `apps/web/src/app/(app)/ai/copilot/AskCopilotForm.tsx` |
-| `ai` route absent from gateway module map and module catalogue | missing; unlicensable, blocked under enforce | `services/gateway-service/src/module-guard.ts:60-90` |
-| ml training is a placeholder; no model ever registered | stub | `services/ml-service/src/modules/training/orchestrator.ts:276-290` |
-| Model artifact loader returns null; zero-weight model yields constant 0.5 with `fallback:false` | defect | `services/ml-service/src/modules/inference/domain.ts:107-160` |
-| No route or job calls `registerCandidate` | unwired | `services/ml-service/src/modules/model-registry/domain.ts:175` |
-| Training pieces (extractor, evaluation, drift detection) not wired to the orchestrator | unwired | `services/ml-service/src/modules/training/` |
-| Events emitted for every prediction regardless of value or fallback | design flaw to confirm downstream | `services/ml-service/src/modules/inference/domain.ts` (`logPrediction`) |
-| analytics `/v1/analytics/ai-insights` always returns `[]`; no generator found | stub | `services/analytics-service/src/modules/kpi/routes.ts:146-171` |
-| cdp `profile_scores` described as written by ml-service; no writer found | unwired | `services/cdp-service/src/modules/profiles/schema.ts:32` |
-| billing churn and revenue forecast run on canned data | stub, labelled `dataSource: "stub"` | `services/billing-service/src/modules/churn/routes.ts:1-40` |
-| ai-agent `ai.*` events have no consumer; orchestrations, ReAct and quality scores are caller-reported | partial | `services/ai-agent-service/src/topics.ts` |
-| Quality scores are caller-supplied, not model-judged | partial | `services/ai-agent-service/src/modules/governance/quality-routes.ts:50` |
-| Model governance (approval of promotion, bias review, retention of model cards) specified in code but never exercised | untested in practice | `services/ml-service/src/modules/model-registry/domain.ts` |
+| cdp, loyalty, journeys, recommendations are absent from `ROUTE_TO_MODULE` and the module catalogue, so they are ungated in `off`/`shadow` mode | missing (uncatalogued) | `services/gateway-service/src/module-guard.ts:60`, `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:81-91` |
+| Web `ModuleGate` keys for these four match no catalogue module | partial | `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:68,87` |
+| cdp activation records `completed` and emits `cdp.activation.dispatched`, but nothing consumes it and no message is sent | stub (hand-off unwired) | `services/cdp-service/src/modules/activations/consumer.ts:41-84` |
+| Loyalty accrual has no automatic source (no consumer of invoice, payment or order events); points exist only if `loyalty_admin` posts them | partial | `services/loyalty-service/src/worker.ts:31-35`, `services/loyalty-service/src/modules/accruals/routes.ts:20` |
+| Loyalty `tier.changed` and points events have no downstream consumer; tier evaluation is an API call, not event-driven | partial | `services/loyalty-service/src/topics.ts` |
+| Recommendation consumes no events, so signals, health and trigger rules never update on their own; callers pass signals in | partial | `services/recommendation-service/src/topics.ts:53`, `services/recommendation-service/src/modules/nba/ranking-routes.ts:42-58` |
+| Recommendation does not read cdp segments or scores; the ML score path is only a write endpoint for `ml_service` | missing | `services/recommendation-service/src/modules/predictive/routes.ts:63` |
+| Journey triggers cannot fire: `matchesEvent` and `matchesSegmentEntry` are called only from tests, `CONSUMED_EVENTS` is empty, and the only sweeper handles waits; `time_based` and `segment_entry` triggers have no scheduler or cdp link | missing | `services/journey-service/src/modules/triggers/domain.ts:51-70`, `services/journey-service/src/topics.ts:71`, `services/journey-service/tests/domain.test.ts:282` |
+| Journey enrolment is manual by API only | partial | `services/journey-service/src/modules/executions/routes.ts:61` |
+| DSAR erasure does not delete the profile row or event-store rows; downstream services (loyalty enrolments, recommendations) are not told | partial | `services/cdp-service/src/modules/dsar/consumer.ts:75-110` |
+| Cross-service chain cdp segment to journey enrolment to notification, and loyalty or recommendation as journey steps, is not implemented (journey step types are only the four listed) | missing | `services/journey-service/src/modules/steps/domain.ts:15` |
+| Open ledger items for the four modules | not assessed here | `docs/gap-ledger/cdp.md:5` (27 ACTION, 8 BACKEND-VERIFY), `docs/gap-ledger/loyalty.md`, `docs/gap-ledger/journeys.md`, `docs/gap-ledger/recommendations.md` |
 
 ## Assumptions & open questions
 
 | # | Assumption / question | Owner role | Status |
 |---|---|---|---|
-| 1 | No service outside ai-agent and the gateway consumes `ai.*` events or calls ai-agent over HTTP (grep only; web pages call it through the gateway) | AI/ML lead | open |
-| 2 | An external client or future bot supplies the `confidence` used for handoff, and the `model` label for copilot | AI/ML lead | open |
-| 3 | notification-service may or may not apply a threshold before alerting on `ml.prediction.*` events | Notifications owner | open |
-| 4 | `ml` being gated by the `analytics` module is intentional | Product owner | open |
-| 5 | Whether an LLM provider is planned for ai-agent, and which (data residency matters for government tenants) | Product owner, security | open |
-| 6 | Whether artifacts are in fact written to the S3 or cache path by an out-of-repo process; no writer was found in the repo | AI/ML lead | open |
-| 7 | Whether `FEATURE_ML_ENABLED`, `FEATURE_ML_TRAINING_ENABLED` and `FEATURE_AI_ASSISTANT_ENABLED` are set in any deployed environment (not checked; docs only) | Platform operator | open |
+| 1 | Which gateway enforcement mode (`off`/`shadow`/`enforce`) production runs, and so whether these four are currently reachable by every tenant. | Platform / entitlement owner | open |
+| 2 | Whether to catalogue the four as sellable modules or declare them platform (owner decision recorded in the catalogue). | Product owner | open |
+| 3 | Role names `cdp_*`, `loyalty_*`, `recommendation_admin`, `journey_admin`, `marketing_admin` are provisioned in the identity service. | Identity owner | open |
+| 4 | Governing BRD section for this cluster. | Engagement/CDP domain | open |
+| 5 | SSRF and allow-list controls for journey `api_call` steps. | Security owner | open |
+| 6 | Whether production has any live caller of these services (web pages exist, usage was not checked). | Engagement/CDP domain | open |
+| 7 | Maturity ratings use source reading and test-file presence; the tests were not run in this pass. | Engagement/CDP domain | open |
+| 8 | Whether the recommendation service writes audit rows (its `shared/audit.ts` was listed but not read). | Engagement/CDP domain | open |
 
 ## Change log
 
 | version | date | author role | summary |
 |---|---|---|---|
-| 0.1.0 | 2026-12-01 | Documentation writer (AI/ML domain) | Initial draft from source read; AI services verified as governance scaffold and untrained ML |
+| 0.1.0 | 2026-12-01 | Documentation writer | Initial consolidated draft |
