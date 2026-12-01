@@ -9,6 +9,7 @@ import { emitMunicipalNotification, MUNICIPAL_EVENT_TYPES } from "../../shared/c
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as reqRepo from "../requests/repo.js";
+import { applicantRecipient } from "../requests/pii.js";
 
 const log = pino({ name: "refund.reconciliation.consumer" });
 
@@ -156,7 +157,7 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-            recipient: request.applicantName,
+            recipient: applicantRecipient(request.applicantName),
             recipientId: disb.requestId,
             variables: {
               requestId: disb.requestId,
@@ -228,7 +229,7 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-            recipient: request.applicantName,
+            recipient: applicantRecipient(request.applicantName),
             recipientId: disb.requestId,
             variables: {
               requestId: disb.requestId,

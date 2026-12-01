@@ -4,6 +4,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as reqRepo from "../requests/repo.js";
+import * as approvalRepo from "../processing/repo.js";
 import { isPiiKeyConfigured, maskAccountNumber } from "../../shared/pii-crypto.js";
 import type { DisbursementRow } from "./schema.js";
 import { canComplete, canFail, canReconcile } from "./domain.js";
@@ -43,6 +44,24 @@ function redactDisbursement(row: DisbursementRow): DisbursementRow {
 
 const idParam = z.object({ id: z.string().uuid() });
 
+/**
+ * DEF-08 / segregation of duties on the money path: approving a refund and
+ * disbursing/reconciling it must be different officers. All disbursement
+ * routes share one ADMIN_ROLES set, so without this a single refund_approver
+ * could approve both levels (with a second officer), then initiate, complete
+ * and reconcile the payout alone. The actor who recorded an approved decision
+ * (at any level) on the request may not act on its disbursement.
+ */
+async function assertNotApproverOfRequest(requestId: string, tenantId: string, actorId: string): Promise<void> {
+  if (await approvalRepo.hasActorAlreadyApproved(requestId, tenantId, actorId)) {
+    throw new HttpError(
+      409,
+      "SELF_DISBURSEMENT_FORBIDDEN",
+      "An officer who approved this refund may not initiate, complete, fail or reconcile its disbursement (segregation of duties)",
+    );
+  }
+}
+
 export async function reconciliationRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/refund/disbursements", async (req, reply) => {
     const ctx = resolveContext(req);
@@ -57,6 +76,8 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (request.status !== "approved" && request.status !== "failed") {
       throw new HttpError(422, "INVALID_STATUS", `Cannot disburse for request in status '${request.status}'`);
     }
+
+    await assertNotApproverOfRequest(body.requestId, ctx.tenantId, ctx.actorId);
 
     // FIN-3 / double-disbursement guard: refuse a second disbursement while
     // one is already active (initiated/processing/completed) for this
@@ -118,6 +139,7 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (!canComplete(existing.status)) {
       throw new HttpError(422, "INVALID_STATUS", `Cannot complete disbursement in status '${existing.status}'`);
     }
+    await assertNotApproverOfRequest(existing.requestId, ctx.tenantId, ctx.actorId);
     return reply.code(202).send(await commands.completeDisbursement(ctx, id, body.disbursementRef));
   });
 
@@ -131,6 +153,7 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (!canFail(existing.status)) {
       throw new HttpError(422, "INVALID_STATUS", `Cannot fail disbursement in status '${existing.status}'`);
     }
+    await assertNotApproverOfRequest(existing.requestId, ctx.tenantId, ctx.actorId);
     return reply.code(202).send(await commands.failDisbursement(ctx, id, body.reason));
   });
 
@@ -154,6 +177,7 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
         `Disbursement was already reconciled at ${existing.reconciledAt.toISOString()}`,
       );
     }
+    await assertNotApproverOfRequest(existing.requestId, ctx.tenantId, ctx.actorId);
     return reply.code(202).send(await commands.reconcile(ctx, id));
   });
 }

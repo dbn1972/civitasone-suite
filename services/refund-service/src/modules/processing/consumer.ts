@@ -13,6 +13,7 @@ import {
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as reqRepo from "../requests/repo.js";
+import { applicantRecipient } from "../requests/pii.js";
 import { isFullyApproved, getNextApprovalLevel } from "./domain.js";
 
 const log = pino({ name: "refund.processing.consumer" });
@@ -215,7 +216,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "approved"),
-            recipient: request.applicantName,
+            recipient: applicantRecipient(request.applicantName),
             recipientId: p.requestId,
             variables: {
               requestId: p.requestId,
@@ -302,7 +303,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
       if (request) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "rejected"),
-          recipient: request.applicantName,
+          recipient: applicantRecipient(request.applicantName),
           recipientId: p.requestId,
           variables: {
             requestId: p.requestId,
@@ -383,7 +384,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
       if (request) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "returned"),
-          recipient: request.applicantName,
+          recipient: applicantRecipient(request.applicantName),
           recipientId: p.requestId,
           variables: {
             requestId: p.requestId,
