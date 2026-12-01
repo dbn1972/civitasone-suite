@@ -7,7 +7,7 @@ segments: [govt_dept, psu, section8, msme, education]
 version: 0.1
 last_updated: 2026-12-01
 grounded_in:
-  - services/ (67 service directories plus adapters/)
+  - services/ (67 service directories plus services/adapters/)
   - docs/design/HLD.md
   - docs/design/SAD.md
   - docs/architecture/ERP-HIGH-LEVEL-ARCHITECTURE.md
@@ -56,7 +56,7 @@ Platform shape: CQRS and event-driven Fastify microservices with an outbox, Keyc
 
 There is **no student-lifecycle domain in the product today**. No service in `services/` covers admissions, enrolment, academics, examinations or fee collection against students, and no `education` profile exists in `packages/tenant-profile` (profiles are `govt_dept`, `govt_small_office`, `psu`, `private`, `ngo`, `cooperative`, `small_office`, `section8`; `docs/design/TENANT-PROFILE-SWITCH.md` §1). What exists is incidental only:
 
-- A cosmetic `educational` org-type label in `apps/web/src/lib/orgConfig.ts` (lines ~20, 84, 126), described as cosmetic and read by no service except meeting-service (`docs/design/TENANT-PROFILE-SWITCH.md` §0 finding 2). It flips UI flags (CPC pay shown, govt terms off), not behaviour.
+- A cosmetic `educational` org-type label in `apps/web/src/lib/orgConfig.ts` (the label itself is at `apps/web/src/lib/orgConfig.ts` lines 20, 84 and 126; that `orgType` is cosmetic and read by no service except meeting-service is per `docs/design/TENANT-PROFILE-SWITCH.md` §0 finding 2, which does not name `educational`). It flips UI flags (CPC pay shown, govt terms off), not behaviour.
 - A hierarchy type vocabulary that includes `university` and `institute` for organisation trees (`docs/architecture/HIERARCHY-MODEL.md`, type vocabulary).
 - Horizontal modules a university would reuse (finance, HRMS, payroll, procurement, assets, grant, citizen/helpdesk).
 - A roadmap line "Education — institutions, admissions, academics, fees" under V2.0 *Vision* (`docs/ROADMAP.md`), explicitly "planned, not yet available; do not design integrations that assume them".
@@ -65,7 +65,7 @@ Required to serve this segment (all GAP, not scoped here): student master and li
 
 ## 3. In-scope modules (service inventory)
 
-Source: `ls services/` — 67 service directories plus `adapters/`. Core tiers are described in `docs/SERVICES.md` §2–4 and per-service runbooks in `docs/runbooks/`. The count in `docs/SERVICES.md` header (67) matches the directory listing; `docs/ROADMAP.md` still says "33 microservices" and is stale. Purposes marked † are inferred from the service name only (no README, runbook or design doc found) — ⚠ ASSUMPTION — verify.
+Source: `ls services/` — 67 service directories plus `services/adapters/` (holds india-post). Core tiers are described in `docs/SERVICES.md` §2–4 and per-service runbooks in `docs/runbooks/`. The count in `docs/SERVICES.md` header (67) matches the directory listing; `docs/ROADMAP.md` still says "33 microservices" and is stale. Purposes marked † are inferred from the service name only (no README, runbook or design doc found) — ⚠ ASSUMPTION — verify.
 
 ### 3.1 Platform and tenancy
 | Service | Business purpose |
@@ -78,18 +78,20 @@ Source: `ls services/` — 67 service directories plus `adapters/`. Core tiers a
 | `services/install-service` | Bootstrap, seed and installation |
 | `services/plugin-service`, `services/theme-service` | Plugin registry/enablement; per-tenant branding |
 | `services/queue-service` | SQS transport and outbox relay library |
-| `services/metadata-service`, `services/catalogue-service` † | Metadata and catalogue management (basis: service names; gap-ledger has a `catalogue` module) |
+| `services/metadata-service` | Custom entity/field and business-rule engine so tenants define data models without code; early-stage scaffold (`docs/runbooks/metadata.md`) |
+| `services/catalogue-service` † | Catalogue management (name only; gap-ledger has a `catalogue` module) |
 | `services/audit-service` | Immutable append-only audit trail |
 | `services/notification-service` | Email/SMS/push dispatch and templates |
 | `services/location-service` | Geocoding, admin boundaries, GIS |
-| `adapters/` | Integration adapters ⚠ ASSUMPTION — verify scope |
+| `services/adapters/` | Integration adapters (holds india-post) |
 
 ### 3.2 Finance and revenue
 | Service | Business purpose |
 |---|---|
 | `services/finance-service` | Double-entry GL, budget, sanction, bill, payment, treasury, GST/TDS, PFMS/e-Kuber/TRACES integration (`docs/runbooks/finance.md`) |
 | `services/billing-service` | Checkout, invoicing, subscriptions, GSTN filing adapter, e-invoice (mock) (`docs/design/MSME-COMMERCIAL.md` §0.2) |
-| `services/revenue-service`, `services/refund-service` † | Revenue/demand collection and refunds for local-body style services |
+| `services/revenue-service` | Municipal revenue: rate engine, assessees, assessment, demand and collection (`docs/runbooks/revenue.md`) |
+| `services/refund-service` † | Refunds (name only) |
 | `services/grant-service` | Grant-giving: schemes, eligibility, beneficiaries, instalments, UC gate (`docs/runbooks/grant.md`). Not grant-receiving (`docs/design/SECTION8-NONPROFIT-FINANCE.md` §0 finding 1) |
 
 ### 3.3 HR, payroll and establishment
@@ -134,7 +136,8 @@ Source: `ls services/` — 67 service directories plus `adapters/`. Core tiers a
 | `services/crm-service` | Contacts, leads, engagements |
 | `services/cdp-service`, `services/loyalty-service`, `services/recommendation-service` † | Customer data platform, loyalty, recommendations |
 | `services/telephony-service` | Call logging, IVR, click-to-call |
-| `services/ml-service`, `services/ai-agent-service` † | ML and AI assistance; advisory use ⚠ ASSUMPTION — verify |
+| `services/ml-service` | Feature store, model registry, training and inference; predictions advisory only (`docs/runbooks/ml.md`) |
+| `services/ai-agent-service` † | AI agent assistance (name only) |
 
 No service exists for student lifecycle, health facilities or SHG/NRLM; these are V2.0 vision verticals (`docs/ROADMAP.md`).
 
