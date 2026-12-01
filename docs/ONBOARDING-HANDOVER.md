@@ -40,7 +40,7 @@ For the why, read `docs/architecture/SYSTEM-ARCHITECTURE.md` and the decision re
 - Docker and Docker Compose (Postgres 16, Redis, Keycloak, LocalStack/SQS, PgBouncer).
 - PostgreSQL 16 (via the compose infra; a disposable instance for tests).
 
-Stale warning: `README.md` says "Node.js 20+" and `docs/DEVELOPMENT.md` says "Node 20"; `package.json` (`>=22`) is authoritative. `README.md` also says "33 isolated databases"; the real count is about 66 (`docs/DEPLOYMENT.md` A.1).
+Stale warning: `README.md` says "Node.js 20+" and `docs/DEVELOPMENT.md` says "Node 20"; `package.json` (`>=22`) is authoritative. `README.md` also says "33 isolated databases"; the real count is about 66 service DBs across 68 service directories (`docs/DATABASE-SCHEMA.md`, `ecosystem.config.js`). `docs/DEPLOYMENT.md` itself still has stale counts outside A.1: section 2.1 says "32 per-service databases" and section 7 says "Each of the 32 services"; do not trust those numbers.
 
 ## 3. Repo map
 
@@ -61,7 +61,7 @@ Stale warning: `README.md` says "Node.js 20+" and `docs/DEVELOPMENT.md` says "No
 
 ## 5. Build / run / test
 
-- Install and build: `pnpm install`, then `pnpm build` (`turbo run build`). Dev: `pnpm dev`, or filter, e.g. `pnpm --filter @civitasone/finance-service dev`. Migrations: `pnpm -r run db:migrate` per service (`docs/DEPLOYMENT.md` A.2 item 4, section 7).
+- Install and build: `pnpm install`, then `pnpm build` (`turbo run build`). Dev: `pnpm dev`, or filter, e.g. `pnpm --filter @civitasone/finance-service dev`. Migrations: `pnpm -r run db:migrate` per service (`docs/DEPLOYMENT.md` A.2 item 4, section 7; its body still says "32 services", which is stale).
 - Pilot runtime: PM2 reads `ecosystem.config.js`; restart specific processes by name (`pm2 restart <svc> <svc>-worker`). Never use `--update-env` on the fleet (it drops the secret chain; `docs/DEPLOYMENT.md` A.2). Do builds and experiments in a separate git worktree, not the live checkout.
 - Tests: `pnpm test` (turbo), `pnpm test:contract`, `pnpm test:integration`, `pnpm arch:guard`, other guards in `package.json` scripts.
 - Test-DB gotcha: per-service vitest needs the DB configured explicitly via `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD` or the suite own `*_DATABASE_URL`; `vitest.testdb.ts` deliberately THROWS rather than default to a live database. On the pilot host `:5435` is the LIVE Postgres (6432 is PgBouncer). Reading it is fine; NEVER point test writes at it. Use a disposable Postgres (CI uses 5435 on its own runner). Do not run tests more than 1-wide against a shared DB (`docs/TEST-INFRA.md`).
@@ -96,7 +96,7 @@ Each item was checked against source on 2026-12-01.
 
 1. **INTERNAL_SERVICE_SECRET must be set identically fleet-wide.** `packages/auth/src/context.ts` (~line 32-42) rejects any `x-internal` call with 401 unless the env var is non-empty and matches `x-service-secret`. `ecosystem.config.js` (~line 140) requires it in production and falls back to a dev value otherwise. A mixed or empty value breaks inter-service calls; `pm2 --update-env` is a known way to lose it. See ADR-0004 and `docs/DEPLOYMENT.md` A.2.
 2. **PII/MFA encryption keys have no documented backup.** `ecosystem.config.js` (~line 240-250) derives hrms PII_ENC_KEY from env or an on-host file (`~/.civitasone-hrms-pii-key`); MFA_ENC_KEY and other PII keys follow the same pattern. A lost key means unrecoverable ciphertext. DR-3 in `docs/operations/DR-BCP-PLAN.md` (section 3.2, rated Critical). See ADR-0006.
-3. **Module-guard enforcement is OFF by default.** `services/gateway-service/src/module-guard.ts` header: per-tenant mode defaults to `off`, and with `GATEWAY_TENANT_MODULE_MODE` unset none of the per-module logic runs. Entitlement is therefore not enforced for a tenant until it is moved to shadow, then enforce. ADR-0005 is marked "partially implemented".
+3. **Module-guard enforcement is OFF by default.** `services/gateway-service/src/module-guard.ts` header: per-tenant mode defaults to `off`, and with `GATEWAY_TENANT_MODULE_MODE` unset (and `COMPOSITION_ENFORCEMENT` not `on` - that process-wide switch wins) none of the per-module logic runs. Note `shadow` only logs would-deny and still allows traffic; only `enforce` actually blocks. Entitlement is therefore not enforced for a tenant until it is moved to shadow, then enforce. ADR-0005 is marked "partially implemented".
 4. **Single-EC2 pilot, no HA.** All services, Postgres, Redis, Keycloak and LocalStack share one host; deploys are manual (`docs/DEPLOYMENT.md` A.1). The HA design in Part B is a target, not built. See `docs/operations/DR-BCP-PLAN.md`.
 5. **Backups cover at most 31 of 66 databases.** `scripts/ops/backup-databases.sh` lists 33 names, two (gateway, queue) always skip, and court/meeting/visitor/works and the Keycloak realm are absent. This is DR-9 (Critical) in `docs/operations/DR-BCP-PLAN.md`.
 6. **Open Critical defects DEF-01, DEF-02, DEF-03** in `docs/DEFECT-REMEDIATION-REPORT.md`: visitor erasure-by-phone is a no-op yet sends an "accepted" SMS (DPDP); municipal fee payments (16 services) trust a client-supplied reference; vendor licence fee accepts any typed transaction id. The report shows them as findings; this page does not claim they are fixed. Re-check `git log` and the report before relying on any of these flows.
