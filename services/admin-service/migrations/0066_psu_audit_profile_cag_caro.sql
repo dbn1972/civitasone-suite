@@ -1,4 +1,4 @@
--- 0065_psu_audit_profile_cag_caro.sql
+-- 0066_psu_audit_profile_cag_caro.sql
 -- Align the PSU org_profile audit_profile label with the canonical code enum. 0026 seeded rule_packs.audit_profile =
 -- "cag_dpe" for `psu`, but the only validated/consumed audit_profile values are ("standard","cag_caro")
 -- (@civitasone/tenant-profile AUDIT_PROFILES; finance 0187 CHECK; finance auditMarkers() branches on "cag_caro" only).
