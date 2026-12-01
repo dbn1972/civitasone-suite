@@ -462,8 +462,6 @@ docker compose -f infra/docker-compose.prod.yml up -d
 
 ---
 
----
-
 # Part B — Target state: platform on AWS (TARGET — not yet built)
 
 > **Status: TARGET DESIGN.** Nothing in Part B is deployed. The repository ships the
@@ -479,9 +477,11 @@ docker compose -f infra/docker-compose.prod.yml up -d
 - **Compute:** **Amazon EKS** running the ~68 services (67 services + gateway/web, per the
   Helm production overlay of ~68 Deployments in `INFRA-NETWORK.md` §2.1).
 - **Data tier (managed):** **RDS PostgreSQL** with row-level security on `tenant_id`;
-  **ElastiCache Redis**; **Amazon MSK (Kafka)** for events. ⚠ ASSUMPTION — verify: today the
-  queue abstraction (`@civitasone/queue`) has `sqs`, `rabbitmq` and `memory` drivers only, so
-  MSK needs a new driver or an SQS-first interim; PgBouncer remains in front of RDS (or RDS
+  **ElastiCache Redis**; **Amazon MSK (Kafka)** for events. ⚠ ASSUMPTION — verify: the queue
+  adapters live in `services/queue-service` (the `packages/queue` facade re-exports only
+  `MemoryQueue` and `SqsQueue`). A `kafka` adapter exists in
+  `services/queue-service/src/adapters/kafka.ts` but is a stub (throws "Kafka adapter is not
+  implemented yet"), so it must be implemented, or an SQS-first interim used; PgBouncer remains in front of RDS (or RDS
   Proxy — verify compatibility with transaction-mode/`prepare:false`).
 - **Account-wide services:** **ECR** (images), **S3** (documents/backups), **Secrets
   Manager** (replaces host-env injection), **CloudWatch** (alongside the existing
