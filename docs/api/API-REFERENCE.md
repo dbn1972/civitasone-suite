@@ -43,7 +43,7 @@ Related sources of detail:
 
 ### 1.1 Base URL and routing
 
-- All public calls go through the gateway under `/api/`. The registry holds 103 route entries (`services/gateway-service/src/registry.ts`). Most are versioned `/api/v1/<prefix>`; legacy unversioned prefixes exist for `identity`, `policy`, `audit` and `notification`.
+- All public calls go through the gateway under `/api/`. The registry holds 100 route entries (`services/gateway-service/src/registry.ts`). Most are versioned `/api/v1/<prefix>`; legacy unversioned prefixes exist for `identity`, `policy`, `audit` and `notification`.
 - Resolution: routes are sorted by prefix length, longest first; a route matches when the path equals the prefix or starts with `prefix/` (FR-GW-004). No match returns 404 `NOT_FOUND`.
 - The upstream path is `upstreamPath` if the registry sets one, otherwise the prefix minus `/api`. Example: `/api/v1/asset/...` is forwarded to the asset service as `/v1/assets/...`.
 - Host and port of the gateway are deployment-specific. ⚠ ASSUMPTION — verify the public base URL per environment.
@@ -201,7 +201,7 @@ Covered by one consolidated FRS (`docs/specs/municipal-services/FRS.md`) plus th
 | 44 | Fire NOC | `/api/v1/fire` | 3072 | Public `GET /nocs/verify` |
 | 45 | Other ULB services | `/api/v1/building` (3071), `/advertisement` (3073), `/roadcut` (3075), `/event` (3076), `/sewerage` (3078), `/swm` (3079), `/drainage` (3080), `/parks` (3081), `/animal` (3082), `/crematorium` (3083), `/parking` (3084), `/market` (3085) | see list | One prefix per service; grouped here because the consolidated FRS covers them together |
 
-Domains indexed: 45 rows covering all 103 registry route entries (the 12 prefixes in row 45 and the platform prefixes in row 5 count as one domain each).
+Domains indexed: 45 domain rows indexing the gateway's approximately 100 route entries (the 12 prefixes in row 45 and the platform prefixes in row 5 count as one domain each).
 
 ## 3. API governance note: uncatalogued routes
 
@@ -241,7 +241,7 @@ Recommended governance action: for each name, decide platform route (add to `PLA
 
 | Item | State | Evidence (path) |
 |---|---|---|
-| `openapi.yaml` covers part of the surface | partial: about 266 path keys across 27 prefixes against 103 registry routes; thin on `finance` (5 paths), `procurement` (4), `knowledge` (1); no paths found for `works`, `legal`, `grants`, `assets`, `estab`, `inspection`, `billing`, `refund`, `smarttransfer`, any municipal service, `documents`, `reports`, `projects` | `docs/api/openapi.yaml` |
+| `openapi.yaml` covers part of the surface | partial: about 266 path keys across 27 prefixes against 100 registry routes; thin on `finance` (5 paths), `procurement` (4), `knowledge` (1); no paths found for `works`, `legal`, `grants`, `assets`, `estab`, `inspection`, `billing`, `refund`, `smarttransfer`, any municipal service, `documents`, `reports`, `projects` | `docs/api/openapi.yaml` |
 | Municipal ULB prefixes (12 services) | no per-route index in this doc; only trade and vendor families are listed in FRS API surface | `docs/specs/municipal-services/FRS.md` |
 | Domains without FRS API surface | policy, install, plugin, theme, queue, location, metadata, helpdesk, telephony, revenue, journeys | `services/gateway-service/src/registry.ts` |
 | 202 body shape inconsistent | STANDARDS says `{ id, status, correlationId }`; API-GUIDE says `{ commandId, correlationId, status }` | `docs/STANDARDS.md`, `docs/API-GUIDE.md` |
