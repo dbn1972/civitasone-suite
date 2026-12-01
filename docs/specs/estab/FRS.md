@@ -151,7 +151,7 @@ Role strings are the literals in `requireRole(...)` arrays. Each route module de
   - Signing a note that is not the latest unsigned note returns 409 `NOT_LATEST_UNSIGNED_NOTING`.
   - Signing by an officer who is not the current approver returns 403 `NOT_CURRENT_APPROVER`; if the workflow service cannot confirm, the route returns 503 `WORKFLOW_UNAVAILABLE`.
   - A rejection (`estab.file.reject`) sets the note `rejected` and returns the file to `draft`; a return sets the note back to `draft`.
-- **Postcondition:** A signed note is immutable. A database trigger blocks update of a signed note and a guard blocks `TRUNCATE` on notings.
+- **Postcondition:** A signed note is immutable. A database trigger blocks update or delete of a frozen note (migration 0007) and a guard blocks `TRUNCATE` on notings.
 - **Source (path):** `services/estab-service/src/modules/files/routes.ts:112`, `services/estab-service/src/modules/files/routes.ts:168`, `services/estab-service/src/modules/files/routes.ts:187`, `services/estab-service/src/modules/files/consumer.ts:27`, `services/estab-service/src/modules/files/consumer.ts:269`, `services/estab-service/src/modules/files/consumer.ts:310`, `services/estab-service/src/modules/files/domain.ts:98`, `services/estab-service/migrations/0011_noting_truncate_guard.sql`
 
 ### FR-ESTAB-003: Move, recall, close and reopen a file
@@ -221,7 +221,7 @@ Role strings are the literals in `requireRole(...)` arrays. Each route module de
   4. An approval has a modality: `approved`, `approved_with_conditions` or `partially_approved`; the condition text is part of the disposal record.
 - **Alternate / error flows:** A drafter approving or signing their own DFA returns 403 `MAKER_CHECKER_VIOLATION`. A missing linked file returns 422 `FILE_NOT_FOUND`.
 - **Postcondition:** A DFA follows `draft`, `pending_approval`, `approved` or `returned`, then `signed`, then `dispatched`.
-- **Source (path):** `services/estab-service/src/modules/dfa/routes.ts:79`, `services/estab-service/src/modules/dfa/domain.ts:3`, `services/estab-service/src/modules/dfa/domain.ts:57`, `services/estab-service/src/modules/dfa/commands.ts:41`
+- **Source (path):** `services/estab-service/src/modules/dfa/routes.ts:79`, `services/estab-service/src/modules/dfa/domain.ts:3`, `services/estab-service/src/modules/dfa/domain.ts:57`, `services/estab-service/src/modules/dfa/routes.ts:41`
 
 ### FR-ESTAB-008: Operators, desks, handover and legacy migration
 
@@ -359,7 +359,7 @@ The topics the user may expect in an Establishment module (service book, posting
 | BRL-ESTAB-006 | The initiator and the forward-to officer of a module-raised file must be different people; for an officer caller the initiator comes from the session, never the request body. | `services/estab-service/src/modules/linkage/routes.ts:82` |
 | BRL-ESTAB-007 | An eFile may be raised only for a source type whose decision a module consumes. Types not consumed on main are `hr_transfer_order` and `hr_posting_cycle`; a deployment can opt them in with `EXTRA_DECISION_CONSUMED_REF_TYPES`. | `packages/eoffice-sdk/src/contracts.ts:85`, `packages/eoffice-sdk/src/contracts.ts:96` |
 | BRL-ESTAB-008 | Approval bands are half-open `[min, max)` in minor units. New overlapping bands of one source type are refused; legacy overlaps resolve by highest minimum then lowest priority. | `services/estab-service/src/modules/approval-rules/bands.ts:12`, `services/estab-service/src/modules/approval-rules/resolver.ts:27` |
-| BRL-ESTAB-009 | A DFA cannot be approved or signed by its drafter. | `services/estab-service/src/modules/dfa/commands.ts:41` |
+| BRL-ESTAB-009 | A DFA cannot be approved or signed by its drafter. | `services/estab-service/src/modules/dfa/routes.ts:41` |
 | BRL-ESTAB-010 | A quarter allotment approver cannot be the applicant. | `services/estab-service/src/modules/quarters/domain.ts:37` |
 | BRL-ESTAB-011 | A file cannot be closed until it has a record category. Category A is never weeded. Destruction waits for the review-due date. | `services/estab-service/src/modules/files/consumer.ts:452`, `services/estab-service/src/modules/records/domain.ts:80` |
 | BRL-ESTAB-012 | The RTI response deadline is 30 calendar days from creation. | `services/estab-service/src/modules/legal/domain.ts:1` |
@@ -394,7 +394,7 @@ Schemas in `civitas_estab`: `files`, `committee`, `assets`, `facilities`, `legal
 
 ## API surface
 
-All paths are under `/v1/estab` unless noted. Auth is a bearer token resolved by `authPlugin`; roles are listed in Actors & permissions. About 230 route registrations were counted by grep over `routes.ts` files; ⚠ ASSUMPTION — verify the count. The table lists route families; each module's `routes.ts` is the complete list.
+All paths are under `/v1/estab` unless noted. Auth is a bearer token resolved by `authPlugin`; roles are listed in Actors & permissions. About 215 route registrations were counted by grep over `routes.ts` files; ⚠ ASSUMPTION — verify the count. The table lists route families; each module's `routes.ts` is the complete list.
 
 | Method | Path | Purpose | Auth / role | Source (path) |
 |---|---|---|---|---|
@@ -485,7 +485,7 @@ All paths are under `/v1/estab` unless noted. Auth is a bearer token resolved by
 | 1 | No Establishment BRD exists; trace requirements to the master BRD once section numbers are agreed. | Establishment domain | open |
 | 2 | Keycloak realm role names match the literals in `requireRole` arrays. | Identity owner | open |
 | 3 | `estab.file.approve`, `estab.file.reject` and `estab.file.level_approved` are published by the workflow service (publisher not traced). | Workflow owner | open |
-| 4 | The route count (about 230) is a grep of literal registrations, not a runtime count. | Establishment domain | open |
+| 4 | The route count (about 215) is a grep of literal registrations, not a runtime count. | Establishment domain | open |
 | 5 | The user-expected "Establishment" scope (service book, seniority, deputation, APAR, sanctioned strength) is HR. Should a separate Establishment-control spec exist, or should the HRMS FRS carry it? | Product owner | open |
 | 6 | Whether a sanctioned-post register and posting register must be added to estab. | Product owner | open |
 | 7 | Whether the RTI overdue sweep is built elsewhere (for example a scheduler service) or unbuilt. | Establishment domain | open |
