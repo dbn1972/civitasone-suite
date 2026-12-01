@@ -164,8 +164,8 @@ A tenant's tier is a data flag, not a fork. The same codebase serves every tier 
 
 - **Pool (default).** Tenants share each service's database, isolated by a `tenant_id` column plus `FORCE ROW LEVEL SECURITY` with `tenant_id = current_tenant_id()` where the function reads `app.tenant_id` (`docs/design/DATA-ARCH.md` section on RLS; `docs/design/SECURITY-ARCH.md` 5).
 - **Silo (premium).** One dedicated database per tenant hosting every service schema. `TenantRouter` in `packages/db` selects the shared pool client or the tenant's silo client; the default resolver is env-driven and with no config every tenant is pool (`MULTI-TENANCY.md` sections 2 and 8). Registry columns (`isolation_tier`, `db_dsn_ref`, `kms_key_ref`), the `isolation_changed` event and an `install.silo_provisions` state machine exist; `scripts/dev/provision-silo-tenant.mjs` creates a silo DB with all migrations.
-- **Shard.** ⚠ ASSUMPTION — verify: "shard" appears as a planned scale-out axis in the segment and scale docs (`docs/SCALE-TO-1-LAKH-ANALYSIS.md`, `docs/product/SEGMENT-CATALOGUE.md` section 4) rather than as shipped routing code; no shard router was found in `packages/db`.
-- **Silo is wired in one service only.** `estab-service` exposes `dbFor(tenantId)` as the reference; its read path for notifications is converted, the remaining call sites, outbox relay and consumer routing are not (`MULTI-TENANCY.md` section 8). The Redis-backed resolver, KMS/BYOK and residency wiring are open.
+- **Shard.** The shard axis is coded but dark. `packages/db/src/tenant-router.ts` defines `TenantTier = "pool" | "silo" | "shard"` (line 23), a `shardId` field (line 30) and an env-driven `envShardResolver()` that reads `TENANT_SHARD_MAP` (lines 77 to 103); `createTenantDb` handles silo and shard clients (`packages/db/src/create-tenant-db.ts`), and `create-tenant-db.basic.test.ts` accepts the `shard` tier. With no map every tenant is pool. No shard provisioning and no call-site wiring were found, and the default resolver is `envTenantResolver()` (`tenant-router.ts:143`), so shard is not in use. Planned scale-out use is described in `docs/SCALE-TO-1-LAKH-ANALYSIS.md` and `docs/product/SEGMENT-CATALOGUE.md` section 4.
+- **Router API exposed everywhere; call-site conversion incomplete.** 65 of 66 services expose the tenant-router API (`dbFor`, `sqlClientFor`, `tierOf`, `dbForRead`) through a codemod-generated `src/shared/db.ts` that calls `createTenantDb` (for example `services/admin-service/src/shared/db.ts:78`); `estab-service` carries its own implementation (`services/estab-service/src/shared/db.ts:53-69`). What is unproven is call-site conversion to tenant-scoped clients: a grep of `services/*/src` found `dbFor(`/`sqlClientFor(`/`dbForRead(` calls outside `shared/db.ts` only in `estab-service` (`modules/notifications/queries.ts:22`, the notifications read path), so estab is the only confirmed converted service. Remaining call sites, outbox relay and consumer routing are not converted (`MULTI-TENANCY.md` section 8). The Redis-backed resolver, KMS/BYOK and residency wiring are open.
 
 **The three AWS target tiers (TARGET, not built; `docs/DEPLOYMENT.md` B.2):**
 
@@ -273,7 +273,7 @@ Records here reflect decisions stated in the source documents; behaviour is cite
 - **Context:** Small tenants need density; large Government and PSU tenants need physical separation.
 - **Decision:** One codebase; pool by default with RLS, silo as a data flag.
 - **Alternatives considered:** All-silo (10 to 50 times overhead for small tenants); all-pool (no physical guarantee).
-- **Consequences:** Cheap density and a premium path, at the cost of N services times silo tenants in migrations and a router that must be threaded through every call site (done in one service so far).
+- **Consequences:** Cheap density and a premium path, at the cost of N services times silo tenants in migrations and a router that must be threaded through every call site (call-site conversion confirmed in one service so far).
 
 ### Decision 2: HTTP for reads, bus for writes, with outbox and inbox
 
@@ -319,7 +319,7 @@ These are the architectural debts. Each cites its evidence; severities and IDs a
 
 **6. Privacy and PII.** The documented standard (field encryption, blind index, masked reads) is applied unevenly: Aadhaar and contact data are stored in plaintext in vendor and at least seven municipal services and in refund (DEF-10, DEF-11, DEF-12); visitor erasure by phone is a no-op while reporting acceptance (DEF-01, Critical); cdp erasure leaves the profile and events and does not notify downstream (DEF-04); biometric purge after check-out is unimplemented (DEF-22). Crypto-shredding for pool tenants is not shipped.
 
-**7. Tenancy and isolation gaps.** Silo routing is converted in one service (estab) of 66. There is no `rolbypassrls` startup assertion; `_outbox.messages` RLS has re-appeared after being dropped; the shard axis and Tier 2 and 3 provisioning are unbuilt; per-tenant KMS/BYOK and residency are not wired.
+**7. Tenancy and isolation gaps.** The tenant-router API is exposed in every service, but tenant-scoped call-site conversion is incomplete (estab is the only confirmed example). There is no `rolbypassrls` startup assertion; `_outbox.messages` RLS has re-appeared after being dropped; the shard axis is coded (router and `TENANT_SHARD_MAP` resolver) but dark, with no shard provisioning or call-site wiring, and Tier 2 and 3 provisioning is unbuilt; per-tenant KMS/BYOK and residency are not wired.
 
 **8. Operational and deployment gaps.** Single failure domain on the pilot; manual deploys; backup script covers 33 of 66 databases and excludes Keycloak; no WAL archiving; the AWS platform (VPC, EKS, RDS, MSK, KMS, IAM Terraform; ECR; Argo CD; staging environment) does not exist; Kafka adapter is a stub; `ecosystem.config.js` ports are kept in sync with the gateway registry by hand; PgBouncer sizing in `CLOUD-ARCH.md` and `CONNECTION-BUDGET.md` pre-dates the 67-service fleet.
 
@@ -349,7 +349,7 @@ These are the architectural debts. Each cites its evidence; severities and IDs a
 
 | # | Assumption / question | Owner role | Status |
 |---|---|---|---|
-| 1 | "Shard" tier: no shard routing code found; treated as planned, not built | Architecture | open |
+| 1 | "Shard" tier: router and `TENANT_SHARD_MAP` resolver exist in `packages/db` (verified), but no shard provisioning or call-site wiring found; treated as coded-but-dark, not in use | Architecture | open |
 | 2 | Silo (code) maps to target Tier 2 (RDS per tenant); inferred, not stated | Architecture | open |
 | 3 | Live values of `COMPOSITION_ENFORCEMENT`, `GATEWAY_TENANT_MODULE_MODE`, `MODULE_SOURCE`, `POLICY_ENFORCE`, `GATEWAY_JWT_EDGE_VERIFY` on the pilot were not checked | Platform | open |
 | 4 | Topic and orphan counts (616 topics, 35 orphans, ratchet 946) are from the audit snapshot, not re-derived | Architecture | open |
