@@ -1,18 +1,99 @@
+---
+doc_type: guide
+status: draft
+owner: Platform/SRE
+version: 0.2.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/DEPLOYMENT.md (v0.1.0)
+  - docs/design/CLOUD-ARCH.md
+  - docs/design/INFRA-NETWORK.md
+  - docs/design/INSTALL-GUIDE.md
+  - docs/INSTALLATION-OPERATIONS-GUIDE.md
+  - ecosystem.config.js
+---
+
 # CivitasOne Suite — Deployment Guide
 
-**Version:** 0.1.0 · **License:** AGPL-3.0 · **Audience:** Platform / DevOps engineers
+**Version:** 0.2.0 · **License:** AGPL-3.0 · **Audience:** Platform / SRE / DevOps engineers
 
 CivitasOne is a multi-tenant governance platform for Indian Government, PSU, Section-8,
-cooperative, and small-office deployments. It comprises **33 Fastify microservices**, a
-**Next.js 14** web front-end, and a **Flutter 3.3+** mobile app, backed by **PostgreSQL 16**,
-**Redis 7**, **AWS SQS**, and **Keycloak 24** (RS256 OIDC).
+cooperative, and small-office deployments: Fastify microservices, a **Next.js** web
+front-end and a **Flutter** mobile app, backed by **PostgreSQL 16**, **Redis 7**, a queue
+(SQS / RabbitMQ / in-memory driver) and **Keycloak** (RS256 OIDC).
 
-This guide covers every supported deployment target: Docker Compose (dev/staging),
-Kubernetes via the shipped Helm chart (production), AWS via Terraform, and an on-prem
-Ansible pattern. It also documents the full environment-variable reference, database
-migration strategy, per-service health endpoints, and rollback procedures.
+> **How to read this guide.** It has two clearly separated halves plus a bridge:
+>
+> | Part | Status | What it describes |
+> |------|--------|-------------------|
+> | **Part A — Current state (pilot)** | **Exists today** | One EC2 host, ~134 PM2 processes, Docker-based infra, manual deploys. Plus the shipped-but-not-live install artifacts (Compose, Helm, Terraform subset). |
+> | **Part B — Target state (platform, AWS)** | **TARGET — not yet built** | EKS, managed data tier, three isolation tiers, GitOps CI/CD. A design, not a running system. |
+> | **Part C — Migration phases** | Plan | How we get from A to B. |
+>
+> **The Kubernetes/AWS platform in Part B does not exist today.** Where a statement cannot be
+> verified from the repository it is marked **⚠ ASSUMPTION — verify**.
 
 ---
+
+# Part A — Current state (pilot)
+
+## A.1 What actually runs today
+
+Source of truth: `ecosystem.config.js` (cited by `docs/design/CLOUD-ARCH.md` §2.3).
+
+| Aspect | Today (pilot) |
+|--------|---------------|
+| Compute | **One EC2 host** (`BASE=/home/ec2-user/CivitasOne/civitasone-suite`), **~134 PM2 processes**: 67 services (66 DB-backed + `queue`), each as an HTTP process plus a `*-worker` process (built by the `svc()` / `worker()` helpers), plus `web`. CLOUD-ARCH §1.3 counts 66 HTTP + 66 workers + queue + web. |
+| Infra | **Docker containers on the same host**: PostgreSQL, PgBouncer, Redis, Keycloak, LocalStack (SQS emulation). Redis is `localhost:6381` in `ecosystem.config.js`. |
+| Database path | Every DB-backed process goes through **PgBouncer on `localhost:6432`** (transaction mode, `DB_VIA_PGBOUNCER=true`, `DB_POOL_MAX=5`). Direct Postgres is exposed on `:5435` and is used only by PgBouncer and admin tooling. |
+| Secrets | Injected from the host environment at start-up; `ecosystem.config.js` **fails closed** (`requireSecret()`) if a required secret is absent rather than using a dev default. |
+| Failure domain | **Single.** Host, disk, Docker daemon, or PM2 daemon loss takes down every tenant and every service. No multi-AZ, no failover. |
+| Deploy | **Manual**: `git pull` → build → `pm2 restart` of the affected processes. No automated CD, no blue-green, no canary (`CLOUD-ARCH.md` §10.2–10.3). |
+| Suitability | UAT / pilot / small tier only; not the HA design in Part B (`CLOUD-ARCH.md` §2.3). |
+
+> Fleet-count caveat: older docs say 33 services and 32–66 databases. The live fleet is
+> **67 services / ~134 PM2 processes** (`INFRA-NETWORK.md` §2.3). Re-derive from
+> `scripts/ops/lib/fleet-topology.mjs` rather than trusting a hard-coded number.
+
+## A.2 Pilot deploy procedure and known hazards
+
+Per-service restarts are the normal path (`INSTALLATION-OPERATIONS-GUIDE.md`):
+
+```bash
+# build only what changed, then restart just those processes
+pm2 restart <service-name> <service-name>-worker
+pm2 status
+curl -f http://localhost:<port>/ready
+```
+
+**Known hazards — read before touching the live host:**
+
+1. **Never run `pm2 restart all --update-env` (or `--update-env` on a partial restart of
+   the fleet).** It re-reads the invoking shell's environment and **drops the fleet secret
+   chain** (e.g. `INTERNAL_SERVICE_SECRET` and per-service DB/PII keys resolved via
+   `requireSecret()`), leaving processes unable to authenticate to each other. Restart by
+   name without `--update-env`; if an env change is genuinely required, change it through
+   the controlled secret-injection path and restart services individually.
+   *(Note: `docs/INSTALLATION-OPERATIONS-GUIDE.md` and `docs/GOLDEN-PATH-AUDIT.md` still show
+   `--update-env` examples; treat those as superseded by this warning.)*
+2. **Never kill a web build mid-flight.** An interrupted `next build` leaves
+   `apps/web/.next` corrupted and the `web` process then fails to serve. Wait for the build
+   to finish; if it was interrupted, delete `.next` and rebuild before restarting `web`.
+3. **Single shared checkout.** Builds and restarts happen in the live checkout; do not run
+   ad-hoc builds, `pnpm install`, or Docker clean-ups there while the fleet is serving. Do
+   documentation and experimental work in a separate git worktree.
+4. **Migrations first.** Run `pnpm -r run db:migrate` (expand phase) before restarting
+   services on new code; migrations must stay backward-compatible (§7).
+5. **Resource pressure.** ~134 Node processes plus Postgres/Redis/Keycloak share one host's
+   RAM; concurrent heavy jobs (test workers, builds) can exhaust memory/swap and stall SSH.
+   ⚠ ASSUMPTION — verify current host sizing against `INFRA-NETWORK.md` §4.
+
+## A.3 Install references (still valid)
+
+The sections below are the existing install/runbook material. They are accurate as
+**artifacts that ship in the repository**; only the PM2 fleet in A.1 is what the pilot
+actually runs. Compose is dev/staging, the Helm chart is the supported Kubernetes/on-prem
+artifact (and the seed of Part B), Terraform covers only a subset.
 
 ## 1. Architecture at a glance
 
@@ -178,8 +259,8 @@ Terraform lives at `infra/aws`:
 - `infra/aws/modules/sqs` — reusable SQS module (main queue + dead-letter queue per topic,
   redrive policy with `max_receive_count = 5` by default, encryption).
 
-> **What actually ships vs. pattern:** the production deployment today runs the fleet defined by
-> `infra/docker-compose.prod.yml` (PM2 hosts use `ecosystem.config.js`); the VPC/EKS/RDS/cache/
+> **What actually ships vs. pattern:** the pilot today runs the PM2 fleet defined by
+> `ecosystem.config.js` (see §A.1) with Docker-hosted infra (`infra/docker-compose.prod.yml` is the single-host compose form); the VPC/EKS/RDS/cache/
 > object-storage layers are provisioned outside this repo. Treat those layers as a recommended
 > pattern, not shipped IaC.
 
@@ -381,7 +462,142 @@ docker compose -f infra/docker-compose.prod.yml up -d
 
 ---
 
+---
+
+# Part B — Target state: platform on AWS (TARGET — not yet built)
+
+> **Status: TARGET DESIGN.** Nothing in Part B is deployed. The repository ships the
+> container build, a Helm chart, an SQS/SNS/RDS-replica Terraform subset and observability
+> config; it does **not** ship Terraform for the VPC, EKS, primary RDS, ElastiCache, MSK, S3,
+> KMS or IAM (`CLOUD-ARCH.md` §1.5; `infra/aws/envs/production`). Detail and evidence tags
+> live in `docs/design/CLOUD-ARCH.md` and `docs/design/INFRA-NETWORK.md`.
+
+## B.1 Topology
+
+- **Region:** single region **ap-south-1 (Mumbai)** for Indian data residency (DPDP);
+  multi-AZ VPC. Cross-region DR (ap-south-2) is a later roadmap item (`CLOUD-ARCH.md` §7.4).
+- **Compute:** **Amazon EKS** running the ~68 services (67 services + gateway/web, per the
+  Helm production overlay of ~68 Deployments in `INFRA-NETWORK.md` §2.1).
+- **Data tier (managed):** **RDS PostgreSQL** with row-level security on `tenant_id`;
+  **ElastiCache Redis**; **Amazon MSK (Kafka)** for events. ⚠ ASSUMPTION — verify: today the
+  queue abstraction (`@civitasone/queue`) has `sqs`, `rabbitmq` and `memory` drivers only, so
+  MSK needs a new driver or an SQS-first interim; PgBouncer remains in front of RDS (or RDS
+  Proxy — verify compatibility with transaction-mode/`prepare:false`).
+- **Account-wide services:** **ECR** (images), **S3** (documents/backups), **Secrets
+  Manager** (replaces host-env injection), **CloudWatch** (alongside the existing
+  Prometheus/Grafana/Loki config).
+- **Edge:** **Route 53 → CloudFront → WAF → ALB** → gateway (`:8080`) → services.
+
+```mermaid
+flowchart TB
+    U["Web (Next.js) and Flutter mobile"] --> R53["Route 53"]
+    R53 --> CF["CloudFront"] --> WAF["AWS WAF"] --> ALB["ALB (multi-AZ)"]
+
+    subgraph REGION["AWS ap-south-1 (Mumbai) - TARGET"]
+        subgraph VPC["VPC, 3 AZs (private subnets for workloads and data)"]
+            ALB --> GW["Gateway :8080"]
+            subgraph EKS["Amazon EKS"]
+                GW --> SVC["~68 services + workers + web"]
+            end
+            SVC --> RDS[("RDS PostgreSQL + RLS, Multi-AZ")]
+            SVC --> EC[("ElastiCache Redis")]
+            SVC --> MSK[["Amazon MSK / Kafka"]]
+        end
+        ECR["ECR"] -.pull.-> EKS
+        SM["Secrets Manager"] -.inject.-> EKS
+        S3[("S3")] --- SVC
+        CW["CloudWatch"] -.-> EKS
+    end
+```
+
+## B.2 Three isolation tiers
+
+One **container image** serves every tier; only the deployment target and data-plane
+placement differ. Tier choice is configuration, not a fork (consistent with the
+configurable-rule principle: tenant behaviour is data-keyed, not edition-forked).
+
+| Tier | Tenants | Compute | Data | Account / network |
+|------|---------|---------|------|-------------------|
+| **1. Shared pool** | MSME, Section 8 | Shared EKS namespace(s) | Shared RDS; isolation by **RLS on `tenant_id`** (`current_tenant_id()` GUC, §7) | Platform account |
+| **2. Dedicated** | PSU, Govt department, University | **Dedicated namespace** per tenant | **Dedicated RDS** instance per tenant | Platform account, tenant-scoped IAM + network policy |
+| **3. Sovereign** | Central govt, strategic PSU | Separate cluster | Separate data tier | **Separate AWS account**, or **GI Cloud / MeghRaj** (⚠ ASSUMPTION — verify empanelment, region and service parity before commitment) |
+
+```mermaid
+flowchart LR
+    IMG["One immutable image (ECR, SHA-tagged)"]
+    IMG --> T1
+    IMG --> T2
+    IMG --> T3
+    subgraph T1["Tier 1 - Shared pool"]
+        N1["Shared namespace"] --> D1[("Shared RDS + RLS")]
+    end
+    subgraph T2["Tier 2 - Dedicated"]
+        N2["Namespace per tenant"] --> D2[("RDS per tenant")]
+    end
+    subgraph T3["Tier 3 - Sovereign"]
+        N3["Separate account or GI Cloud / MeghRaj"] --> D3[("Isolated data tier")]
+    end
+```
+
+Constraints to hold across tiers: no cross-tier code branches; non-regression of other
+tenant types is required for any tier-specific change; RLS remains the baseline control even
+in dedicated tiers (defence in depth). The shipped Helm chart
+(`infra/onprem/helm/civitasone`) already serves both cloud and on-prem
+(`CLOUD-ARCH.md` §1.4), so Tier 3 on-prem/MeghRaj reuses it.
+
+## B.3 CI/CD (target)
+
+Today CI (`.github/workflows/ci.yml`) and image build exist, images go to **GHCR**, and
+**deployment is manual** (`CLOUD-ARCH.md` §10.1–10.2). Target:
+
+1. Feature branch → PR → **independent review** → merge to `main` (no direct push).
+2. **GitHub Actions** build / test / scan (existing `ci.yml`, `security.yml` gates).
+3. Publish an **immutable SHA-tagged image to ECR** (never a mutable `latest`).
+4. **Argo CD (GitOps)** reconciles the desired image SHA from a config repo per tier/cluster.
+5. **Blue-green rollout** with **automated DB migrations** (expand → migrate → contract, run
+   as a pre-sync Job) and **health gates** (`/ready` 200 fleet-wide, gateway JWKS, queue
+   draining, SLO error-rate) before traffic switch; automatic rollback on gate failure.
+6. **No manual restart** in any managed environment.
+
+```mermaid
+flowchart LR
+    B["Branch"] --> PR["PR + independent review"] --> M["Merge to main"]
+    M --> GHA["GitHub Actions: build / test / scan"]
+    GHA --> ECR["ECR: immutable SHA-tagged image"]
+    ECR --> ARGO["Argo CD (GitOps)"]
+    ARGO --> MIG["DB migration Job (expand)"]
+    MIG --> BG["Blue-green rollout"]
+    BG --> GATE{"Health gates"}
+    GATE -->|pass| SW["Switch traffic"]
+    GATE -->|fail| RB["Auto rollback"]
+```
+
+Pre-requisites not yet in the repo: ECR repos and registry migration from GHCR, Argo CD
+install and config repo, blue-green mechanism (Argo Rollouts or equivalent — ⚠ ASSUMPTION —
+verify choice), a staging Terraform environment (`infra/aws/envs` has only `production`),
+and the PodDisruptionBudget template/value mismatch noted in `INFRA-NETWORK.md` §2.1.
+
+---
+
+# Part C — Migration phases (plan)
+
+| Phase | Goal | Exit criteria |
+|-------|------|---------------|
+| **0 — Harden the spine** | Fix the pilot's weak points before moving it: secret handling without `--update-env`, DSN fail-closed defaults, backup/restore proof, PgBouncer/connection budget re-derived for the real fleet, close fleet-count/database-bootstrap drift. | Pilot stable; restore drill passes; fleet topology script is the single source of counts. |
+| **1 — Containerise + staging EKS** | Build one image per service into ECR; author Terraform (VPC, EKS, RDS, ElastiCache, S3, Secrets Manager); stand up a **staging EKS** using the existing Helm chart. | Full suite runs on staging EKS; `/ready` green; smoke/e2e pass. |
+| **2 — Shared pool (Tier 1)** | Production EKS + managed data; onboard MSME / Section 8 tenants under RLS; Argo CD + blue-green live. | Tier-1 tenants live; automated deploy with health gates; no manual restarts. |
+| **3 — Dedicated (Tier 2)** | Namespace + RDS-per-tenant provisioning; migrate PSU / Govt dept / University tenants. | Tenant-level isolation verified; per-tenant restore tested. |
+| **4 — Sovereign (Tier 3)** | Separate account or GI Cloud / MeghRaj stack from the same image and chart for central govt / strategic PSU. | Independent accreditation/audit complete (⚠ ASSUMPTION — verify applicable certifications). |
+| **5 — Decommission pilot** | Cut over remaining tenants, archive data, retire the single EC2 host and PM2 fleet. | No traffic on the pilot; backups retained per policy. |
+
+Each phase should be gated by an explicit go/no-go review; do not start a phase until the
+previous exit criteria are met and the rollback path is documented.
+
+---
+
 ## 10. Related documents
+
+- `docs/design/CLOUD-ARCH.md`, `docs/design/INFRA-NETWORK.md`, `docs/design/INSTALL-GUIDE.md`, `docs/INSTALLATION-OPERATIONS-GUIDE.md` — design evidence behind Parts A and B.
 
 - `SELF-HOSTING.md` — hardware sizing, network topology, backup/DR, monitoring.
 - `PERFORMANCE.md` — pooling, caching, k6 methodology, SLOs.
