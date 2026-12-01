@@ -1,0 +1,145 @@
+# =============================================================================
+# PROPOSAL - NOT YET WIRED INTO CI.
+# Proposed MkDocs Material config for the CivitasOne docs portal.
+# See docs/standards/INFORMATION-ARCHITECTURE.md. Nothing builds this today.
+# Entries marked "# PLANNED" point to files that DO NOT EXIST yet; create them
+# (or remove the lines) before running `mkdocs build --strict`.
+# Everything else was present in docs/ on origin/main 363327c17, except
+# DOC-REGISTER.md (exists on bundle/docs-w1 only).
+# ASSUMPTION - verify: site_url, repo_url and plugin set.
+# =============================================================================
+site_name: CivitasOne Documentation
+site_description: Documentation for the CivitasOne government ERP
+docs_dir: .
+site_dir: ../site
+# site_url: https://docs.example.internal/   # ASSUMPTION - verify host
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: indigo
+
+plugins:
+  - search
+  # - redirects        # enable when files are moved (rollout step 5)
+  # - mike             # versioned docs per release (ASSUMPTION - verify)
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+exclude_docs: |
+  prompts/
+  screenshots/
+  *.html
+
+nav:
+  - Home:
+      - index.md                      # PLANNED portal landing page
+  - Developers:
+      - Development guide: DEVELOPMENT.md
+      - Engineering standards: STANDARDS.md
+      - Test infrastructure: TEST-INFRA.md
+      - Test strategy: TEST-STRATEGY.md
+      - Plugin SDK: PLUGIN-SDK.md
+      - Plugin developer guide: architecture/PLUGIN-DEVELOPER-GUIDE.md
+      - API guide: API-GUIDE.md
+      - Services: SERVICES.md
+      - Database schema: DATABASE-SCHEMA.md
+      - Architecture:
+          - Overview: ARCHITECTURE.md
+          - Platform architecture: PLATFORM-ARCHITECTURE.md
+          - ERP high-level architecture: architecture/ERP-HIGH-LEVEL-ARCHITECTURE.md
+          - Multi-tenancy: architecture/MULTI-TENANCY.md
+          - Hierarchy model: architecture/HIERARCHY-MODEL.md
+          - HLD: design/HLD.md
+          - LLD: design/LLD.md
+          - SAD: design/SAD.md
+          - Cloud: design/CLOUD-ARCH.md
+          - Data: design/DATA-ARCH.md
+          - Integration: design/INTEGRATION-ARCH.md
+          - Security: design/SECURITY-ARCH.md
+          - Decision records: adr/index.md   # PLANNED platform-wide ADRs
+      - SmartTransfer design pack: smarttransfer/README.md
+      - Per-service API reference: api/index.md   # PLANNED
+  - Operators:
+      - Deployment: DEPLOYMENT.md
+      - Installation and operations: INSTALLATION-OPERATIONS-GUIDE.md
+      - Self-hosting: SELF-HOSTING.md
+      - Install guide (design): design/INSTALL-GUIDE.md
+      - Network and infrastructure: design/INFRA-NETWORK.md
+      - Connection budget: architecture/CONNECTION-BUDGET.md
+      - SLO/SLI runbooks: operations/SLO-SLI-RUNBOOKS.md
+      - Operations dashboard runbook: OPERATIONS_DASHBOARD_RUNBOOK.md
+      - Service runbooks: runbooks/README.md
+      - RLS engagement runbook: architecture/RLS-ENGAGEMENT-RUNBOOK.md
+      - Disaster recovery: operations/disaster-recovery.md        # PLANNED
+      - Backup and restore: operations/backup-restore.md          # PLANNED
+      - Incident response: operations/incident-response.md        # PLANNED
+  - Administrators:
+      - Admin settings: user-manual/10-ADMIN-SETTINGS.md
+      - Tenant profile switch: design/TENANT-PROFILE-SWITCH.md
+      - Tenant onboarding guide: admin/tenant-onboarding.md       # PLANNED
+      - Entitlement and module catalogue: product/MODULE-CATALOGUE.md  # PLANNED
+      - Segment catalogue: product/SEGMENT-CATALOGUE.md           # PLANNED
+  - End users:
+      - Manual index: user-manual/00-INDEX.md
+      - Getting started: user-manual/01-GETTING-STARTED.md
+      - Finance: user-manual/02-FINANCE.md
+      - HR and payroll: user-manual/03-HR-PAYROLL.md
+      - Procurement: user-manual/04-PROCUREMENT.md
+      - Projects and grants: user-manual/05-PROJECTS-GRANTS.md
+      - Establishment: user-manual/06-ESTABLISHMENT.md
+      - Citizen helpdesk: user-manual/07-CITIZEN-HELPDESK.md
+      - Stock and assets: user-manual/08-STOCK-ASSETS.md
+      - Small business: user-manual/09-SMALL-BUSINESS.md
+      - Mobile app: user-manual/11-MOBILE-APP.md
+      - Glossary: user-manual/12-GLOSSARY.md
+      - Quick-reference cards: user-manual/quick-reference.md     # PLANNED
+      - FAQ and troubleshooting: user-manual/faq.md               # PLANNED
+  - Compliance and security:
+      - Compliance overview: COMPLIANCE.md
+      - GIGW checklist: GIGW-COMPLIANCE-CHECKLIST.md
+      - Security policy: SECURITY.md
+      - Security review: SECURITY-REVIEW.md
+      - Threat model: security/THREAT-MODEL.md
+      - VAPT assessment 2026: compliance/VAPT-ASSESSMENT-2026.md
+      - Bank file signing: BANK-FILE-SIGNING.md
+      - Compliance pack: compliance/COMPLIANCE-PACK.md            # PLANNED
+      - Privacy and retention policy: compliance/PRIVACY-RETENTION.md  # PLANNED
+      - Accessibility statement: compliance/ACCESSIBILITY-STATEMENT.md # PLANNED
+  - Product:
+      - Roadmap: ROADMAP.md
+      - Universal Service Designer BRD: product/CIVITASONE-UNIVERSAL-SERVICE-DESIGNER-BRD.md
+      - Universal Service Designer UX: product/CIVITASONE-UNIVERSAL-SERVICE-DESIGNER-UX.md
+      - Segments (design):
+          - PSU: design/PSU-SEGMENT.md
+          - MSME commercial: design/MSME-COMMERCIAL.md
+          - Section 8 non-profit finance: design/SECTION8-NONPROFIT-FINANCE.md
+      - Gap ledger: gap-ledger/INDEX.md
+      - Gap closure plan: gap-closure/CLOSURE-PLAN.md
+      - Master BRD: product/MASTER-BRD.md                         # PLANNED
+  - Standards:
+      - Information architecture: standards/INFORMATION-ARCHITECTURE.md
+      - Documentation register: DOC-REGISTER.md   # on bundle/docs-w1, not yet on main
+  - Archive and reports:
+      - Production readiness: PRODUCTION-READINESS-REPORT.md
+      - Enterprise gap report 2026-09-07: ENTERPRISE-GAP-REPORT-2026-09-07.md
+      - Platform review 2026-06: architecture/PLATFORM-REVIEW-2026-06.md
+      - Queue/event audit: audits/QUEUE-EVENT-AUDIT.md
+      - SAST findings 2026-06: security/SAST-FINDINGS-2026-06.md
+      - UAT changelog: uat/CHANGELOG.md
