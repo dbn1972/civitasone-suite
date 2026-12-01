@@ -19,6 +19,8 @@ import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import { visitRequests } from "../visit-request/schema.js";
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
+import { backfillVisitorPhoneLookup } from "./phone-lookup-backfill.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -39,7 +41,12 @@ export function registerDpdpConsumers(queue: Queue): void {
 
       const conditions: SQL[] = [];
       if (p.visitorRef) conditions.push(eq(visitRequests.trackingRef, p.visitorRef));
-      if (p.visitorPhone) conditions.push(eq(visitRequests.visitorPhone, p.visitorPhone));
+      if (p.visitorPhone) {
+        // DEF-01: visitor_phone is random-IV ciphertext and can never be equality-
+        // matched; match on the keyed blind index. Index any pre-0020 rows first.
+        await backfillVisitorPhoneLookup(tx, p.tenantId);
+        conditions.push(eq(visitRequests.visitorPhoneLookup, phoneBlindIndex(p.visitorPhone)));
+      }
       if (conditions.length === 0) return; // validator on the route guarantees at least one, defensive no-op
 
       const matchCondition = conditions.length === 1 ? conditions[0]! : or(...conditions)!;
@@ -59,6 +66,14 @@ export function registerDpdpConsumers(queue: Queue): void {
           ),
         )
         .returning({ id: visitRequests.id, visitorPhone: visitRequests.visitorPhone });
+
+      // DEF-01: never claim success when nothing was matched and stamped. No
+      // "accepted" event and no confirmation SMS for a 0-row match; leave an
+      // audit trail of the failed attempt instead.
+      if (updated.length === 0) {
+        await enqueue(tx, { topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC, tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { service: "visitor-service", action: "process", resourceType: "dpdp", resourceId: msg.messageId, outcome: "failure", reason: "no_matching_records" } });
+        return;
+      }
 
       await enqueue(tx, {
         topic: EVENTS.dpdpErasureAccepted,

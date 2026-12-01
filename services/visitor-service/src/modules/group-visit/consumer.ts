@@ -27,6 +27,7 @@
  * still created (passId remains null), and the group visit still proceeds
  * for successfully-processed members.
  */
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
 import { randomUUID } from "node:crypto";
 import { pino } from "pino";
 import { eq, and, inArray } from "drizzle-orm";
@@ -140,6 +141,7 @@ export function registerGroupVisitConsumers(q: Queue): void {
         source: "portal",
         visitorName: p.leadVisitorName,
         visitorPhone: p.leadVisitorPhone,
+        visitorPhoneLookup: phoneBlindIndex(p.leadVisitorPhone),
         visitorEmail: p.leadVisitorEmail,
         identityDocType: p.leadVisitorDocType,
         createdAt: now,

@@ -34,6 +34,7 @@
  *
  * Follows the CQRS consumer pattern from modules/blacklist/consumer.ts.
  */
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
 import { pino } from "pino";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Queue } from "@civitasone/queue";
@@ -355,6 +356,7 @@ export function registerVisitRequestConsumers(rawQueue: Queue): void {
         source: p.source,
         visitorName: p.visitorName,
         visitorPhone: p.visitorPhone,
+        visitorPhoneLookup: phoneBlindIndex(p.visitorPhone),
         visitorEmail: p.visitorEmail,
         identityDocType: p.identityDocType,
         identityDocRef: p.identityDocRef,

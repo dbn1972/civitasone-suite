@@ -14,6 +14,7 @@
  * queue (Property: a blacklisted identity document never reaches the
  * `pending_approval` state).
  */
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
 import type { FastifyInstance } from "fastify";
 import type { RequestContext } from "@civitasone/types";
 import { hasAnyRole } from "@civitasone/auth";
@@ -162,7 +163,9 @@ export async function visitRequestRoutes(app: FastifyInstance): Promise<void> {
     await db.transaction((tx) => logConsent(
       tx,
       ctx.tenantId,
-      body.visitorPhone, // non-PII visitor reference (phone used as identifier before visit ID exists)
+      // DEF-13: keyed blind index of the phone, never the raw number (same index as
+      // visit_requests.visitor_phone_lookup, so the purge worker can cascade it).
+      phoneBlindIndex(body.visitorPhone),
       "visit_management,security,emergency_contact",
       ["name", "phone", "email", "identity_doc"].filter((f) => {
         if (f === "email") return body.visitorEmail !== undefined;

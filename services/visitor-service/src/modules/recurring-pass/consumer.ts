@@ -30,6 +30,7 @@
  * recorded in Postgres, and the revocation set is a best-effort mirror that
  * self-heals on the next suspend/revoke or gate-sync refresh.
  */
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
 import { randomUUID } from "node:crypto";
 import { pino } from "pino";
 import { and, eq } from "drizzle-orm";
@@ -145,6 +146,7 @@ export function registerRecurringPassConsumers(queue: Queue): void {
           passType: "recurring",
           visitorName: p.visitorName,
           visitorPhone: p.visitorPhone,
+          visitorPhoneLookup: phoneBlindIndex(p.visitorPhone),
           source: "portal",
           createdBy: msg.actorId,
           updatedBy: msg.actorId,
