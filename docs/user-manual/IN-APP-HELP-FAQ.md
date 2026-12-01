@@ -1,6 +1,6 @@
 ---
 title: "CivitasOne In-App Help and FAQ"
-doc_type: howto
+doc_type: how-to
 status: draft
 owner: Platform Docs
 segments: []
