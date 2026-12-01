@@ -3,7 +3,7 @@ doc_type: register
 title: Documentation Register & Gap Report
 status: draft
 owner: Platform Docs
-version: 0.3.1
+version: 0.3.2
 last_updated: 2026-12-01
 grounded_in:
   - "ls docs/ (top-level, ~75 entries)"
@@ -33,6 +33,8 @@ This version reconciles the register against the merged state on `origin/main` p
 - **Defect remediation report** — `docs/DEFECT-REMEDIATION-REPORT.md` (93 defects).
 
 ### Genuinely remaining (true gap list as of 2026-12-01)
+
+> **Update (2026-12-02): cold-start HANDOVER KIT added for an incoming team.** `docs/INSTALLATION.md` (canonical step-by-step install, grounded in the current install.sh), `docs/ONBOARDING-HANDOVER.md` (start-here index + pitfalls), `docs/reference/CONFIGURATION-REFERENCE.md` (68 ports/DBs, ~30 secrets, 11 config footguns; generator `scripts/docs/generate-config-reference.mjs`). The three legacy install docs were reconciled with canonical-path banners. Note: `docs/DEPLOYMENT.md` still carries stale "32 services/databases" counts (current ~66 DBs / 68 service dirs) — a known doc-currency follow-up.
 
 > **Update (2026-12-01, later same day): items 1–3 below are now CLOSED.**
 > - Item 1 (OpenAPI + DATABASE-SCHEMA refresh) — DONE, PR #2694: `docs/api/openapi.yaml` regenerated from source (66 svc / 5312 ops, honestly labelled as static-scanned, no schemas), `docs/DATABASE-SCHEMA.md` regenerated (66 DBs, 1388 tables) via new `scripts/docs/generate-db-schema.mjs`; also corrected the old "gateway owns no DB" claim (it owns `civitas_gateway`).

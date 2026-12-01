@@ -1,3 +1,35 @@
+---
+title: "CivitasOne — Installation & Deployment Guide"
+doc_type: ops_guide
+status: in-review
+owner: Platform/SRE
+segments: []
+version: 0.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - install.sh
+  - infra/docker-compose.prod.yml
+  - infra/onprem/helm/civitasone
+  - docs/DEPLOYMENT.md
+---
+
+> **Canonical installation path.**
+> - **`install.sh`** (repo root) is *the* installer: `./install.sh` (flags `--config`, `--dry-run`, `--resume`, `--validate`, `--mode`, `--non-interactive`; modes compose / helm / manual).
+> - **This guide** documents `install.sh` and the configuration it generates. It is the single install reference.
+> - **[`docs/DEPLOYMENT.md`](../DEPLOYMENT.md)** covers the *pilot runtime* (PM2 + Docker-based infra on one host) and the target AWS state; use it for how the live pilot is operated, not for a fresh install.
+> - Superseded/partial: [`docs/INSTALLATION-OPERATIONS-GUIDE.md`](../INSTALLATION-OPERATIONS-GUIDE.md) and [`docs/SELF-HOSTING.md`](../SELF-HOSTING.md) are retained for their day-2 ops and sizing/DR content only.
+>
+> **Currency warning (verified 2026-12-01 against `install.sh`, 1332 lines, `VERSION="1.0.0"`).** This guide was written against an earlier 1106-line `install.sh`. The flag list (4.1/4.2), modes (4.3), prerequisites, pre-flight, and the helm/manual behaviour are still accurate. The following parts are **out of date**; where they conflict, `install.sh` wins:
+> - **Section 4.9 defects D-1, D-2, D-3, D-5, D-6 are FIXED in the current installer** (counters use `$((X+1))`; `configure_environment` now generates all `DATABASE_URL_<SVC>` DSNs from the compose file plus `CANDIDATE_JWT_SECRET`; `--dry-run` no longer writes `infra/.env` or state; migrations run via `CIVITAS_PSQL_MODE=compose`; container-count target is derived from the compose file at 90%). The banner at the top of Section 4 and Appendix A items A-5 are therefore obsolete. D-4 (Keycloak probe on `localhost:8180`/`8080`) still applies to `install.sh`. D-7 (stale "33 services"/"~35 containers" text) is not an installer defect: `install.sh` derives counts from the compose file; the stale numbers live in the README and other older docs.
+> - **4.4 / 4.6 resume model:** resume is now a true per-step checkpoint. State file adds a `completed` field of `<mode>:<step>` keys; a step is skipped on `--resume` only if it completed cleanly (no new FAIL/WARN) in that mode; `configure_environment` re-runs if `infra/.env` is missing.
+> - **4.4 step 3 (build):** now enumerates build targets from the compose file and builds only missing images, throttled by `COMPOSE_PARALLEL_LIMIT` (default 6).
+> - **4.4 step 5 (migrations):** now also applies four extra bootstrap SQL files (`infra/db/bootstrap/bootstrap_new_services.sql`, `bootstrap_contract.sql`, `scripts/ci/bootstrap-remaining-services.sql`, `infra/db/bootstrap/bootstrap_missing_services.sql`), verifies every `<svc>_svc` role exists (FAIL/die if not), and runs `assert_own_postgres` before `scripts/dev/migrate-all.mjs`.
+> - **Compose project name:** the installer exports `COMPOSE_PROJECT_NAME` (default `civitasone-install`) so it never touches another stack on the host; Section 4.4's "project name is `infra`" is wrong.
+> - **4.5 secrets:** `.env` now also contains `CANDIDATE_JWT_SECRET` and the per-service `DATABASE_URL_*` lines (bootstrap-default `<svc>_dev_pw` passwords: rotate before real production use).
+> - **4.7 readiness:** the "secrets are non-default" check now also fails on placeholder AWS keys (`test`/`test`), which the generated `.env` still contains for LocalStack.
+>
+> Treat Sections 4.4-4.9, 5.2 and 6.3 as needing a refresh pass against `install.sh`.
+
 # CivitasOne — Installation & Deployment Guide
 
 **Platform:** CivitasOne Suite (multi-tenant municipal-governance SaaS)
