@@ -46,6 +46,8 @@ grounded_in:
   - packages/auth/src/permissions.ts
   - packages/auth/src/denylist.ts
   - packages/types/src/gatewayPublic.ts
+  - packages/db/src/tenant-tx.ts
+  - apps/web/src/app/api/auth/dev-login/route.ts
   - services/gateway-service/src/jwt-edge.ts
   - services/gateway-service/src/app.ts
   - infra/keycloak/civitasone-realm.json
@@ -113,17 +115,17 @@ Role names below are read from the code that checks them. Role names that appear
 
 - **Trigger / precondition:** Any request to a service that registers `authPlugin`.
 - **Main flow:**
-  1. The gateway verifies the bearer token at the edge when `GATEWAY_JWT_EDGE_VERIFY` is `true` (default), `audit` or `off`. A failed verify returns 401 `TOKEN_INVALID` in enforce mode (`services/gateway-service/src/jwt-edge.ts`).
-  2. The gateway then overwrites `x-tenant-id` with the verified `tid`, or deletes the header when the token has no `tid`. It does the same for `x-actor-id` from `sub` (`services/gateway-service/src/jwt-edge.ts`).
+  1. The gateway edge verify has three modes set by `GATEWAY_JWT_EDGE_VERIFY`: `true` (enforce, the default), `audit` and `off`. `off` skips verification. `audit` logs a failed verify and passes the request through without touching headers. Only enforce mode rejects an invalid token with 401 `TOKEN_INVALID` (`services/gateway-service/src/jwt-edge.ts`).
+  2. In enforce mode, after a successful verify, the gateway overwrites `x-tenant-id` with the verified `tid`, or deletes the header when the token has no `tid`. It does the same for `x-actor-id` from `sub` (`services/gateway-service/src/jwt-edge.ts`).
   3. Each service verifies the token again; gateway-verified claims are not passed as trusted headers (`services/gateway-service/src/jwt-edge.ts` header comment). `verifyJwt` accepts RS256 only in production, checks the issuer `<KEYCLOAK_URL>/realms/<realm>` against the Keycloak JWKS, and checks the audience (`JWT_AUDIENCE` or `KEYCLOAK_CLIENT_ID`; production fails closed when neither is set) (`packages/auth/src/index.ts`).
-  4. `toRequestContext` takes the tenant from the signed `tid` claim. The `x-tenant-id` header is honoured only in dev or test, and `authPlugin` passes it only in HS256 shared-secret mode, so an RS256 token with no `tid` gets an empty tenant (`packages/auth/src/index.ts`, `packages/auth/src/plugin.ts`).
+  4. `toRequestContext` resolves the tenant as signed `tid`, else signed legacy `tenantId`, else the `x-tenant-id` header (dev or test only), else empty (`packages/auth/src/index.ts`). Dev and test are an allow-list: `isDevOrTestEnv` is true only when `NODE_ENV` is exactly `development` or `test`; unset, `staging`, `uat`, a typo or `production` are treated as production. `authPlugin` passes the header for RS256 verification only in HS256 shared-secret mode (`isSharedSecretJwtMode`). Separately, when `NODE_ENV` is `development` or `test`, `JWT_SECRET` is set and RS256 verification fails, `authPlugin` falls back to HS256 and passes the header unconditionally (`packages/auth/src/plugin.ts`). A deployment marked `DEPLOY_ENV=production` (or `prod`) refuses to boot if the dev or test posture is on (`assertDevPostureNotInProduction`). A verified RS256 token with neither `tid` nor `tenantId` gets an empty tenant.
   5. Roles come from the `roles` claim. The actor is `sub`. The session is `sid`.
   6. If `sid` is on the revocation denylist, the request is rejected with 401 (see FR-IDN-007).
   7. identity-service then enters its tenant scope from `req.ctx.tenantId`, so the Postgres setting `app.tenant_id` comes from the token (`services/identity-service/src/app.ts`).
 - **Alternate / error flows:** No bearer token gives 401 `UNAUTHORIZED`. An invalid or expired token gives 401. HS256 tokens are refused in production and accepted only in dev or test (`packages/auth/src/index.ts`).
 - **Postcondition:** `req.ctx` holds `tenantId`, `actorId`, `roles`, `sessionId` and optional org claims (`office_id`, `position_id`, `dept_code`, `hierarchy_domain`, `jurisdiction_unit_ids`, `clearance_level`).
 - **Source (path):** `packages/auth/src/plugin.ts`, `packages/auth/src/index.ts`, `services/gateway-service/src/jwt-edge.ts`
-- **Note on the "no trusted tenant header" rule:** The gateway does set `x-tenant-id`, but only from the verified `tid`, and it removes any client-supplied value. The rule that holds in source is "a client-supplied tenant header is never trusted for a Keycloak token", not "the gateway sends no tenant header". The one header-trusting path is `x-internal` with the service secret (BRL-IDN-004).
+- **Note on the "no trusted tenant header" rule:** In enforce mode the gateway sets `x-tenant-id` only from the verified `tid` and removes any client-supplied value. The rule that holds in source is "a client-supplied tenant header is never trusted for an authenticated Keycloak token", not "the gateway sends no tenant header". The only privileged header-trusting path is `x-internal` (BRL-IDN-004). Two unauthenticated paths also take a tenant from the client: `authPlugin` sets `tenantId` from the `?tenantId` query parameter on routes marked `config.public` (`packages/auth/src/plugin.ts`), and `resolveRlsTenant` uses the `x-tenant-id` header for an anonymous context (`packages/db/src/tenant-tx.ts`), for example `/identity/password-setup/redeem`. These carry no actor and no roles.
 
 ### FR-IDN-003: User provisioning and lifecycle
 
@@ -251,10 +253,10 @@ Role names below are read from the code that checks them. Role names that appear
 
 | ID | Rule | Source (path) |
 |---|---|---|
-| BRL-IDN-001 | The tenant of a request comes from the signed `tid` claim. A client-supplied `x-tenant-id` is never trusted for a Keycloak (RS256) token. | `packages/auth/src/index.ts`, `packages/auth/src/plugin.ts` |
-| BRL-IDN-002 | The gateway overwrites or deletes `x-tenant-id` and `x-actor-id` from the verified token on every authenticated request, so a forged header cannot survive. | `services/gateway-service/src/jwt-edge.ts` |
+| BRL-IDN-001 | The tenant of an authenticated request comes from the signed `tid` claim (or the signed legacy `tenantId` claim). A client-supplied `x-tenant-id` is not trusted for a Keycloak (RS256) token; the header fallback exists only under the dev or test allow-list in FR-IDN-002. Unauthenticated public routes take a tenant from the query or header (FR-IDN-002 note). | `packages/auth/src/index.ts`, `packages/auth/src/plugin.ts` |
+| BRL-IDN-002 | In enforce mode, the gateway overwrites or deletes `x-tenant-id` and `x-actor-id` from the verified token, so a forged header cannot survive. In `audit` and `off` modes it does not touch headers; services still re-verify the token and ignore the header for RS256. | `services/gateway-service/src/jwt-edge.ts` |
 | BRL-IDN-003 | Production accepts RS256 only. HS256 is a dev and test convenience and is refused in production. | `packages/auth/src/index.ts`, `packages/auth/src/context.ts` |
-| BRL-IDN-004 | The `x-internal` service path requires `INTERNAL_SERVICE_SECRET`, compared in constant time, and then trusts the `x-tenant-id` header. Services refuse to start in production without the secret. The gateway strips `x-internal` and related headers from client requests. | `packages/auth/src/plugin.ts`, `services/gateway-service/src/app.ts` |
+| BRL-IDN-004 | The `x-internal` path is the only privileged header-trusting path. It requires `x-internal: 1`, a truthy `x-tenant-id`, and `x-service-secret` equal to `INTERNAL_SERVICE_SECRET` in constant time. It then trusts the `x-tenant-id` header and grants seven roles: `super_admin`, `tenant_admin`, `dept_head`, `officer`, `auditor`, `citizen`, `service_account`. Services refuse to start in production without the secret. The gateway strips `x-internal`, `x-internal-secret`, `x-internal-caller`, `x-service-secret` and `x-gateway-request` from client requests. | `packages/auth/src/plugin.ts`, `services/gateway-service/src/app.ts` |
 | BRL-IDN-005 | Identity tables enforce row-level security on `tenant_id` with `FORCE ROW LEVEL SECURITY`. | `services/identity-service/migrations/0012_rls_tenant_isolation.sql` |
 | BRL-IDN-006 | Least privilege: a tenant admin cannot grant platform roles, cannot grant an admin-tier role they do not hold, and cannot change their own roles or status. | `services/identity-service/src/modules/users/grantable-roles.ts`, `services/identity-service/src/modules/users/commands.ts` |
 | BRL-IDN-007 | Anti self-escalation in DB RBAC: a non-platform admin may confer only permissions they already hold; reserved keys need platform authority. | `services/identity-service/src/modules/rbac/domain.ts` |
@@ -333,7 +335,7 @@ Paths in the Source column are relative to `services/identity-service/src/`.
 | ID | Given / When / Then | Covers |
 |---|---|---|
 | AC-IDN-001 | Given a PKCE verifier or state mismatch at callback, when the browser returns, then sign-in fails and auth cookies are cleared. | FR-IDN-001 |
-| AC-IDN-002 | Given a valid RS256 token for tenant A and header `x-tenant-id` of tenant B, when called through the gateway, then the service sees tenant A. | FR-IDN-002, BRL-IDN-002 |
+| AC-IDN-002 | Given a valid RS256 token for tenant A and header `x-tenant-id` of tenant B, when called through the gateway in enforce mode, then the service sees tenant A. In `audit` or `off` mode the service still sees tenant A, because it ignores the header for RS256. | FR-IDN-002, BRL-IDN-002 |
 | AC-IDN-003 | Given a valid RS256 token with no `tid`, when called directly on a service with a tenant header, then the context tenant is empty and RLS returns no rows. | FR-IDN-002, BRL-IDN-001 |
 | AC-IDN-004 | Given production mode, when an HS256 token is presented, then it is refused. | FR-IDN-002, BRL-IDN-003 |
 | AC-IDN-005 | Given a `tenant_admin`, when it requests the roles `super_admin` or `tenant_admin` for a user, then the whole request is refused. | FR-IDN-005 |
@@ -364,6 +366,7 @@ Paths in the Source column are relative to `services/identity-service/src/`.
 | Identity events have no consumers | partial: no consumer outside identity-service found by search | `services/identity-service/src/topics.ts` |
 | Denylist TTL default | partial: default 3600 s is independent of the realm token life (1800 s); the two are not mechanically linked | `packages/auth/src/denylist.ts`, `infra/keycloak/civitasone-realm.json` |
 | `x-internal` elevation | partial: any holder of the service secret receives seven roles including `super_admin`; one shared secret across the fleet | `packages/auth/src/plugin.ts` |
+| Dev-login route | risk: `apps/web/src/app/api/auth/dev-login` mints HS256 demo tokens, gated by `isDevLoginEnabled`. It must be off in production | `apps/web/src/app/api/auth/dev-login/route.ts` |
 | Game-day for identity failure modes | missing: runbook records no game-day | `docs/runbooks/identity.md` |
 | Open UI gap items | partial: `GAP-IDENTITY-HOME-03` is marked interim in the ledger and needs a backend decision | `docs/gap-ledger/identity.md` |
 
