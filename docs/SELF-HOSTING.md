@@ -1,3 +1,23 @@
+---
+title: "CivitasOne Suite — Self-Hosting Guide for Government IT Teams"
+doc_type: ops_guide
+status: draft
+owner: Platform/SRE
+segments: [govt_dept, psu, section8]
+version: 0.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - install.sh
+  - docs/design/INSTALL-GUIDE.md
+  - docs/DEPLOYMENT.md
+---
+
+> **NOT an install guide.** To install CivitasOne use **`install.sh`** (repo root) as documented in [`docs/design/INSTALL-GUIDE.md`](design/INSTALL-GUIDE.md); the pilot runtime is covered in [`docs/DEPLOYMENT.md`](DEPLOYMENT.md). This document contains **no installation steps**.
+>
+> **Still uniquely useful for (on-prem operator planning):** Section 1 hardware sizing tiers (Small/Medium/Large), Section 2 network zoning and firewall matrix, Section 3 TLS/CA guidance (NICCA, RS256/JWKS, mTLS), Section 4 backup/DR (RPO/RTO, WAL archiving, audit-chain restore rule), Sections 5-6 monitoring and CERT-In log retention, Section 8 operational checklist. INSTALL-GUIDE has none of this depth. Air-gapped specifics are limited to one line (use an on-prem broker instead of SQS).
+>
+> **⚠ may be outdated vs install.sh — verify:** it assumes a Helm/Kubernetes rollout with "67 Fastify services" on ports `3001-3031`; the installer's packaged path is single-host `docker-compose.prod.yml` (about 70 containers, pgbouncer on `6432`, Postgres/Keycloak not published). Service counts, ports, Keycloak `:8443` and `pnpm -r run db:migrate` upgrade steps should be re-checked before use.
+
 # CivitasOne Suite — Self-Hosting Guide for Government IT Teams
 
 **Version:** 0.1.0 · **License:** AGPL-3.0 · **Audience:** Government / PSU data-centre & IT teams

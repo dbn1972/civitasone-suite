@@ -1,3 +1,23 @@
+---
+title: "CivitasOne Suite — Installation & Operations Guide (legacy)"
+doc_type: ops_guide
+status: draft
+owner: Platform/SRE
+segments: []
+version: 1.0.0
+last_updated: 2026-12-01
+grounded_in:
+  - install.sh
+  - docs/design/INSTALL-GUIDE.md
+  - docs/DEPLOYMENT.md
+---
+
+> **NOT the canonical install path.** To install CivitasOne use **`install.sh`** (repo root) as documented in [`docs/design/INSTALL-GUIDE.md`](design/INSTALL-GUIDE.md). For the live pilot runtime (PM2 + Docker infra) see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md).
+>
+> **Still uniquely useful for (day-2 / operations):** Section 7 (daily operations, per-service runbook, escalation, support boundaries), Section 8 (backup strategy, recovery, DR drill), Section 9 (upgrade/rollback and schema-migration safety, release-notes template), Section 10 (troubleshooting, break-glass access).
+>
+> **⚠ may be outdated vs install.sh — verify:** Section 3 "Installation Flows" (Flow A/B/C) predates the installer. Flow A is a manual multi-step recipe (`.env.local`, `docker-compose.yml` for infra, `pnpm run db:migrate`) that does not match what `install.sh` does (it generates `infra/.env`, uses `infra/docker-compose.prod.yml`, runs per-service bootstrap SQL then `scripts/dev/migrate-all.mjs`). Section 1 describes Helm as production-ready and the mode list omits that `install.sh --mode helm` only prints a command. Section 6 refers to `scripts/ops/validate-install.sh` / `scripts/production-readiness-score.mjs` instead of `./install.sh --validate`. Flow C (PM2) matches the pilot runtime described in DEPLOYMENT.md, not `install.sh`.
+
 # CivitasOne Suite — Installation & Operations Guide
 
 **Version:** 1.0  
