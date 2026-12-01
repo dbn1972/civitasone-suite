@@ -4,6 +4,8 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { cache } from "../../shared/infra.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
+import { isPiiKeyConfigured } from "../../shared/pii-crypto.js";
+import { openApplicantPii } from "./pii.js";
 import { canTransition, validateRefundAmount } from "./domain.js";
 
 const REFUND_ROLES = ["refund_user", "refund_admin", "refund_approver", "super_admin"];
@@ -61,6 +63,10 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
+    if (!isPiiKeyConfigured()) {
+      // DEF-12: fail closed; never store applicant name/phone in cleartext.
+      throw new HttpError(503, "ENCRYPTION_UNAVAILABLE", "PII encryption key is not configured; refund request cannot be created");
+    }
     return reply.code(202).send(await commands.createRequest(ctx, body));
   });
 
@@ -70,7 +76,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     const q = listQuery.parse(req.query);
     const { rows, total } = await repo.list(ctx.tenantId, q);
     return reply.send({
-      data: rows,
+      data: rows.map(openApplicantPii),
       meta: { page: q.page ?? 1, pageSize: q.pageSize ?? 20, total },
     });
   });
@@ -81,7 +87,7 @@ export async function requestRoutes(app: FastifyInstance): Promise<void> {
     const { id } = idParam.parse(req.params);
     const row = await cache.getOrLoad(repo.cacheKey(ctx.tenantId, id), () => repo.findById(id, ctx.tenantId));
     if (!row) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
-    return reply.send({ data: row });
+    return reply.send({ data: openApplicantPii(row) });
   });
 
   app.post("/v1/refund/requests/:id/submit", async (req, reply) => {

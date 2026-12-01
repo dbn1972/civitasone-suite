@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { publishCommand, type Accepted } from "../../shared/publish.js";
 import { COMMANDS } from "../../topics.js";
+import { sealApplicantPii } from "./pii.js";
 
 export type { Accepted };
 
@@ -19,7 +20,7 @@ export interface CreateRequestInput {
 
 export async function createRequest(ctx: RequestContext, body: CreateRequestInput): Promise<Accepted> {
   const id = randomUUID();
-  return publishCommand(ctx, COMMANDS.createRequest, id, { id, ...body });
+  return publishCommand(ctx, COMMANDS.createRequest, id, { id, ...sealApplicantPii(body) });
 }
 
 export async function submitRequest(ctx: RequestContext, id: string): Promise<Accepted> {
