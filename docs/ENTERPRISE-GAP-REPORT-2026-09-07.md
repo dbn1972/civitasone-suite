@@ -1,3 +1,5 @@
+> ⚠️ **HISTORICAL SNAPSHOT — not maintained.** This is a point-in-time report; it reflects the state at its original date and is **not** kept current. For the current state see `docs/DOC-REGISTER.md` (v0.3), `docs/architecture/SYSTEM-ARCHITECTURE.md`, and `docs/DEFECT-REMEDIATION-REPORT.md`. Retained for history — do not cite as current.
+
 # CivitasOne — Enterprise Gap Report
 
 **Generated:** 2026-09-07 · **Base:** `origin/main` @ `e43e28d8` (findings re-checked against later same-day merges #1085, #1086) · **Method:** seven read-only audits, one per enterprise dimension, using the repo's own 21 skills (`.claude/skills/`) as rubrics — mechanical scans across every service and route file for breadth, depth reads on representative modules, every finding verified by reading the code. Nothing was modified by the audits.

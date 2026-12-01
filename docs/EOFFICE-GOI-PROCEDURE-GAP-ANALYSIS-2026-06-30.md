@@ -1,3 +1,5 @@
+> ⚠️ **HISTORICAL SNAPSHOT — not maintained.** This is a point-in-time report; it reflects the state at its original date and is **not** kept current. For the current state see `docs/DOC-REGISTER.md` (v0.3), `docs/architecture/SYSTEM-ARCHITECTURE.md`, and `docs/DEFECT-REMEDIATION-REPORT.md`. Retained for history — do not cite as current.
+
 # eOffice Suite — Government of India Office-Procedure Compliance & Gap Analysis
 
 **Date:** 2026-06-30

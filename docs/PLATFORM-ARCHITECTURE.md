@@ -1,3 +1,5 @@
+> ⚠️ **Superseded for the current layered view and service counts by `docs/architecture/SYSTEM-ARCHITECTURE.md`.** Retained for background; where it conflicts, SYSTEM-ARCHITECTURE.md wins.
+
 # CivitasOne Suite — Low-Level Platform Architecture
 
 ## Overview

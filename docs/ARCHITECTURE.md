@@ -1,3 +1,5 @@
+> ⚠️ **Superseded for the current layered view and service counts by `docs/architecture/SYSTEM-ARCHITECTURE.md`.** Retained for background; where it conflicts, SYSTEM-ARCHITECTURE.md wins.
+
 # CivitasOne Suite — Architecture
 
 > **Version:** 0.1.0 · **License:** AGPL-3.0
