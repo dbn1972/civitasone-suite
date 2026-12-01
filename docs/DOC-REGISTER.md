@@ -3,7 +3,7 @@ doc_type: register
 title: Documentation Register & Gap Report
 status: draft
 owner: Platform Docs
-version: 0.3
+version: 0.3.1
 last_updated: 2026-12-01
 grounded_in:
   - "ls docs/ (top-level, ~75 entries)"
@@ -33,6 +33,12 @@ This version reconciles the register against the merged state on `origin/main` p
 - **Defect remediation report** — `docs/DEFECT-REMEDIATION-REPORT.md` (93 defects).
 
 ### Genuinely remaining (true gap list as of 2026-12-01)
+
+> **Update (2026-12-01, later same day): items 1–3 below are now CLOSED.**
+> - Item 1 (OpenAPI + DATABASE-SCHEMA refresh) — DONE, PR #2694: `docs/api/openapi.yaml` regenerated from source (66 svc / 5312 ops, honestly labelled as static-scanned, no schemas), `docs/DATABASE-SCHEMA.md` regenerated (66 DBs, 1388 tables) via new `scripts/docs/generate-db-schema.mjs`; also corrected the old "gateway owns no DB" claim (it owns `civitas_gateway`).
+> - Item 2 (docs-enforcement CI) — DONE, PR #2693: `.github/workflows/docs-lint.yml` (front-matter lint on changed files, staleness + Vale advisory), `.vale.ini` + CivitasOne vocab, docs `CODEOWNERS`. Advisory-only, not a required check.
+> - Item 3 (Wave-4 stale-doc triage) — DONE, PR #2692: 27 point-in-time reports marked HISTORICAL SNAPSHOT + 2 architecture docs superseded-pointed to SYSTEM-ARCHITECTURE.md (insert-only, links preserved).
+> Only items 4–5 (owner/product decisions: draft→approved review pass; proposal/assumption sign-offs) remain.
 1. **OpenAPI + DB schema refresh** — `docs/api/openapi.yaml` and `docs/DATABASE-SCHEMA.md` are stale vs current code/migrations; code-derived, larger effort.
 2. **Docs enforcement in CI** — front-matter lint, Vale style gate, `.github/CODEOWNERS` for docs, staleness report are documented as proposals in CONTRIBUTING-DOCS.md but **not installed** (CI/settings work, owner-gated).
 3. **Wave-4 stale-doc triage** — archive ~30 point-in-time 2026-06→09 audit/readiness/UAT reports into `docs/archive/` (not yet created) and consolidate overlaps (ARCHITECTURE vs PLATFORM-ARCHITECTURE; PLUGIN-SDK vs PLUGIN-DEVELOPER-GUIDE; two production-readiness reports; two coverage reassessments).
