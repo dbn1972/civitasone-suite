@@ -194,7 +194,7 @@ Behaviours are grouped per service. Each cites the file that implements it.
 #### FR-JRN-002: Step dispatch
 
 - **Trigger / precondition:** a step is executed for an enrolled profile.
-- **Main flow:** `planStep` validates config per step type (`send_notification`, `wait`, `condition_check`, `api_call`) and decides the effect. `send_notification` enqueues `notification.send` through the outbox (category defaults to marketing so the notification consent gate applies); `wait` parks the row until `resumeAt`; `api_call` runs outside the DB transaction with a 100 ms to 30 s timeout.
+- **Main flow:** `planStep` validates config per step type (`send_notification`, `wait`, `condition_check`, `api_call`) and decides the effect. `send_notification` enqueues `notification.send` through the outbox (category defaults to marketing so the notification consent gate applies); `wait` parks the row until `resumeAt`; `api_call` runs outside the DB transaction with a 100 ms to 30 s timeout and is SSRF-guarded by `assertUrlAllowed` (checked at plan time and again before the call): it fails closed with a terminal, non-retryable error when `JOURNEY_API_CALL_ALLOWED_HOSTS` is empty; accepts https only unless `JOURNEY_API_CALL_ALLOW_INSECURE=true`; always blocks literal loopback, `localhost`, link-local (including the 169.254 cloud-metadata range), RFC1918 and IPv6 loopback/link-local/unique-local hosts, even if allowlisted; and requires the host to match the allowlist (exact, or `.domain` for subdomains). Each call carries an `Idempotency-Key` header set to the queue message id. 429 and 5xx responses and transport errors are retryable; other statuses are terminal.
 - **Alternate / error flows:** an unknown or invalid step is a terminal `failed` step (codes in `FAILURE_CODES`), never a recorded success; temporary failures retry through the queue.
 - **Source (path):** `services/journey-service/src/modules/steps/dispatch.ts:1-110`, `services/journey-service/src/modules/steps/consumer.ts:94-233`, `services/journey-service/tests/step-dispatch.test.ts`
 
@@ -270,11 +270,11 @@ Only representative routes are listed to keep this spec proportional. Route tota
 | ID | Category (performance, security, audit, availability, accessibility, i18n) | Requirement | Verification |
 |---|---|---|---|
 | NFR-ENG-001 | security | Tenant isolation by row-level security enabled on the service tables. | `services/cdp-service/migrations/0001_cdp_foundation.sql:56`, `services/loyalty-service/migrations/0002_loyalty_foundation.sql`, `services/recommendation-service/migrations/0001_recommendation_foundation.sql`, `services/journey-service/migrations/0002_journey_foundation.sql` (policy correctness not reviewed) |
-| NFR-ENG-002 | security | PII masked server-side for non-admin roles; DSAR erasure purges cdp device tokens, identity links and memberships. | `services/cdp-service/tests/pii-mask.test.ts`, `services/cdp-service/tests/cdp-dsar.test.ts` |
+| NFR-ENG-002 | security | PII masked server-side for non-admin roles; DSAR erasure purges cdp device tokens, identity links and memberships (the profile row and event-store rows are NOT erased - see Gaps). | `services/cdp-service/tests/pii-mask.test.ts`, `services/cdp-service/tests/cdp-dsar.test.ts` |
 | NFR-ENG-003 | audit | State changes write an audit row inside the same transaction. | `services/cdp-service/src/shared/audit.ts`, `services/loyalty-service/src/shared/audit.ts`, `services/journey-service/src/shared/audit.ts`, `services/recommendation-service/src/shared/audit.ts` |
 | NFR-ENG-004 | availability | Queue consumers are idempotent through an inbox table keyed by message id. | `services/cdp-service/src/modules/activations/consumer.ts:41` |
 | NFR-ENG-005 | performance | No sourced latency or throughput figures exist for these services. ⚠ ASSUMPTION - verify. | N+1 regression tests exist at `services/cdp-service/tests/perf-005-tranche2-n-plus-one.test.ts` |
-| NFR-ENG-006 | security | Outbound `api_call` steps run outside the DB transaction with a bounded timeout and a blocked/not-configured failure class. SSRF controls ⚠ ASSUMPTION - verify. | `services/journey-service/src/modules/steps/dispatch.ts:30-43` |
+| NFR-ENG-006 | security | Outbound `api_call` steps run outside the DB transaction with a 100 ms to 30 s timeout. SSRF controls are implemented: fail-closed when `JOURNEY_API_CALL_ALLOWED_HOSTS` is empty, https-only unless `JOURNEY_API_CALL_ALLOW_INSECURE`, literal loopback/link-local/RFC1918/metadata hosts blocked, host-allowlist match, non-retryable error class, `Idempotency-Key` header. Residual risk: only literal hosts are checked (see Gaps). | `services/journey-service/src/modules/steps/dispatch.ts:316-470` (`assertUrlAllowed`, `performApiCall`) |
 | NFR-ENG-007 | i18n | Not assessed in this version. | - |
 
 ## Segment variations
@@ -314,6 +314,7 @@ Only representative routes are listed to keep this spec proportional. Route tota
 | Journey enrolment is manual by API only | partial | `services/journey-service/src/modules/executions/routes.ts:61` |
 | DSAR erasure does not delete the profile row or event-store rows; downstream services (loyalty enrolments, recommendations) are not told | partial | `services/cdp-service/src/modules/dsar/consumer.ts:75-110` |
 | Cross-service chain cdp segment to journey enrolment to notification, and loyalty or recommendation as journey steps, is not implemented (journey step types are only the four listed) | missing | `services/journey-service/src/modules/steps/domain.ts:15` |
+| Journey `api_call` SSRF check validates the literal hostname only. No DNS-resolution check is visible, so an allowlisted or public-looking name that resolves to a private IP (DNS rebinding) is not caught, and `performApiCall` calls `fetch` with default options, so redirects appear to be followed without re-checking the target. ⚠ ASSUMPTION - verify (transport or egress controls may mitigate) | partial (residual risk) | `services/journey-service/src/modules/steps/dispatch.ts:337-352,427-440` |
 | Open ledger items for the four modules | not assessed here | `docs/gap-ledger/cdp.md:5` (27 ACTION, 8 BACKEND-VERIFY), `docs/gap-ledger/loyalty.md`, `docs/gap-ledger/journeys.md`, `docs/gap-ledger/recommendations.md` |
 
 ## Assumptions & open questions
@@ -324,7 +325,7 @@ Only representative routes are listed to keep this spec proportional. Route tota
 | 2 | Whether to catalogue the four as sellable modules or declare them platform (owner decision recorded in the catalogue). | Product owner | open |
 | 3 | Role names `cdp_*`, `loyalty_*`, `recommendation_admin`, `journey_admin`, `marketing_admin` are provisioned in the identity service. | Identity owner | open |
 | 4 | Governing BRD section for this cluster. | Engagement/CDP domain | open |
-| 5 | SSRF and allow-list controls for journey `api_call` steps. | Security owner | open |
+| 5 | Journey `api_call` SSRF controls are implemented (see NFR-ENG-006); open item is only the residual DNS-resolution and redirect risk listed in Gaps. | Security owner | open (residual risk) |
 | 6 | Whether production has any live caller of these services (web pages exist, usage was not checked). | Engagement/CDP domain | open |
 | 7 | Maturity ratings use source reading and test-file presence; the tests were not run in this pass. | Engagement/CDP domain | open |
 | 8 | Whether the recommendation service writes audit rows (its `shared/audit.ts` was listed but not read). | Engagement/CDP domain | open |
