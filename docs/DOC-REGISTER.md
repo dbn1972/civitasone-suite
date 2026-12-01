@@ -141,7 +141,7 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 
 | Document | Repo path | Type | Status | Priority | Wave | Owner |
 |---|---|---|---|---|---|---|
-| Documentation standard + this register | docs/DOC-REGISTER.md | Register | ✅ this file (draft) | P1 | 1 | Platform Docs |
+| This register (documentation standard tracked in B, in flight) | docs/DOC-REGISTER.md | Register | ✅ this file (draft); standard in flight | P1 | 1 | Platform Docs |
 | Contributing / code of conduct / agents | CONTRIBUTING.md, CODE_OF_CONDUCT.md, AGENTS.md, CLAUDE.md, README.md (root) | Process | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
 | Agent git workflow | docs/AGENT-GIT-WORKFLOW.md | Process | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
 | Steering index | docs/steering/00-STEERING-INDEX.md | Index | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
@@ -149,7 +149,7 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 | Handoff / verification checklists | HANDOFF-508-543.md, ERP-HRMS-ATS-Functional-Verification-Checklist.md (root) | Point-in-time | ⚠️ stale (ASSUMPTION - verify) | P3 | 4 | Program |
 | HRMS payroll remediation, test-debt | docs/HRMS-PAYROLL-REMEDIATION-REPORT.md, HRMS_TEST_DEBT_TASKLIST.md | Point-in-time | ⚠️ stale | P3 | 4 | HR |
 | Design vs implementation / gap reviews | docs/DESIGN-GAP-REVIEW-LATEST.md, DESIGN-VS-IMPLEMENTATION-COMPARISON.md, CROSS-SERVICE-INTEGRATION-AUDIT.md, EOFFICE-GOI-PROCEDURE-GAP-ANALYSIS-2026-06-30.md, FUNCTIONAL-REVIEW-DIC-TRIAL.md | Point-in-time | ⚠️ stale | P3 | 4 | Program |
-| Master prompts / generators | docs/prompts/ (DOCUMENTATION-GENERATOR etc.), docs/MASTER-PROMPT-* | Prompts | ✅ current (ASSUMPTION - verify) | P3 | - | Platform Docs |
+| Master prompts / generators | docs/prompts/ (DOCUMENTATION-GENERATOR etc.), docs/INTEGRATION-TEST-MASTER-PROMPT.md, docs/architecture/ENTERPRISE-PRODUCTION-READINESS-MASTER-PROMPT.md, docs/architecture/WORLD-CLASS-TESTING-MASTER-PROMPT.md | Prompts | ✅ current (ASSUMPTION - verify) | P3 | - | Platform Docs |
 | Documentation lifecycle / ownership (CODEOWNERS for docs) | - | Process | 🔴 missing-to-build | P2 | 1 | Platform Docs |
 
 ## H. SaaS / commercial
