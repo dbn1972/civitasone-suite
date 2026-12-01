@@ -66,7 +66,7 @@ This spec describes what `catalogue-service` actually does today: a governed, te
 | Doc | this file | `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md` |
 | Data | per-tenant rows in schema `catalogue` (RLS) | static code constant plus `composition.module_registry` |
 
-The two are unrelated except by name and by one wiring fact: the gateway proxies `/api/v1/catalogue` to catalogue-service (`services/gateway-service/src/registry.ts:97`), and that route name `catalogue` has **no entry in `ROUTE_TO_MODULE`** (`services/gateway-service/src/module-guard.ts:60`); `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md` lists `catalogue` among 13 routes with no module key. `catalogue` was not seen in the `PLATFORM_ROUTES` excerpt read at `module-guard.ts:~145` (⚠ ASSUMPTION - verify the full set and the resulting guard behaviour per composition mode). See Gaps.
+The two are unrelated except by name and by one wiring fact: the gateway proxies `/api/v1/catalogue` to catalogue-service (`services/gateway-service/src/registry.ts:97`), and that route name `catalogue` has **no entry in `ROUTE_TO_MODULE`** (`services/gateway-service/src/module-guard.ts:60`); `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md` lists `catalogue` among 13 routes with no module key. `catalogue` is also not in `PLATFORM_ROUTES` (`services/gateway-service/src/module-guard.ts:145`), so the API is exposed but not entitlement-gated in the default mode (`docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:85-87`). See Gaps.
 
 ## Module overview
 
