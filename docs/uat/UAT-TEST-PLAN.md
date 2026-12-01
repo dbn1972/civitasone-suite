@@ -180,21 +180,25 @@ The register uses Critical/High/Medium/Low. S1 to S4 map one to one.
 
 ### 9.3 Known open defects that UAT must call out
 
-The catalogue column "Known defect" links each case to the register. These must be run as "known-failing / must-verify-after-fix" cases: the expected result in the catalogue is the **required** behaviour, and the tester records what the build actually does. Until the fix is deployed they are expected to fail, and a failure is recorded as a confirmed known defect, not a new one. They must never be marked pass because a screen shows a success message.
+The catalogue column "Known defect" links cases to the register. Defects marked **Covered** below have at least one catalogue case. Defects marked **Register-only** are named here so the steering group sees them, but no case covers them this cycle; they are not tested by this catalogue and need cases added before the relevant module is accepted.
+
+Covered cases must be run as "known-failing / must-verify-after-fix": the expected result in the catalogue is the **required** behaviour, and the tester records what the build actually does. Until the fix is deployed they are expected to fail, and a failure is recorded as a confirmed known defect, not a new one. They must never be marked pass because a screen shows a success message.
 
 | Defect | Severity | What UAT must show |
 |---|---|---|
 | DEF-01 | Critical | Visitor erasure by phone number actually erases; no "accepted" SMS when nothing was erased |
 | DEF-02 | Critical | Municipal fee and BBPS payments are not accepted on a typed reference alone |
 | DEF-03 | Critical | Street vendor licence not issued without confirmed fee payment |
-| DEF-04 | High | Engagement (cdp) DSAR erasure removes the profile and events and tells downstream services |
-| DEF-08, DEF-15, DEF-24, DEF-83 | High/Medium | Refund separation of duties, validation against original payment, ledger posting, reversal |
-| DEF-10, DEF-11, DEF-12, DEF-13, DEF-22 | High | Aadhaar and personal data masked and encrypted; consent-log and photo purge |
-| DEF-05, DEF-20, DEF-21, DEF-34, DEF-35, DEF-36 | High | Tenant and role boundaries; authority limits enforced |
-| DEF-07, DEF-19, DEF-18, DEF-17 | High | No fake order ids, IRNs, delivery or verification outcomes |
-| DEF-25, DEF-26, DEF-27, DEF-28 | High | Grants and municipal receivables: posting, approval limits, maker-checker |
-| DEF-31, DEF-32, DEF-16, DEF-33 | High | Workflow reject propagation, legal clearance gate, case registry events |
+| DEF-04 | High | Register-only: engagement (cdp) DSAR erasure should remove the profile and events and tell downstream services. No case this cycle |
+| DEF-08, DEF-15, DEF-24, DEF-83 | High/Medium | Covered (MUN-11 to MUN-13): refund separation of duties, validation against original payment, ledger posting, reversal |
+| DEF-10, DEF-11, DEF-13, DEF-22 | High | Covered (MUN-06, VIS-06 to VIS-08): Aadhaar masked; consent-log and photo purge. DEF-12 (refund applicant name and phone encrypted) is register-only |
+| DEF-05, DEF-20, DEF-21, DEF-35, DEF-36 | High | Covered (XC-06, XC-09, MUN-06, XC-04, CON-03, CON-04): tenant and role boundaries; authority limits. DEF-34 (document and knowledge share access) is register-only |
+| DEF-18 | High | Covered (XC-05): no fake "delivered" status. DEF-07 (fabricated plan-upgrade order id), DEF-19 (mock e-invoice IRN) and DEF-17 (adapters returning fixed "verified") are register-only |
+| DEF-25, DEF-26, DEF-27, DEF-28 | High | Covered (MUN-08, PRJ-03 to PRJ-08): posting, approval limits, maker-checker |
+| DEF-31, DEF-32, DEF-16, DEF-33 | High | Covered (XC-03, PRO-07, CON-10, CON-11, CIT-09): workflow reject propagation, legal clearance gate, case registry events |
 | Medium defects named in the catalogue | Medium | Run, record, accept or fix per exit criterion 3 |
+
+The Critical rows above are covered by MUN-02, MUN-03, MUN-04 and VIS-05.
 
 If a defect is fixed and merged before the cycle, the catalogue case is run as a normal regression and the "Known defect" entry is updated at the next register refresh.
 

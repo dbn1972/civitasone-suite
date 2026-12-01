@@ -32,7 +32,7 @@ Companion to [UAT-TEST-PLAN.md](UAT-TEST-PLAN.md). Read the plan first for envir
 - **Every case is "To execute".** No case here records a pass. The Expected column describes the *required* behaviour taken from the user manual and requirements. It is not a claim that the build does this today.
 - **R/W**: **R** = read only, may run on the pilot or the isolated stack. **W** = writes data, runs only on the isolated stack, never against the pilot database.
 - **Known defect**: a case with a DEF id is **known-failing / must-verify-after-fix**. Run it, record what the build does, and expect a fail until the fix is deployed. Never mark it pass on the strength of a success message. DEF ids are in `docs/DEFECT-REMEDIATION-REPORT.md`. "(manual)" means the manual lists a limit but no DEF id is assigned.
-- A case with a Known defect marked **Critical** (DEF-01, DEF-02, DEF-03) blocks go-live.
+- A case with a Known defect marked **Critical** (DEF-01, DEF-02, DEF-03) blocks any go-live that holds real citizen data or real money (plan exit criterion 4).
 - Persona names refer to the roles in the plan, section 6. Distinct users are required where a case says "different officer".
 - Seed data follows the plan's data policy: real-style names, amounts and codes.
 
@@ -169,7 +169,7 @@ Manual: chapter 19. Needs revenue officer plus a different approving officer. **
 | MUN-03 | BBPS pay bill | W | Bill fetched on the BBPS screen | 1) Pay bill with a typed reference. | Required: confirmation from the gateway. Manual says the typed reference is saved. BBPS is not connected to the live network | DEF-02 (Critical) | To execute |
 | MUN-04 | Street vendor registration and licence | W | Vendor applicant; licensing officer | 1) Register vendor. 2) Committee review. 3) Pay fee with a made-up transaction id. 4) Issue licence. | Required: licence only after confirmed payment; registration fee marked paid; challan uses licence fee schedule | DEF-03 (Critical) | To execute |
 | MUN-05 | Vendor licence renewal and expiry | W | Issued licence | 1) Renew. 2) Check validity date. | Required: validity extends. Manual-reported defect: renewal does not extend and expiry is never set | DEF-57 | To execute |
-| MUN-06 | Vendor Aadhaar masking and ownership | R | Registrations with Aadhaar; a vendor user and an officer | 1) Open list and detail as officer. 2) As vendor, list others' registrations. | Required: Aadhaar masked; a vendor sees only own records | DEF-10, DEF-21, DEF-11 | To execute |
+| MUN-06 | Vendor Aadhaar masking and ownership | R | Registrations with Aadhaar; a vendor user and an officer | 1) Open list and detail as officer. 2) As vendor, list others' registrations. | Required: Aadhaar masked; a vendor sees only own records | DEF-10, DEF-21 | To execute |
 | MUN-07 | Assessee, assessment and bill | W | Revenue officer | 1) Register assessee. 2) Raise assessment of 8,500.50. 3) Generate bill. | Demand and bill agree to the paisa | none | To execute |
 | MUN-08 | Demand posts to finance | W | Raised demand; queue carries events | 1) Check finance for a receivable entry. | Required: demand, adjustment, write-off and waiver are booked | DEF-25 | To execute |
 | MUN-09 | Receipt, instalment plan | W | Bill | 1) Record receipt. 2) Set up instalment plan. 3) Second officer approves. | Receipt reduces demand; plan approved by a different officer | DEF-02 (receipt reference check) | To execute |
