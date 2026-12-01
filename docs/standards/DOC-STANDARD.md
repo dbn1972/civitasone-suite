@@ -4,7 +4,7 @@ doc_type: standard
 status: draft
 owner: Platform Docs
 segments: []
-version: 0.1.0
+version: 0.1.1
 last_updated: 2026-12-01
 grounded_in:
   - docs/ (directory layout as of origin/main 363327c17)
@@ -42,6 +42,10 @@ Existing top-level `docs/` subdirectories were inventoried at origin/main `36332
 | `manual` | End-user manual for a role/module, plain language, task oriented | `docs/user-manual/` | `NN-<MODULE>.md`, numeric prefix as existing |
 | `register` | Living tracked list (risks, gaps, assumptions, decisions, backlog) | `docs/registers/` (new); gap ledger stays in `docs/gap-ledger/` | `REG-<SUBJECT>.md` |
 | `standard` | Binding rules for how work or docs are done | `docs/standards/` (new); legacy `docs/STANDARDS.md` stays | `<SUBJECT>-STANDARD.md` |
+
+Other existing top-level dirs, outside the typed mapping above: `docs/api/` (API reference, e.g. `openapi.yaml`), `docs/prompts/` (engineering prompts), `docs/screenshots/` (captured UI assets). This inventory is representative, not exhaustive; types without a listed home use the nearest existing dir.
+
+Naming exception: the one existing file in `docs/operations/` is `SLO-SLI-RUNBOOKS.md`, which does not match `<TOPIC>-OPERATIONS.md`; it adopts the convention on next edit.
 
 Rules: one doc, one type. A doc that mixes types is split. Generated or point-in-time reports (audits, UAT, QA) stay in their existing dirs and use `doc_type: register` or the nearest type; they must still carry front-matter.
 
@@ -191,3 +195,4 @@ grounded_in:
 | Version | Date | Author role | Summary |
 |---|---|---|---|
 | 0.1.0 | 2026-12-01 | Platform Docs | Initial draft |
+| 0.1.1 | 2026-12-01 | Platform Docs | Note api/prompts/screenshots dirs, inventory non-exhaustive, ops naming exception |
