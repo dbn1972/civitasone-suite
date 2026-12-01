@@ -94,13 +94,15 @@ Owner-level decision needed: catalogue the CX services (cdp, loyalty, journeys, 
 
 Per-tenant mode type in `module-guard.ts`: `EnforcementMode = "off" | "shadow" | "enforce"`. The tenant's effective mode arrives in the same admin-service projection as the allow-list (`GET /v1/admin/composition/internal/:tenantId/modules`, field `mode`; anything else coerces to `off`). Mode is set via admin `PUT /v1/admin/composition/:tenantId/enforcement-mode` (per `module-licence` header; table `tenantEnforcementMode`).
 
-| Mode | Disabled module | Unmapped route | No tenant | Admin outage / breaker open | `configured:false` |
-|---|---|---|---|---|---|
-| off (default) | allow* | allow | allow | allow (but see last-known) | allow |
-| shadow | allow + log + `module_guard_would_deny_total` | allow + would-deny | 403 (composition source) | allow + would-deny | allow + would-deny |
-| enforce | 403 `MODULE_DISABLED` | 403 | 403 | **503 `MODULE_GUARD_UNAVAILABLE`**, `retry-after: 5` | 403 |
+The mode only changes the AMBIGUOUS cases (unmapped route, no tenant, admin outage, `configured:false`). A known, configured-disabled module is refused with 403 `MODULE_DISABLED` in both `off` and `enforce`; only `shadow` allows it (log + `module_guard_would_deny_total`).
 
-*In `off` the legacy source is used and only a mapped, configured disabled module denies. Resolve from `decide()`; read it for exact edge cases (for example outage with a last-known allow-list that lacks the module denies even in `off`).
+| Mode | Known-disabled module | Unmapped route | No tenant | Admin outage / breaker open | `configured:false` |
+|---|---|---|---|---|---|
+| off (default) | 403 `MODULE_DISABLED` | allow | legacy source: allow; composition source: 403 (all modes) | allow (unless last-known allow-list lacks the module: then 403) | allow |
+| shadow | allow + would-deny log/metric | allow + would-deny | legacy source: allow; composition source: 403 (all modes) | allow + would-deny | allow + would-deny |
+| enforce | 403 `MODULE_DISABLED` | 403 | legacy source: allow; composition source: 403 (all modes) | **503 `MODULE_GUARD_UNAVAILABLE`**, `retry-after: 5` | 403 |
+
+Derived from `decide()` in `module-guard.ts`; read it for exact edge cases. Legacy-source no-tenant and unmapped-route allows return before any mode is consulted.
 
 Mechanics, all in `module-guard.ts`:
 
