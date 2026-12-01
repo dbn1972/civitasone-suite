@@ -12,6 +12,7 @@ import { visitorSchema } from "../blacklist/schema.js";
 export const consentLog = visitorSchema.table("consent_log", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
+  // DEF-13: keyed blind index (64 hex) of the visitor phone, never the raw number.
   visitorRef: varchar("visitor_ref", { length: 64 }).notNull(),
   purpose: text("purpose").notNull(),
   dataCollected: jsonb("data_collected").$type<string[]>().notNull().default([]),

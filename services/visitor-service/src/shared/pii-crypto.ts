@@ -187,6 +187,15 @@ export function normalizePhone(value: string): string {
 }
 
 /**
+ * Blind index for a visitor phone number (DEF-01 / DEF-13): keyed HMAC over the
+ * normalized phone, so erasure lookups and consent_log refs never need the
+ * cleartext (or the random-IV ciphertext, which can never equality-match).
+ */
+export function phoneBlindIndex(phone: string): string {
+  return blindIndex(normalizePhone(phone));
+}
+
+/**
  * Mask a cleartext email for non-admin reads/exports: keep first char + domain
  * -> r***@example.gov.in
  */

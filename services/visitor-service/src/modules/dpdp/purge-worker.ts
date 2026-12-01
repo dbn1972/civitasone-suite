@@ -71,6 +71,8 @@ import { printJobs } from "../badge-print/schema.js";
 import { ocrResults } from "../document-scan/schema.js";
 import { deleteFromStorage } from "../document-scan/image-cleanup.js";
 import { identityDocHash } from "../blacklist/blind-index.js";
+import { phoneBlindIndex, normalizePhone } from "../../shared/pii-crypto.js";
+import { consentLog } from "./schema.js";
 import type { Db } from "../../shared/db.js";
 import { loadNamespaceOverrides } from "../config-registry/repo.js";
 import { POLICY_NS, toNumber, MS_PER_DAY, MS_PER_HOUR } from "../config-registry/policy.js";
@@ -182,6 +184,7 @@ export async function processPurgeCycle(
     const eligible = await scannerDb
       .select({
         id: visitRequests.id,
+        visitorPhone: visitRequests.visitorPhone,
         identityDocRef: visitRequests.identityDocRef,
         identityDocType: visitRequests.identityDocType,
         photoRef: visitRequests.photoRef,
@@ -225,6 +228,7 @@ export async function processPurgeCycle(
             .set({
               visitorName: PURGED_SENTINEL,
               visitorPhone: PURGED_SENTINEL,
+              visitorPhoneLookup: null,
               visitorEmail: null,
               identityDocRef: null,
               photoRef: null,
@@ -237,6 +241,43 @@ export async function processPurgeCycle(
                 sql`${visitRequests.id} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
               ),
             );
+
+          // ── consent_log (DEF-13) ─────────────────────────────────────
+          // consent_log.visitor_ref holds the phone blind index (legacy rows: the
+          // raw phone). A phone's consent trail is shared by every visit made with
+          // it, so only purge a ref once NO other un-purged visit still uses that
+          // phone (the UPDATE above already nulled this batch's lookups).
+          const phoneRefs = new Map<string, string[]>();
+          for (const r of eligible) {
+            if (!r.visitorPhone || r.visitorPhone === PURGED_SENTINEL) continue;
+            const h = phoneBlindIndex(r.visitorPhone);
+            const legacy = [r.visitorPhone, normalizePhone(r.visitorPhone)];
+            phoneRefs.set(h, [...(phoneRefs.get(h) ?? []), ...legacy]);
+          }
+          if (phoneRefs.size > 0) {
+            const stillUsed = await tx
+              .select({ lookup: visitRequests.visitorPhoneLookup })
+              .from(visitRequests)
+              .where(
+                and(
+                  eq(visitRequests.tenantId, tenantId),
+                  inArray(visitRequests.visitorPhoneLookup, [...phoneRefs.keys()]),
+                  sql`${visitRequests.visitorName} != ${PURGED_SENTINEL}`,
+                ),
+              );
+            const keep = new Set(stillUsed.map((r) => r.lookup));
+            const refsToDelete = new Set<string>();
+            for (const [h, legacy] of phoneRefs) {
+              if (keep.has(h)) continue;
+              refsToDelete.add(h);
+              for (const l of legacy) refsToDelete.add(l);
+            }
+            if (refsToDelete.size > 0) {
+              await tx
+                .delete(consentLog)
+                .where(and(eq(consentLog.tenantId, tenantId), inArray(consentLog.visitorRef, [...refsToDelete])));
+            }
+          }
 
           // ── group_members (via group_visits.visitRequestId) ──────────
           const groupVisitRows = await tx

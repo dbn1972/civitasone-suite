@@ -21,7 +21,8 @@ import { consentLog, piiAccessLog } from "./schema.js";
  *
  * @param tx        - Drizzle transaction or db instance
  * @param tenantId  - Tenant UUID
- * @param visitorRef - Non-PII reference to the data subject (tracking ref or internal ID)
+ * @param visitorRef - Reference to the data subject. MUST NOT be a raw phone/identifier: pass a blind index
+ *                     (phoneBlindIndex) or tracking ref / internal ID (DEF-13)
  * @param purpose   - Stated purpose (e.g. "visit_management", "security", "emergency_contact")
  * @param dataCollected - Array of field names being collected (e.g. ["name","phone","email"])
  * @param retentionDays - How long data will be retained (default 365)

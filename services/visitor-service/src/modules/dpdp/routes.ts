@@ -26,6 +26,7 @@ import { eq, and, or, isNull, type SQL } from "drizzle-orm";
 import { resolveContext, requireRole } from "../../shared/context.js";
 import { scopedRead } from "../../shared/db.js";
 import { visitRequests } from "../visit-request/schema.js";
+import { phoneBlindIndex } from "../../shared/pii-crypto.js";
 import * as commands from "./commands.js";
 
 const ERASURE_ROLES = ["dpo", "tenant_admin", "super_admin"];
@@ -56,7 +57,7 @@ export async function dpdpRoutes(app: FastifyInstance): Promise<void> {
     // the consumer's eligibility guard exactly.
     const conditions: SQL[] = [];
     if (body.visitorRef) conditions.push(eq(visitRequests.trackingRef, body.visitorRef));
-    if (body.visitorPhone) conditions.push(eq(visitRequests.visitorPhone, body.visitorPhone));
+    if (body.visitorPhone) conditions.push(eq(visitRequests.visitorPhoneLookup, phoneBlindIndex(body.visitorPhone)));
     const matchCondition = conditions.length === 1 ? conditions[0]! : or(...conditions)!;
 
     // Read-only preview count (RLS-scoped) — no write happens here.
@@ -81,9 +82,15 @@ export async function dpdpRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(202).send({
       data: {
         erasureId,
-        status: "accepted",
+        // DEF-01: do not claim success when the preview matched nothing. The
+        // command is still published (the consumer backfills legacy rows
+        // lacking a blind index and is the source of truth), but the caller
+        // is told honestly that no records were found yet.
+        status: recordsMarked > 0 ? "accepted" : "no_matching_records",
         recordsMarked,
-        message: "Erasure request accepted. PII will be removed within 72 hours.",
+        message: recordsMarked > 0
+          ? "Erasure request accepted. PII will be removed within 72 hours."
+          : "No matching records were found for this request; nothing has been marked for erasure.",
       },
     });
   });
