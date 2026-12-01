@@ -3,33 +3,34 @@ doc_type: register
 title: Documentation Register & Gap Report
 status: draft
 owner: Platform Docs
-version: 0.1
+version: 0.2
 last_updated: 2026-12-01
 grounded_in:
   - "ls docs/ (top-level, ~75 entries)"
   - "for d in product compliance architecture api runbooks operations reference design qa audits gap-closure gap-ledger standards; ls docs/$d"
   - "ls *.md (repo root)"
   - "ls docs/{user-manual,specs,steering,security,uat,smarttransfer,prompts}"
-  - "ls docs/{BRD,ENTITLE,SEGMENT}* -> no match"
+  - "ls docs/{BRD,ENTITLE,SEGMENT}* -> no match (v0.1 probe; superseded by the v0.2 git cat-file check below)"
+  - "git cat-file -e origin/main:<path> for each path marked merged (v0.2, origin/main d684962a8)"
 ---
 
 # Documentation Register & Gap Report
 
-Living tracker for the documentation campaign. Inventory re-derived on 2026-12-01 from a worktree of `origin/main` (363327c17). Anything not confirmed by the listings is marked "ASSUMPTION - verify".
+Living tracker for the documentation campaign. Inventory re-derived on 2026-12-01 from a worktree of `origin/main` (363327c17); v0.2 reconciles rows against `origin/main` d684962a8, where Wave 1 and the World-Class Uplift are merged (each path marked merged was confirmed with `git cat-file -e`). Anything not confirmed by the listings is marked "ASSUMPTION - verify".
 
-Legend: Status = OK current / STALE needs-update / MISSING to-build. Filename dates (2026-06 to 2026-09) on point-in-time audit/readiness reports mark them STALE against the current build. Content was not read for currency (listing-level triage only): "OK" means a maintained-looking living doc exists, not that its content was verified (ASSUMPTION - verify).
+Legend: Status = ✅ merged (on main, path verified) / OK current / STALE needs-update / MISSING to-build. Filename dates (2026-06 to 2026-09) on point-in-time audit/readiness reports mark them STALE against the current build. Content was not read for currency (listing-level triage only): "OK" means a maintained-looking living doc exists, not that its content was verified (ASSUMPTION - verify).
 
-Observations: `docs/standards/` does not exist (the `standards` probe returned nothing); `docs/compliance/` holds only one file; `docs/operations/` only one; `docs/api/` only `openapi.yaml`; `docs/uat/` only `CHANGELOG.md`; `docs/steering/` only an index.
+Observations: `docs/standards/` now exists on main (v0.1 observed it absent); `docs/compliance/` holds only one file; `docs/operations/` only one; `docs/api/` only `openapi.yaml`; `docs/uat/` only `CHANGELOG.md`; `docs/steering/` only an index.
 
 ## A. Product & functional
 
 | Document | Repo path | Type | Status | Priority | Wave | Owner |
 |---|---|---|---|---|---|---|
-| Master BRD (whole-platform) | - | BRD | 🔴 missing-to-build | P1 | 1 | Platform Docs |
+| Master BRD (whole-platform) | docs/product/CIVITASONE-MASTER-BRD.md | BRD | ✅ merged | P1 | 1 | Platform Docs |
 | Universal Service Designer BRD | docs/product/CIVITASONE-UNIVERSAL-SERVICE-DESIGNER-BRD.md | BRD | ✅ current (ASSUMPTION - verify) | P3 | 4 | Product |
 | Universal Service Designer UX | docs/product/CIVITASONE-UNIVERSAL-SERVICE-DESIGNER-UX.md | UX spec | ✅ current (ASSUMPTION - verify) | P3 | 4 | Product |
-| Segment catalogue (govt office / Sec 8 / MSME / PSU) | - (fragments: docs/design/PSU-SEGMENT.md, MSME-COMMERCIAL.md, SECTION8-NONPROFIT-FINANCE.md, TENANT-PROFILE-SWITCH.md) | Catalogue | 🔴 missing-to-build | P1 | 1 | Platform Docs |
-| Entitlement / module catalogue | - | Catalogue | 🔴 missing-to-build | P1 | 1 | Platform Docs |
+| Segment catalogue (govt office / Sec 8 / MSME / PSU) | docs/product/SEGMENT-CATALOGUE.md (source fragments: docs/design/PSU-SEGMENT.md, MSME-COMMERCIAL.md, SECTION8-NONPROFIT-FINANCE.md, TENANT-PROFILE-SWITCH.md) | Catalogue | ✅ merged | P1 | 1 | Platform Docs |
+| Entitlement / module catalogue | docs/product/ENTITLEMENT-MODULE-CATALOGUE.md | Catalogue | ✅ merged | P1 | 1 | Platform Docs |
 | Per-module FRS (about 40 modules) | - (docs/gap-ledger/<module>.md are gap ledgers, not FRS) | FRS | 🔴 missing-to-build | P1 | 2 | Module owners |
 | Services overview | docs/SERVICES.md | Reference | ⚠️ stale-needs-update (ASSUMPTION - verify vs service count) | P2 | 4 | Platform Docs |
 | Roadmap | docs/ROADMAP.md | Roadmap | ⚠️ stale-needs-update (ASSUMPTION - verify) | P2 | 4 | Product |
@@ -63,7 +64,11 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 | Per-service API reference | - | API ref | 🔴 missing-to-build | P2 | 3 | Service owners |
 | Plugin SDK / developer guide | docs/PLUGIN-SDK.md, docs/architecture/PLUGIN-DEVELOPER-GUIDE.md | Guide | ✅ current (ASSUMPTION - verify; two overlapping docs) | P3 | 4 | Platform |
 | Development guide, standards, test infra | docs/DEVELOPMENT.md, STANDARDS.md, TEST-INFRA.md | Guide | ✅ current (ASSUMPTION - verify) | P2 | 1 | Platform Docs |
-| Documentation standard (templates, front-matter, lifecycle) | - (docs/standards/ absent; docs/prompts/DOCUMENTATION-GENERATOR.md is a prompt, not a standard) | Standard | 🔴 missing-to-build | P1 | 1 | Platform Docs |
+| Documentation standard (front-matter, lifecycle, doc types, freshness SLAs); v1.0 upgrade in PR | docs/standards/DOC-STANDARD.md | Standard | ✅ merged (draft status; v1.0 in review) | P1 | 1 | Platform Docs |
+| Documentation style guide | docs/standards/STYLE-GUIDE.md | Standard | ✅ merged (draft status) | P1 | Uplift | Platform Docs |
+| Documentation templates and Diátaxis model | docs/standards/templates/ (README + 7 templates: brd, frs, tutorial, howto, reference, explanation, release-notes) | Templates | ✅ merged (draft status) | P1 | Uplift | Platform Docs |
+| Contributing to docs (workflow, ownership, review SLAs, Vale gate, freshness) | docs/standards/CONTRIBUTING-DOCS.md | Standard | ✅ merged (draft status; teams, SLAs and intervals are marked proposals inside) | P1 | Uplift | Platform Docs |
+| Documentation information architecture and docs site proposal | docs/standards/INFORMATION-ARCHITECTURE.md, docs/mkdocs.yml (proposed site config, not wired to CI) | Standard | ✅ merged (draft status; site config is a proposal) | P1 | Uplift | Platform Docs |
 | Mobile docs | docs/MOBILE.md, COMP-008-MOBILE-PARITY-ROADMAP.md, MOBILE-APP-REVIEW.md, MOBILE-UX-AUDIT.md | Mixed | ⚠️ stale-needs-update (ASSUMPTION - verify) | P3 | 4 | Mobile |
 | ADRs (platform-wide) | - (only docs/smarttransfer/adr) | ADR | 🔴 missing-to-build | P3 | 4 | Architecture |
 
@@ -111,7 +116,7 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 
 | Document | Repo path | Type | Status | Priority | Wave | Owner |
 |---|---|---|---|---|---|---|
-| Deployment guide | docs/DEPLOYMENT.md | Guide | ⚠️ stale-needs-update (ASSUMPTION - verify vs PM2 + docker-infra pilot runtime) | P1 | 1 (deployment refresh) | Platform Ops |
+| Deployment guide | docs/DEPLOYMENT.md | Guide | ✅ merged (refreshed for pilot vs AWS/K8s target, commit 36c9a4db8) | P1 | 1 (deployment refresh) | Platform Ops |
 | Installation & operations guide | docs/INSTALLATION-OPERATIONS-GUIDE.md | Guide | ⚠️ stale-needs-update (ASSUMPTION - verify; installer changed PR #2610) | P1 | 1 | Platform Ops |
 | Self-hosting | docs/SELF-HOSTING.md | Guide | ⚠️ stale-needs-update (ASSUMPTION - verify) | P2 | 1 | Platform Ops |
 | Per-service runbooks | docs/runbooks/ (about 40 service files + README, install, launch-undeployed-services, jsonb-encoding-repair; ls truncated at 40) | Runbook | ✅ current (ASSUMPTION - verify; service count vs runbook coverage unconfirmed) | P2 | 3 | Service owners |
@@ -141,7 +146,7 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 
 | Document | Repo path | Type | Status | Priority | Wave | Owner |
 |---|---|---|---|---|---|---|
-| This register (documentation standard tracked in B, in flight) | docs/DOC-REGISTER.md | Register | ✅ this file (draft); standard in flight | P1 | 1 | Platform Docs |
+| This register (documentation standard tracked in B) | docs/DOC-REGISTER.md | Register | ✅ merged (this file, v0.2 reconcile in PR) | P1 | 1 | Platform Docs |
 | Contributing / code of conduct / agents | CONTRIBUTING.md, CODE_OF_CONDUCT.md, AGENTS.md, CLAUDE.md, README.md (root) | Process | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
 | Agent git workflow | docs/AGENT-GIT-WORKFLOW.md | Process | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
 | Steering index | docs/steering/00-STEERING-INDEX.md | Index | ✅ current (ASSUMPTION - verify) | P3 | - | Platform |
@@ -150,7 +155,7 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 | HRMS payroll remediation, test-debt | docs/HRMS-PAYROLL-REMEDIATION-REPORT.md, HRMS_TEST_DEBT_TASKLIST.md | Point-in-time | ⚠️ stale | P3 | 4 | HR |
 | Design vs implementation / gap reviews | docs/DESIGN-GAP-REVIEW-LATEST.md, DESIGN-VS-IMPLEMENTATION-COMPARISON.md, CROSS-SERVICE-INTEGRATION-AUDIT.md, EOFFICE-GOI-PROCEDURE-GAP-ANALYSIS-2026-06-30.md, FUNCTIONAL-REVIEW-DIC-TRIAL.md | Point-in-time | ⚠️ stale | P3 | 4 | Program |
 | Master prompts / generators | docs/prompts/ (DOCUMENTATION-GENERATOR etc.), docs/INTEGRATION-TEST-MASTER-PROMPT.md, docs/architecture/ENTERPRISE-PRODUCTION-READINESS-MASTER-PROMPT.md, docs/architecture/WORLD-CLASS-TESTING-MASTER-PROMPT.md | Prompts | ✅ current (ASSUMPTION - verify) | P3 | - | Platform Docs |
-| Documentation lifecycle / ownership (CODEOWNERS for docs) | - | Process | 🔴 missing-to-build | P2 | 1 | Platform Docs |
+| Documentation lifecycle / ownership (CODEOWNERS for docs) | docs/standards/CONTRIBUTING-DOCS.md (model documented; ⚠ ASSUMPTION - verify that `.github/CODEOWNERS` rules for docs are installed, the doc says they are illustrative and not installed) | Process | ⚠️ partial: documented, not enforced | P2 | 1 | Platform Docs |
 
 ## H. SaaS / commercial
 
@@ -165,28 +170,28 @@ Observations: `docs/standards/` does not exist (the `standards` probe returned n
 
 ## Priority gaps (top 5)
 
-1. Documentation standard (docs/standards/ does not exist): without it, every other doc diverges. Wave 1.
-2. Master BRD plus per-module FRS: no whole-platform BRD or FRS exists; only the Service Designer BRD and gap ledgers. Waves 1 and 2.
-3. Entitlement catalogue and segment catalogue: edition/module/tenant-type facts are scattered across design/ fragments and not authoritative. Wave 1.
-4. Deployment and installation docs (DEPLOYMENT.md, INSTALLATION-OPERATIONS-GUIDE.md, SELF-HOSTING.md): not confirmed against the current PM2 + docker-infra runtime and the fixed installer. Wave 1.
-5. DR/BCP, backup-restore and the compliance pack (DPDP, CERT-In, GIGW 3.0, STQC): no files exist. Wave 3.
+The v0.1 gaps 1 (documentation standard), 3 (entitlement and segment catalogues) and the master BRD half of 2 are closed on main. Remaining top gaps:
+
+1. Per-module FRS: none exist yet (the whole-platform BRD is merged; only the Service Designer BRD and gap ledgers sit beside it). Wave 2.
+2. Installation and self-hosting docs (INSTALLATION-OPERATIONS-GUIDE.md, SELF-HOSTING.md) and ARCHITECTURE.md: ⚠ ASSUMPTION - verify whether the Wave-1 deployment refresh covered them; only DEPLOYMENT.md is confirmed refreshed.
+3. Docs enforcement: front-matter lint, Vale gate, CODEOWNERS for docs and the staleness report are documented as proposals in CONTRIBUTING-DOCS.md, not installed.
+4. DR/BCP, backup-restore and the compliance pack (DPDP, CERT-In, GIGW 3.0, STQC): no files exist. Wave 3.
 
 ## Campaign waves
 
-**Wave 1 - Foundation** (in flight where marked)
-- Documentation standard (`docs/standards/`): in flight (ASSUMPTION - verify; in-flight status provided by campaign lead, not visible in the tree).
-- This register (`docs/DOC-REGISTER.md`): in flight (this PR).
-- Master BRD: in flight (ASSUMPTION - verify).
-- Entitlement catalogue: in flight (ASSUMPTION - verify).
-- Segment catalogue: in flight (ASSUMPTION - verify).
-- Deployment refresh (DEPLOYMENT, INSTALLATION-OPERATIONS-GUIDE, SELF-HOSTING, ARCHITECTURE): in flight (ASSUMPTION - verify).
-None of the in-flight docs other than this register exists on `origin/main` as of 2026-12-01.
+**Wave 1 - Foundation: ✅ merged.** On `origin/main` (verified):
+- Documentation standard `docs/standards/DOC-STANDARD.md`, this register, Master BRD `docs/product/CIVITASONE-MASTER-BRD.md`, entitlement/module catalogue `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md`, segment catalogue `docs/product/SEGMENT-CATALOGUE.md`, and the refreshed `docs/DEPLOYMENT.md`.
+- Not confirmed: whether INSTALLATION-OPERATIONS-GUIDE.md, SELF-HOSTING.md and ARCHITECTURE.md were refreshed in the deployment refresh. ⚠ ASSUMPTION - verify; their rows stay stale-needs-update.
 
-**Wave 2 - Per-module FRS.** One FRS per module, seeded from docs/gap-ledger/<module>.md, docs/runbooks/<service>.md and service code; ordered by P1 modules (finance, HRMS/payroll, procurement, estab).
+**World-Class Uplift: ✅ merged.** `docs/standards/STYLE-GUIDE.md`, `docs/standards/templates/` (README plus 7 templates), `docs/standards/CONTRIBUTING-DOCS.md`, `docs/standards/INFORMATION-ARCHITECTURE.md` and the proposed `docs/mkdocs.yml`. The standard v1.0 upgrade (Diátaxis doc types, freshness SLAs, companion hub) is in review in the same PR as this reconcile.
 
-**Wave 3 - Assurance, operations, end-user, API.** Compliance pack, DPDP/privacy policy, threat model refresh, DR/BCP and backup-restore, incident response, per-service API reference plus OpenAPI refresh, DATABASE-SCHEMA refresh, user-manual expansion and role cards, training, UAT plan, traceability matrix, SLA and tenant onboarding.
+**Next waves - queued, not started** (no files for these exist on main):
+- **Wave 2 - Per-module FRS.** One FRS per module, using `docs/standards/templates/TEMPLATE-frs.md`, seeded from docs/gap-ledger/<module>.md, docs/runbooks/<service>.md and service code; ordered by P1 modules (finance, HRMS/payroll, procurement, estab).
+- **Wave 3a - Compliance pack.** DPDP, CERT-In, GIGW 3.0, STQC, MeitY mapping and evidence index; privacy and retention policy; threat model refresh; accessibility conformance statement.
+- **Wave 3b - End-user manual, DR and per-service API.** User-manual expansion and role cards, training, DR/BCP, backup-restore, incident response, per-service API reference plus OpenAPI and DATABASE-SCHEMA refresh, UAT plan, traceability matrix, SLA and tenant onboarding.
+- **Wave 4 - Stale-doc triage.** Review every STALE point-in-time report (2026-06 to 2026-09 audits, readiness and UAT reports): archive into `docs/archive/` (does not exist yet), or supersede with a current-state doc; consolidate overlaps (ARCHITECTURE vs PLATFORM-ARCHITECTURE, PLUGIN-SDK vs PLUGIN-DEVELOPER-GUIDE, two production-readiness reports, two coverage reassessments).
 
-**Wave 4 - Stale-doc triage.** Review every STALE point-in-time report (2026-06 to 2026-09 audits, readiness and UAT reports): archive into `docs/archive/`, or supersede with a current-state doc; consolidate overlaps (ARCHITECTURE vs PLATFORM-ARCHITECTURE, PLUGIN-SDK vs PLUGIN-DEVELOPER-GUIDE, two production-readiness reports, two coverage reassessments).
+The "Wave" column in the tables above keeps the v0.1 numbering (3 covers both 3a and 3b; "Uplift" marks the World-Class Uplift).
 
 ## Method notes and limits
 - Inventory is from directory listings only (`ls`); document contents were not opened, so "current" is a listing-level judgment.
