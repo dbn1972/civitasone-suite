@@ -9,6 +9,7 @@ grounded_in:
   - docs/UX-PLAIN-LANGUAGE-REVIEW.md
   - docs/STANDARDS.md
   - docs/GIGW-COMPLIANCE-CHECKLIST.md
+  - packages/db/src/tenant-router.ts
   - docs/gap-ledger/ (Wave-1 catalogue vocabulary)
   - apps/web/src/messages/en.json (date, currency and timezone settings strings)
 ---
@@ -99,7 +100,7 @@ Use the **technical** form in technical text and the **end-user** form in anythi
 | Row-level security | row-level security (RLS) | (hide) | Spell out on first use in each document, then "RLS". Never "row level security". |
 | Maker-checker | maker-checker | Submit for approval / Send for approval | Hyphenated. In technical text only, as the name of the control. |
 | Entitlement | entitlement | what your plan includes | Means a feature or module a tenant is licensed for. Do not use for a staff benefit; write "staff entitlement" or the specific benefit (for example "leave entitlement") for that sense. |
-| Isolation tier | isolation tier | (hide) | Values appear in the catalogues as `shared` and `silo`. Write the value in code formatting. ⚠ ASSUMPTION — verify the full set of tier values. |
+| Isolation tier | isolation tier | (hide) | Values are `pool`, `silo` and `shard` (`TenantTier` in `packages/db/src/tenant-router.ts`). `pool` is the default: tenants share a per-service database. Write the value in code formatting; use "shared" only as a plain-English description of `pool`, never as a value. |
 | Role / permission | role, permission | what people can do | "Role-based access control (RBAC)" on first use in technical text only. |
 | Break-glass access | break-glass access | emergency access | The review writes "Breakglass"; this guide uses the hyphenated form in technical text. |
 | Audit trail | audit trail | history of changes | Two words. |
@@ -264,7 +265,7 @@ Do not stack callouts. Do not use a callout for ordinary content.
 
 Consistent with [STANDARDS.md](../STANDARDS.md) section 2:
 
-- Write an endpoint as method plus path in code font: `POST /v1/audits`-style, for example `GET /v1/{resource}`. Use `{name}` for path parameters.
+- Write an endpoint as method plus path in code font: for example `GET /v1/{resource}` or `POST /v1/<resource>`. Use `{name}` for path parameters.
 - Name the response status and shape: commands return `202 Accepted` with `{ id, status: "accepted", correlationId }`; queries return `200`.
 - Use the canonical error `code` values exactly as written (`VALIDATION_FAILED`, `FORBIDDEN`) in code font.
 - Show the error envelope in a `json` block.
@@ -289,7 +290,7 @@ Not wired today. A future step is to enforce this guide in CI with Vale using th
 ## Assumptions and open questions
 
 1. ⚠ ASSUMPTION — verify: "org-profile" is the intended prose spelling; the code uses `org_profile`.
-2. ⚠ ASSUMPTION — verify: the full set of `isolation_tier` values. Only `shared` and `silo` appear in the catalogue text read for this draft.
+2. Resolved: isolation tier values are `pool`, `silo` and `shard`, confirmed from `packages/db/src/tenant-router.ts`.
 3. ⚠ ASSUMPTION — verify: British spelling is the confirmed choice for all modules and for Hindi-English mixed content.
 4. ⚠ ASSUMPTION — verify: dd/MM/yyyy applies to end-user prose as well as the settings option (the setting is labelled "GFR 2017").
 5. ⚠ ASSUMPTION — verify: "FY 2026-27" notation and 24-hour time for end-user text.
@@ -306,3 +307,4 @@ Not wired today. A future step is to enforce this guide in CI with Vale using th
 | Version | Date | Author | Change |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-01 | Platform Docs | Initial draft. |
+| 0.1.1 | 2026-12-01 | Platform Docs | Fix isolation tier values (pool/silo/shard); replace non-CivitasOne endpoint example. |
