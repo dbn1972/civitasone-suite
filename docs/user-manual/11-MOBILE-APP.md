@@ -1,3 +1,15 @@
+---
+title: "Chapter 11: Mobile App"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/field/FRS.md
+---
+
 # Chapter 11: Mobile App
 
 > CivitasOne in your pocket — attendance, approvals, bill tracking, stock scanning, and more, right from your phone.

@@ -1,152 +1,237 @@
+---
+title: "Projects and Grants"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/project/FRS.md
+  - docs/specs/grant/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/projects/
+  - apps/web/src/app/(app)/grants/
+---
+
 # Chapter 5: Projects & Grants
 
-> Plan and track projects — phases, tasks, milestones, and spending. Disburse grant money and track how it's used.
+> Plan and track projects, tasks and milestones. Run grant schemes from application to sanction to instalment release, and check how the money was used.
+
+---
+
+## Who uses this chapter
+
+- **Project managers and project officers** register projects, add tasks and members, and mark milestones complete.
+- **Finance officers and project managers** look after schemes and fund releases for projects.
+- **Grant officers** set up grant schemes, review applications, sanction grants and release instalments.
+- **Reviewers and audit officers** read the records. They cannot change them.
+
+## Before you start
+
+You need the right permission for each task. If a button is missing or greyed out, you do not have that permission, or the record is not at the right stage. Ask your office administrator (see Chapter 10).
+
+Two rules apply throughout:
+
+- **You cannot approve your own work.** The person who creates a fund release cannot disburse it. The person who submits a grant application cannot score or sanction it. The person who submits a utilisation certificate cannot verify it.
+- Money amounts are entered in rupees on screen.
 
 ---
 
 ## Projects
 
-### What you'll see:
+### What you will see
 
-Open **Projects** from the sidebar. The main screen shows a list (or card view) of all projects. Each project card shows the name, budget, percentage complete, and a status badge (Planning, In Progress, Delayed, Completed, On Hold).
+Open **Projects** in the sidebar. The **Projects & Scheme Management** page opens. From it you can go to the **Projects** list, **Schemes**, **Fund Release Tracking**, **Fund Utilization**, **DPR Tracking** (Detailed Project Report), **Milestones**, **Work Breakdown Structure**, **Delay Analysis**, **Escalations** and **Beneficiaries**.
 
-`[Screenshot: Projects list with progress bars and status badges]`
+The **Projects** list shows four counts at the top: **Active**, **On Track**, **At Risk** and **Delayed**. These come from a red, amber, green status (RAG) that the system works out for each project.
 
-### Create a new project
+### Create a project
 
-1. Tap **+ New Project**.
-2. Enter the **Project Name** and a short **Description**.
-3. Set the **Start Date** and **Expected End Date**.
-4. Enter the **Total Budget** (in rupees).
-5. Choose the **Head of Account** or funding source.
-6. Assign a **Project Manager** (search by name).
-7. Pick the **Department** or branch responsible.
-8. Tap **Create**. The project appears in your list with status "Planning."
+1. Open **Projects**, then **Projects**, and select **New project**.
+2. Enter the **Project code** (for example PRJ-2024-001) and **Project name** (for example NH-48 Widening Phase II).
+3. Pick the **Scheme**, if the project belongs to one.
+4. Enter the **Implementing agency / department**.
+5. Enter the **Start date** and **End date**.
+6. Enter the **Sanctioned amount (₹)** and the **DPR cost (₹)**.
+7. Select **Create project** and confirm.
 
-### Add milestones
+Afterwards the project appears in your list as planned, with progress at zero. Saving can take a moment. Refresh the list if you do not see it straight away.
 
-1. Open the project.
-2. Tap the **Milestones** tab.
-3. Tap **+ Add Milestone**.
-4. Enter the **Milestone Name** (e.g. "Foundation complete", "Handover to department").
-5. Set the **Target Date**.
-6. Optionally enter the **Budget Allocated** to this milestone.
-7. Tap **Save**. Repeat for each major checkpoint.
+> The system does not check that the scheme you pick really exists in your office. Check the scheme name before you save. (⚠ ASSUMPTION — verify)
 
-> Milestones are the big checkpoints. Use tasks (below) for the smaller pieces of work within each milestone.
+### Add tasks and track progress
 
-### Break work into phases and tasks
+1. Open a project from the list. The tabs are **Overview**, **Tasks**, **Team**, **Risks** and **Staff cost**.
+2. Open **Tasks**. Counts show Pending, In Progress, Completed and Blocked tasks.
+3. In **Add Task**, enter **Task name**, **Weight %**, **Planned start** and **Planned end**, then add the task.
+4. As work moves, change each task's **Status** and **Progress %** in the task list.
 
-1. Open the project → **Work Breakdown** tab.
-2. Tap **+ Add Phase** (e.g. "Phase 1: Design", "Phase 2: Construction").
-3. Inside each phase, tap **+ Add Task**.
-4. For each task, enter:
-   - **Task Name**
-   - **Assigned To** (person responsible)
-   - **Start Date** and **Due Date**
-   - **Status** (Not Started, In Progress, Complete)
-5. Tap **Save**. Tasks appear nested under their phase.
+Task status follows a fixed order: Pending can move to In Progress or Blocked; In Progress can move to Completed, Blocked or Pending; Blocked can move back to Pending or In Progress. **A completed task is final** and cannot be reopened. If you completed one by mistake, ask your project manager.
 
-### Track progress
+The **Overview** tab shows the project details, the milestones, a milestone timeline and the fund releases made so far. A Gantt chart (a timeline chart of tasks) also exists for projects. ⚠ ASSUMPTION — verify screen label for where it opens.
 
-1. Open the project.
-2. The **Overview** tab shows:
-   - **Overall progress** — a percentage bar calculated from completed tasks.
-   - **Budget utilisation** — how much of the budget is spent vs. remaining.
-   - **Timeline** — whether you're on track, ahead, or behind schedule.
-3. Update task statuses as work progresses — the overall progress updates automatically.
+### Complete a milestone
 
-### Gantt view
+1. Open the project. Its **Overview** shows the next pending milestone.
+2. Select **Complete next milestone**.
+3. Read the confirmation, then select **Confirm completion**.
 
-1. Open the project → **Gantt** tab.
-2. You'll see a horizontal timeline chart. Each phase and task is a bar showing its start-to-end span.
-3. Bars are colour-coded: green (on track), amber (at risk), red (delayed).
-4. Drag a bar's end to change a due date (if you have permission).
-5. Dependencies between tasks show as arrows connecting the bars.
+Only a pending milestone can be completed, and completing it twice is refused. The **Milestones** page lists every project's milestones, but completion is recorded inside the project.
 
-`[Screenshot: Gantt chart showing phases, tasks, and dependency arrows]`
+### Add a team member
 
-> The Gantt view is great for spotting bottlenecks — look for red bars or chains of tasks that depend on one delayed task.
+1. Open the project, then the **Team** tab.
+2. In **Add Member**, pick the person and their role on the project.
+3. Select **Add Member**.
+
+Only the project's current manager (or the office administrator) can appoint a project manager. You cannot change your own role. A project manager must have a login. Adding the same person twice is refused.
+
+### Review a Detailed Project Report (DPR)
+
+1. Open **Projects**, then **DPR Tracking**.
+2. The register shows each report with its status: Under Review, Approved or Returned for revision.
+3. A project manager moves a report through review. A report must be put **under review** before it can be approved. Returning a report for revision needs a reason.
+
+If you try a step out of order, the system may ignore it without a message. Check the status again before repeating it (see "Not yet available or limited").
+
+### Release funds to a project
+
+1. Open **Projects**, then **Fund Release Tracking**. The page shows the totals sanctioned, disbursed and utilised, and a table of releases.
+2. For a release that is sanctioned and not yet paid, select **Disburse**.
+3. Enter a **Reason (recorded in the audit trail)** and, if you have it, the **PFMS reference** (Public Financial Management System).
+4. Confirm.
+
+You cannot disburse a release that you created yourself. The system also stops any release that would take a component above its allocation.
+
+### Check spending against allocation
+
+Open **Projects**, then **Fund Utilization**. You see total allocated, utilised, utilisation percentage and unspent balance, and a project-wise table. If the page says utilisation is not available yet, no data has been recorded.
 
 ---
 
 ## Grants
 
-### What you'll see:
+### What you will see
 
-Open **Grants** from the sidebar. A list of all grants your office manages — showing the scheme name, grantee, total sanctioned amount, amount disbursed so far, and UC status.
+Open **Grants** in the sidebar. Pages include **Grants** (all grants with status), **Schemes**, **Applications**, **Grantees**, **Grant Installments**, **Grant Releases**, **Utilisation certificates** and a dashboard.
 
-`[Screenshot: Grants list with disbursement progress and UC status]`
+### Set up a grant scheme
 
-### Register a grantee
+1. Open **Grants**, then **Schemes**, and select **New scheme**.
+2. Enter the **scheme name** (for example PM Kisan Samman Nidhi) and **scheme code** (for example PM-KISAN-2024). The code must be unique in your office.
+3. Add the sanction reference, sector and description.
+4. Enter the **total budget**, and the **minimum** and **maximum** grant amount (leave the minimum blank for none).
+5. Choose how often grantees must report (Quarterly, Half-yearly, Annual or Custom).
+6. Save.
 
-1. Open **Grants → Grantees**.
-2. Tap **+ Add Grantee**.
-3. Enter the grantee's details:
-   - **Name** (organisation or individual)
-   - **Type** (NGO, Panchayat, Self-Help Group, Individual, etc.)
-   - **Address** and **Contact Person**
-   - **Bank Account** details (for DBT — Direct Benefit Transfer)
-   - **Aadhaar / PAN** (if individual)
-4. Attach registration documents (society registration, etc.).
-5. Tap **Save**. The grantee is now available for grant disbursements.
+You can add eligibility rules to a scheme on four points only: age, income, category and geography. An application that fails these rules is not accepted, and the reason is recorded.
 
-### Disburse an installment
+### Apply for a grant on behalf of a grantee
 
-1. Open the grant record.
-2. Tap the **Disbursements** tab.
-3. Tap **+ Release Installment**.
-4. Pick the **Installment Number** (1st, 2nd, 3rd…).
-5. Enter the **Amount** to release.
-6. Check that the release conditions are met (shown on screen — e.g. "Previous UC submitted" or "Milestone achieved").
-7. Tap **Submit for Approval**.
-8. Once the approving officer approves, the payment is initiated to the grantee's bank account.
-9. You'll see the disbursement status change to **Released** once the payment goes through.
+1. Open **Grants**, then **Schemes**, and open the scheme.
+2. Select **Apply**. If the scheme is closed or outside its application dates, the button is greyed out and a note explains why.
+3. Search and pick the **Grantee** by name or code.
+4. Describe the **project purpose** (at least 10 characters).
+5. Enter the **requested amount**.
+6. Submit.
 
-### Submit a Utilisation Certificate (UC)
+After a successful submission the application gets a grant number. Numbers run without gaps within each financial year (April to March).
 
-1. Open the grant record → **Utilisation Certificates** tab.
-2. Tap **+ Submit UC**.
-3. Enter the **Period** the UC covers.
-4. Fill in the **Expenditure Statement** — how the grant money was spent, line by line.
-5. Enter any **Unspent Balance** (money not yet used).
-6. Attach supporting documents (receipts, completion certificates, photos of work done).
-7. Tap **Submit**.
-8. The reviewing officer checks and either **Accepts** or **Returns** the UC with remarks.
+### Review and sanction an application
 
-### Close a grant
+1. Open **Grants**, then **Applications**, and open the application.
+2. Use the **Actions** box:
+   - **Assign reviewer** to name the person who will evaluate it.
+   - **Submit evaluation**: enter the **Technical score (0–100)**, **Financial score (0–100)** and an optional **Recommendation**. The first score moves the application to Under Review.
+   - **Approve application**: enter the **Sanctioned amount (₹)** and a **Reason / remarks** (at least 10 characters).
+   - **Reject application** (reason of at least 10 characters) or **Withdraw application** (reason of at least 5 characters, only before review starts).
+3. After approval the status shows Approved and the grantee is notified.
 
-1. Open the grant record.
-2. Ensure:
-   - All installments are disbursed (or remaining ones are cancelled with reason).
-   - All UCs are submitted and accepted.
-   - Any unspent balance is returned (refund recorded).
-3. Tap **Close Grant**.
-4. Add closing remarks.
-5. Tap **Confirm**. The grant status changes to **Closed** and no further disbursements can be made.
+The person who submitted the application cannot assign a reviewer, score or approve it.
+
+> The screen shows a range for the sanctioned amount, but the system does not strictly stop you from sanctioning more than the request or the scheme limit. Check the figures yourself (see "Not yet available or limited").
+
+### Schedule and release instalments
+
+1. Open the approved application. In the instalment schedule, enter each instalment's **amount**, **due date** and **condition**, and save.
+2. Open **Grants**, then **Grant Installments**. Filter by **Status** (Pending, Released, Utilised).
+3. On a pending instalment, select **Release**. Enter the **Reason / approval reference (required)** and confirm with **Release funds**.
+4. A second officer approves the release from **Grants**, **Grant Releases**: select **Approve**, enter the **Approval reference / reason (required)** and confirm with **Approve release**.
+
+The system runs these checks. If one fails, the release is refused and the reason is recorded:
+
+- The instalment cannot be paid twice.
+- Total paid cannot exceed the sanctioned amount.
+- Instalments are paid in order: an earlier pending one blocks a later one.
+- From the second instalment on, the previous instalment's utilisation certificate must be verified.
+- The scheme budget must have room, and the scheme and application must be active.
+
+### Submit and verify a utilisation certificate (UC)
+
+1. A grant officer or finance officer submits the UC for an application: period, instalment number, amount received and amount used. Spending cannot be more than what was paid out.
+2. Another officer opens **Grants**, then **Utilisation certificates**.
+3. Select **Verify** (enter **Verification remarks**) or **Reject** (enter the **Reason for rejection**).
+4. A verified certificate unlocks the next instalment.
+
+The person who submitted the UC cannot verify it. ⚠ ASSUMPTION — verify where on screen a UC is submitted; the Utilisation page shown to officers is for verifying.
+
+### Find grantee details
+
+Open **Grants**, then **Grantees**. Names of individual grantees are hidden in lists. Where you have permission, a reveal option asks for a reason of at least 10 characters, and the reveal is recorded. Aadhaar numbers are never stored in full. To link a bank account to a grantee, open the grantee and use the bank form (last 4 digits of the account number and the IFSC code).
+
+---
+
+## Common problems
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| You cannot disburse a fund release | You created it yourself | Ask another authorised officer to disburse it |
+| A fund release or UC was "saved" but does not appear | The system refused it afterwards, for example because the allocation was exceeded or spending was above the amount released. The message may not show on screen | Check the list after a minute. If it is missing, check the amounts against the allocation and try again |
+| A task cannot be moved to In Progress | The task is already Completed, which is final | Add a new task instead, or ask your project manager |
+| A milestone cannot be completed | It is not pending (already completed) | Refresh the project page |
+| A DPR step seems to do nothing | The step was out of order (a report must be reviewed before approval) | Check the DPR status, then take the next valid step |
+| Application is not accepted | The grantee failed an eligibility rule (age, income, category, geography) | Check the scheme rules and the grantee profile |
+| Instalment release refused | A check failed: already paid, out of order, previous UC not verified, budget used up, or scheme closed | Open the instalment and read the reason; fix that first |
+| You cannot score or approve an application | You submitted it | Ask another officer |
+| You cannot verify a UC | You submitted it | Ask another officer |
+| Apply button is greyed out | The scheme is closed or outside its application dates | Check the scheme dates with the grant officer |
+
+---
+
+## Not yet available or limited
+
+- **Real payment rails.** Grant release by DBT (Direct Benefit Transfer), cheque or RTGS currently records a system-generated transaction number, not a bank reference. Treat "Released" as an instruction raised, not proof that the bank paid. Confirm payment with the bank and note the real reference in your own register. Live PFMS submission is also not switched on.
+- **Fund accounting.** Grant payments are not posted to the finance ledger fund by fund. Do not rely on grant screens for fund-wise accounts.
+- **Project fund releases skip a separate approval.** A release is created already approved; only the disbursement step involves a second person. Apply your own approval check outside the system.
+- **Sanction limits.** The system does not check the sanctioned amount against the amount requested or the scheme's limits. Scheme open and close dates are not enforced when an application is saved by other routes.
+- **Suspend and close.** There is no way to suspend a scheme, and no grant closure step (final certificate, refund of unspent money). Close grants on paper until this is built. Project closure also has no checklist; a project can only be marked completed, cancelled or on hold by editing it.
+- **Rejected releases and UCs.** If a fund release or UC is refused by the system, the screen may still show success. Always confirm in the list.
+- **Grantee registration.** There is no screen to register a new grantee in the web app. Grantees are listed and bank details can be linked, but new grantees may need to be added by your administrator. ⚠ ASSUMPTION — verify
+- **Linking milestones to instalments.** Releases that wait for a project milestone cannot be set up from the screen.
+- **Online applications by citizens** and attaching documents to an application are not available.
+- **Works link.** Works proposals are not linked to project schemes.
+- **FCRA** (foreign contribution) tracking is not available.
 
 ---
 
 ## Common Questions
 
 **Q: A project's progress percentage seems wrong.**
-A: The percentage is calculated from tasks. If you haven't broken work into tasks, progress will show as 0%. Add tasks and update their statuses.
+A: Progress comes from tasks and the progress you record. If you have not added tasks, progress stays at zero.
 
-**Q: Can I change a project's budget after it's created?**
-A: Yes — open the project → **Budget** tab → **Revise Budget**. Enter the new amount with a reason. This is recorded in the audit trail.
+**Q: Can I change a project's sanctioned amount after creating it?**
+A: An authorised project officer or manager can update a project. ⚠ ASSUMPTION — verify that a screen exists for this; no budget-revision screen is described in the specification.
 
-**Q: The Gantt chart is too wide to read.**
-A: Use the zoom controls at the top right of the Gantt view. You can zoom to Day, Week, Month, or Quarter view.
+**Q: A grant instalment will not release.**
+A: Open the instalment and read the reason. The usual causes are an earlier instalment still pending, or the previous utilisation certificate not yet verified.
 
-**Q: A grant installment is stuck at "Pending Approval."**
-A: Check the release conditions — the system won't let the approver proceed if conditions aren't met (like a previous UC being overdue). Resolve the condition first.
+**Q: Who can see a grantee's real name?**
+A: Only officers with permission, after giving a reason. Every reveal is recorded.
 
-**Q: The grantee says they didn't receive the money.**
-A: Open the disbursement record and check the **Payment Status** and **UTR**. If the payment was processed, share the UTR with the grantee's bank for tracing. If it failed, you'll see an error message — re-initiate the payment.
-
-**Q: Can I track physical progress (like construction) in the project?**
-A: Yes — use milestones for physical progress markers. You can also attach photos to tasks as proof of completion.
+**Q: Where is the record of who did what?**
+A: Every change is saved in the audit history. See Chapter 10.
 
 ---
 
-*End of Chapter 5 — Next: [Chapter 6: Establishment](./06-ESTABLISHMENT.md)*
+*Related chapters: Chapter 3 (Finance), Chapter 4 (Procurement), Chapter 6 (Establishment), Chapter 10 (Admin & Settings).*

@@ -1,3 +1,15 @@
+---
+title: "Chapter 12: Glossary"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/standards/STYLE-GUIDE.md
+---
+
 # Chapter 12: Glossary
 
 > Every specialist term in CivitasOne, explained in one plain sentence. If you see a word you don't recognise, look it up here.
