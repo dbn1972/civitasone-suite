@@ -36,18 +36,20 @@ In: Postgres backup and restore, PII/MFA key backup, restore drills, failover po
 |---|---|---|
 | Failure domain | One EC2 host: host, disk, Docker daemon or PM2 loss stops every tenant and service (`docs/DEPLOYMENT.md` A.1) | Multi-AZ in ap-south-1; cross-region (ap-south-2) is a later roadmap item |
 | Database | Docker Postgres on the same host, `:5435`, behind PgBouncer `:6432` | RDS PostgreSQL Multi-AZ; RDS per tenant in the dedicated tier |
-| Backups | Logical `pg_dump` via `scripts/ops/backup-databases.sh`; default retention 7 days (script) | Automated RDS snapshots plus PITR; S3 with lifecycle |
+| Backups | Logical `pg_dump` via `scripts/ops/backup-databases.sh`; default retention 7 days (script). **Coverage is partial:** the script lists 33 names, 2 of which (`civitas_gateway`, `civitas_queue`) always skip, so at most 31 databases are backed up against 66 DB-backed services (about 35 uncovered; see DR-9 and section 3.1) | Automated RDS snapshots plus PITR; S3 with lifecycle |
 | PITR / WAL | Not configured. The repo contains no WAL-archiving config; `docs/SELF-HOSTING.md` 4.1 describes it as an operator step | PITR on RDS |
 | Effective RPO | Up to the backup interval (24 h if daily). The 15 min charter RPO is **not met** | 15 min or better |
 | Restore proof | Weekly automated drill for Tier-0/Tier-1 databases (`.github/workflows/dr-drill.yml`, Sunday 03:00 UTC) | Same drill plus per-tenant restore tests (Phase 3 exit) |
 | Failover | None. Recovery is a manual rebuild | Automatic Multi-AZ failover; manual cross-region |
-| Key backup | Key files live in the host home directory; no documented backup (section 3) | Secrets Manager with versioning and replication |
+| Key backup | Key files live in the host home directory; no documented backup (section 3) | Secrets Manager with versioning and replication. ⚠ ASSUMPTION — `docs/DEPLOYMENT.md` B.1 only shows Secrets Manager injecting secrets into EKS; versioning and replication are a proposed design, not documented there |
 
 Doc inconsistency to resolve: `docs/INSTALLATION-OPERATIONS-GUIDE.md` section 8 lists 30-day dump retention and a 02:00 UTC daily schedule; `scripts/ops/backup-databases.sh` defaults `BACKUP_RETENTION_DAYS` to 7. ⚠ ASSUMPTION — verify which schedule and retention the pilot host actually runs (check the host crontab and `/var/backups/civitasone/`).
 
 ## 2. Recovery objectives
 
 Platform objectives come from Charter section 28.3 as quoted in `docs/operations/SLO-SLI-RUNBOOKS.md` section 1: RPO of at most 15 minutes and RTO of at most 4 hours for critical data and systems. `docs/SELF-HOSTING.md` 4 notes that other docs quote different figures and are superseded.
+
+**Scope of the "Achievable today" column:** the figures apply ONLY to the databases actually in the backup script list (at most 31 of 66 DB-backed services, section 3.1 and DR-9). For the other databases and for the Keycloak realm there is no scripted backup, so achievable RPO today is unbounded (no recovery point exists) until DR-9 is closed.
 
 Per isolation tier (`docs/DEPLOYMENT.md` B.2). The tier-specific figures below are **proposed**, not approved commitments. ⚠ ASSUMPTION — verify with the SRE Lead and customer contracts.
 
@@ -63,7 +65,7 @@ Tiering by service criticality (RTO ordering when restoring): Tier-0 gateway, id
 
 ### 3.1 Postgres (per service)
 
-- Each DB-backed service owns its own database (`civitas_<service>`); there is no shared schema (`docs/DEPLOYMENT.md` section 7). Back up every database; the 66 DB-backed services plus `queue` count is from `docs/DEPLOYMENT.md` A.1, and the script's own database list should be re-derived rather than trusted (`scripts/ops/backup-databases.sh` header still says 33).
+- Each DB-backed service owns its own database (`civitas_<service>`); there is no shared schema (`docs/DEPLOYMENT.md` section 7). Every database must be backed up; the 66 DB-backed services plus `queue` count is from `docs/DEPLOYMENT.md` A.1. **The script does not do this.** Its `DATABASES=(...)` array (`scripts/ops/backup-databases.sh:35`) holds exactly 33 names, including `civitas_gateway` and `civitas_queue`, which always classify as `skipped` (script header lines 28-34). At most 31 real databases are backed up, so about 35 of the 66 DB-backed services have no scripted backup. The array contains none of `civitas_court`, `civitas_meeting`, `civitas_visitor` or `civitas_works` (grep returns 0), i.e. the databases whose PII keys are in section 3.2 are not covered, and the script has no Keycloak or realm handling (grep returns 0). Treat this as gap DR-9, not as a list to re-derive later.
 - Logical: `./scripts/ops/backup-databases.sh [BACKUP_DIR]` (default `/var/backups/civitasone`, host `localhost`, port `5435`). It classifies each database `success`, `failed` or `skipped`; the run fails only if a Tier-0/Tier-1 database fails. `civitas_gateway` and `civitas_queue` are expected to be `skipped`.
 - Physical / PITR: required to meet the 15 min RPO. Procedure is in `docs/SELF-HOSTING.md` 4.1 (`wal_level = replica`, `archive_mode = on`, `archive_timeout = 300`, periodic `pg_basebackup`). **Not enabled on the pilot** (⚠ ASSUMPTION — verify on the host). On AWS use RDS automated backups with PITR.
 - Off-host copy: backups written to the same host do not survive host loss. A copy to separate storage (S3 in the `civitasone` bucket or another account) is required for any real DR. Pilot status: ⚠ ASSUMPTION — verify; no such job is in the repository other than drill-report publishing (`scripts/ops/publish-drill-report.mjs`).
@@ -153,7 +155,7 @@ Flow (from `docs/COMPLIANCE.md` section 3): detect (alerts in `infra/observabili
 1. Detect and triage; assign an incident commander; open an incident log with UTC timestamps.
 2. Contain. For a suspected breach, rotate affected secrets by the controlled path (section 3.2 and the Operations Guide), not with `--update-env`.
 3. Preserve evidence: logs (retain at least 180 days per `docs/COMPLIANCE.md`), the audit hash chain, and host snapshots. Do not alter the audit chain.
-4. Determine whether it is a reportable cyber incident. CERT-In directions require reporting within 6 hours of noticing (`docs/SECURITY.md`; `docs/COMPLIANCE.md`). The platform document describes reporting as automated through SIEM, but ⚠ ASSUMPTION — verify that any automated CERT-In submission is actually wired; none was found in this audit, so treat reporting as a manual step with a named owner until proven otherwise.
+4. Determine whether it is a reportable cyber incident. `docs/SECURITY.md` (lines 58 and 65) states a 6-hour CERT-In incident-reporting window; `docs/COMPLIANCE.md` section 3 only says "within the mandated window" and supports the 180-day log retention, not the 6-hour figure. ⚠ ASSUMPTION — the 6-hour figure is repo-internal and not tied to a primary source here; verify against the CERT-In Directions of 28 April 2022 with Legal before relying on it. The platform document describes reporting as automated through SIEM, but ⚠ ASSUMPTION — verify that any automated CERT-In submission is actually wired; none was found in this audit, so treat reporting as a manual step with a named owner until proven otherwise.
 5. Where personal data is involved, assess DPDP Act 2023 notification duties with the customer's data fiduciary contact. ⚠ ASSUMPTION — verify the Rules and timelines in force; this plan does not state statutory periods beyond those already cited in `docs/COMPLIANCE.md`.
 6. Notify affected tenants through their nominated contacts.
 7. Close with a post-incident review and update this plan.
@@ -176,6 +178,7 @@ Flow (from `docs/COMPLIANCE.md` section 3): detect (alerts in `infra/observabili
 | DR-6 | Schedule/retention mismatch between docs and script | Accuracy | Low |
 | DR-7 | CERT-In reporting automation unverified | Statutory duty | High |
 | DR-8 | Per-tier RPO/RTO not approved | Customer commitments | Medium |
+| DR-9 | Backup script covers at most 31 of 66 DB-backed services (33-name list incl. always-skipped gateway/queue; no court/meeting/visitor/works DBs) and has no Keycloak realm export | Any restore of the uncovered services or of identity | Critical |
 
 ## Assumptions & open questions
 
