@@ -107,7 +107,7 @@ Source: `ls services/` — 67 service directories plus `services/adapters/` (hol
 | Service | Business purpose |
 |---|---|
 | `services/procurement-service` | Indent, vendor registration, PO, GRN, tendering, e-auction, EMD/PBG, rate contracts, GeM, 3-way match (`docs/runbooks/procurement.md`) |
-| `services/vendor-service` † | Vendor master and onboarding |
+| `services/vendor-service` † | Street-vendor licensing (ULB regulation, Street Vendors Act 2014); procurement suppliers are separate, in `services/procurement-service` |
 | `services/contract-service` | Contract lifecycle and milestones |
 | `services/stock-service`, `services/inventory-service` | Stores ledger, issues, receipts; item master, warehouses (`docs/INVENTORY-STOCK-UNIFICATION.md`) |
 | `services/asset-service` | Fixed-asset register, depreciation, disposal |
