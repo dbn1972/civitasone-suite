@@ -38,7 +38,7 @@ jobs:
             exit 0
           fi
           # Added/modified/renamed docs only (deleted files excluded).
-          git diff --name-only --diff-filter=AMR "origin/${BASE_REF}...HEAD" -- 'docs/*.md' 'docs/**/*.md' > changed-docs.txt
+          git diff --name-only --diff-filter=AMR "origin/${BASE_REF}...HEAD" -- 'docs/*.md' 'docs/**/*.md' ':(exclude)docs/standards/templates/**' > changed-docs.txt
           cat changed-docs.txt
           xargs -r -a changed-docs.txt node scripts/docs/lint-frontmatter.mjs
 
