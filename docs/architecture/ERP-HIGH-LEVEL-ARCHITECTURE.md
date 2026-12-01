@@ -1,5 +1,7 @@
 # CivitasOne Suite — High-Level Architecture & Module Integration
 
+> **Superseded for the layered view and current counts** by [SYSTEM-ARCHITECTURE.md](SYSTEM-ARCHITECTURE.md) (68 service directories, not 33). Kept for the module-integration detail below.
+
 **Date:** 2026-06-28
 A code-grounded overview of the ERP modules and how they integrate.
 

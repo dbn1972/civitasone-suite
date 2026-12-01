@@ -18,3 +18,5 @@ Diagrams are embedded inline as Mermaid blocks (rendered natively by GitHub). Th
 Word (.docx) versions are attached to the GitHub release `design-docs-2026-11-21`.
 
 These documents supersede and correct drift in the older `docs/ARCHITECTURE.md` and related docs (which PR #2607 refreshes).
+
+**Consolidated view:** [../architecture/SYSTEM-ARCHITECTURE.md](../architecture/SYSTEM-ARCHITECTURE.md) is the single current architecture reference; this set remains the detailed per-view evidence.
