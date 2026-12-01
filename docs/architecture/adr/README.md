@@ -16,7 +16,7 @@ grounded_in:
 
 These ADRs record platform-wide decisions that are already made and, to the stated extent, implemented. Each was checked against source at the time of writing. Each Consequences section lists known gaps; "Accepted (implemented)" means the decision is in code, not that every debt is closed. The consolidated picture is in `docs/architecture/SYSTEM-ARCHITECTURE.md`.
 
-Scope note: SmartTransfer keeps its own domain ADR series in `docs/smarttransfer/adr/` (for example ADR-0019, event-contract policy). Those numbers are a separate namespace. Platform ADRs here use the `ADR-NNNN` prefix in this directory; when citing, write the path for SmartTransfer ones.
+Scope note: SmartTransfer keeps its own domain ADR series in `docs/smarttransfer/adr/` (for example ADR-0019, event-contract policy). Those numbers are a separate namespace. Platform ADRs here use the `ADR-NNNN-kebab-title.md` filename (a deliberate exception to the `<TOPIC>.md` doc-standard convention, so numbers sort) and use the `ADR-NNNN` prefix in this directory; when citing, write the path for SmartTransfer ones.
 
 ## Index
 

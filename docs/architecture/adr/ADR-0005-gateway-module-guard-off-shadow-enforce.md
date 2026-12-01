@@ -41,5 +41,5 @@ Known debt:
 
 - **Enforcement is off by default.** Both gateway switches default unset, so effective behaviour is the legacy fail-open list. Live pilot values were not checked (SAD assumption 3).
 - **Tenant is read from the inbound `x-tenant-id` header** before identity is re-derived, so with edge verify `off` or `audit` the tenant is client-controlled at decision time (DEF-05, High).
-- **Four disconnected entitlement stores** (composition profiles and bundles, the MSME manifest in `msme-modules.ts`, subscription plans in tenant-service, legacy `config.admin_module_configs`); which wins depends on four env switches. Three module vocabularies (composition, gateway, web) are reconciled by parity tests. Thirteen gateway routes are uncatalogued.
+- **Four disconnected entitlement stores** (composition profiles and bundles, the MSME manifest in `msme-modules.ts`, subscription plans in tenant-service, legacy `config.admin_module_configs`); which wins depends on four env switches. Three module vocabularies (composition, gateway, web) are reconciled by parity tests. Thirteen gateway routes are uncatalogued (DEF-37).
 - Web `ModuleGate` fails open when enablement is unknown. The per-process module cache is invalidated across replicas only by a 60 s TTL.
