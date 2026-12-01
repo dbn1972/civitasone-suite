@@ -1,6 +1,29 @@
+---
+title: "Chapter 2: Finance"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/finance/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/finance/page.tsx
+  - apps/web/src/app/(app)/finance/expenditure/bills/new/BillForm.tsx
+  - apps/web/src/app/(app)/finance/payments/new/NewPaymentForm.tsx
+  - apps/web/src/app/(app)/finance/budget/sanctions/new/page.tsx
+  - apps/web/src/app/(app)/finance/accounting/journal-approvals/JournalApprovals.tsx
+  - apps/web/src/messages/en.json
+---
+
 # Chapter 2: Finance
 
-> Look after your office's money — budgets, bills, payments, and the official account books.
+> Look after your office's money: budgets, sanctions, bills, payments, and the official account books.
+
+**Who uses this:** finance officers (who prepare entries), accounts officers and finance administrators (who check and approve them), and read-only officers such as auditors.
+
+**Before you start:** you need an account with a finance role. A finance officer prepares work. A finance administrator or accounts officer approves it. You cannot approve something you created yourself, and the officer who passed a bill cannot also release its payment. If a button you expect is missing, you probably do not have the permission; ask your office administrator.
 
 ---
 
@@ -8,25 +31,19 @@
 
 ### What you'll see:
 
-When you open **Finance** from the sidebar, the first screen is your Finance Dashboard. It shows a row of summary cards across the top and recent activity below.
+Open **Finance** from the sidebar. The first screen is titled **Financial Management** and shows summary cards and charts for the current financial year.
 
-`[Screenshot: Finance Dashboard with stat cards and recent transactions]`
-
-### The stat cards explained:
-
-| Card | What it tells you |
+| Item | What it tells you |
 |------|------------------|
-| **Total Budget** | The total money allocated to your office for this financial year |
-| **Spent So Far** | How much has been paid out already |
-| **Committed** | Money promised (sanctioned or ordered) but not yet paid |
-| **Available Balance** | What's left to spend (Budget minus Spent minus Committed) |
-| **Pending Bills** | Number of bills waiting for approval or payment |
-| **This Month's Payments** | Total money paid out in the current month |
+| **Ledger debits vs budget estimate (FY)** | How much has been booked against the budget estimate |
+| **Expenditure on expense heads (FY)** | Spending recorded on expense heads this year |
+| **Payments (MTD)** | Payments made so far this month |
+| **Sanctions pending (incl. drafts)** | Sanctions still waiting for a decision |
+| **Expenditure by Category** (chart) | Where the money went |
 
-Below the cards you'll see:
-- **Recent Transactions** — the last 10 entries in your books
-- **Upcoming Due Dates** — bills or payments coming due soon
-- **Quick Actions** — buttons to jump straight to common tasks
+Use **Print** or **Export MIS (CSV)** at the top for a copy. Below the cards, **Finance Modules** links to Budget, Expenditure, Challans, Sanctions and Reports.
+
+> The exact card names can differ slightly between versions of the screen. ⚠ ASSUMPTION — verify screen label.
 
 ---
 
@@ -34,37 +51,32 @@ Below the cards you'll see:
 
 ### What you'll see:
 
-Open **Finance → Budget**. You'll see a table of budget lines, each showing the Head of Account, the allocated amount, how much is used, and how much remains. A colour bar on each row shows utilisation at a glance (green = under 75%, amber = 75–90%, red = over 90%).
+Open **Finance → Budget → Budget allocation**. Each row is a budget head for a financial year, with the amount allocated, the amount committed (promised) and the amount spent. Related screens under Budget are **Budget monitoring**, **Commitments**, **Revised estimates** and **Lapse statement**.
 
-`[Screenshot: Budget list with Head of Account rows and utilisation bars]`
+### Create or change a budget allocation
 
-### Create a new budget allocation
+1. Open **Budget allocation** and select **+ New allocation**. (Only a finance officer or finance administrator sees this.)
+2. Search and choose the **Budget head** (only expenditure heads are offered).
+3. Enter the **Financial year**, for example 2026-27.
+4. Enter **Amount to allocate (₹)** in rupees, up to two decimals.
+5. Select **Save allocation**, then **Confirm allocation**.
+6. A message says the allocation is being recorded. It appears in the list after a short moment.
 
-1. Tap the **+ Create Budget** button at the top right.
-2. Pick the **Financial Year** (e.g. 2025–26).
-3. Choose the **Head of Account** from the dropdown.
-4. Enter the **Budget Estimate (BE)** amount in rupees.
-5. Optionally add a **Revised Estimate (RE)** if you already have one.
-6. Tap **Save**. The new budget line appears in your list.
+> If the head already has an allocation for that year, the new amount replaces the old one. It does not add to it.
 
-> The system keeps amounts in paise internally, but shows them in rupees with two decimal places. You always type in rupees.
+### Move money between heads (re-appropriation)
 
-### View budget utilisation
+1. On **Budget allocation**, select **+ Re-appropriation with approval**.
+2. Choose **Move money from (savings head)** and **Move money to**. You can only move up to the savings available in the source head.
+3. Enter the **Amount (₹)**, the **Initiating officer**, the **Forward to officer**, a **Reason** and a **Justification note**.
+4. Select **Review and submit**, then **Submit to eOffice**.
+5. The request goes to the chosen officer as an eOffice file. The two budgets change only after the file is approved.
 
-1. Open **Finance → Budget**.
-2. Find the Head of Account you want to check.
-3. Tap the row to open the detail view.
-4. You'll see: **Allocated**, **Sanctioned**, **Spent**, **Committed**, and **Available**.
+> If the screen says the request was saved but the file could not be raised, press **Submit** again to retry.
 
-### Re-appropriate funds (move money between heads)
+### Check what is left
 
-1. Open the budget line you want to move money *from*.
-2. Tap **Re-appropriate** (at the top right of the detail view).
-3. Choose the Head of Account to move money *to*.
-4. Enter the amount to transfer.
-5. Add a reason (this goes into the audit trail).
-6. Tap **Submit for approval**. An approving officer must authorise the move.
-7. Once approved, both budget lines update automatically.
+Open **Budget monitoring** or **Commitments** to see allocated, committed, spent and available amounts for each head. Money is counted as "committed" when a bill is lodged, not when a sanction is approved. ⚠ ASSUMPTION — verify how your office reads the Commitments screen.
 
 ---
 
@@ -72,33 +84,24 @@ Open **Finance → Budget**. You'll see a table of budget lines, each showing th
 
 ### What you'll see:
 
-Open **Finance → Sanctions**. A table lists all sanction orders — each showing the purpose, amount, sanctioning authority, and current status (Draft, Pending Approval, Approved, Rejected).
+Open **Finance → Budget → Sanctions** (called **Expenditure sanctions** in search). A table lists sanctions with their number, subject, amount and status.
 
-`[Screenshot: Sanctions list with status badges]`
+### Create a sanction
 
-### Create a new sanction
+1. Select **+ New Sanction** (title: **New Sanction**).
+2. Enter the **Sanction number** and the **Subject** (what the money is for).
+3. Choose the **Budget head**. The head must already have a budget for the year with enough unspent money.
+4. Enter the **Amount (₹)**.
+5. Save it. The sanction waits for approval.
 
-1. Tap **+ Create Sanction**.
-2. Enter the **Purpose** — a short description of what the money is for.
-3. Choose the **Head of Account** it draws from.
-4. Enter the **Sanction Amount** in rupees.
-5. Attach any supporting documents (government order, letter, etc.).
-6. Tap **Save as Draft** to save without submitting, or **Submit for Approval** to send it on.
+### Approve or reject a sanction
 
-### Submit for approval
+1. Open the sanction.
+2. A different officer from the one who created it selects **Approve sanction**, then **Approve**. Alternatively route it through eOffice file noting; the eOffice decision then approves it.
+3. To refuse, select **Reject sanction**, give a reason (at least 3 characters) and confirm. Rejecting closes the sanction and commits no budget.
+4. A sanction is decided only once. Approved, rejected and exhausted sanctions cannot be changed.
 
-1. Open the sanction (if it's in Draft status).
-2. Review the details.
-3. Tap **Submit for Approval**.
-4. The sanction moves to the approving officer's queue. You'll see the status change to **Pending Approval**.
-
-### Track sanction status
-
-1. Open **Finance → Sanctions**.
-2. Use the status filter at the top: **All**, **Draft**, **Pending**, **Approved**, **Rejected**.
-3. Tap any row to see the full approval trail — who submitted, who approved, and when.
-
-> Once a sanction is approved, its amount is "committed" against the budget. You'll see the Available Balance in the budget go down.
+> Once approved, the sanction's amount is drawn down as bills are lodged against it.
 
 ---
 
@@ -106,38 +109,31 @@ Open **Finance → Sanctions**. A table lists all sanction orders — each showi
 
 ### What you'll see:
 
-Open **Finance → Bills**. A table shows all bills with columns for bill number, vendor, amount, date, and status (Draft, Submitted, Verified, Paid, Rejected).
+Open **Finance → Expenditure → Bills**. The screen is titled **Bill Processing**. It shows bills in process, total bills, value in the pipeline and paid bills.
 
-`[Screenshot: Bills list with vendor names and status column]`
+### Lodge a new bill
 
-### Create a new bill
+1. Select **+ New Bill**.
+2. Enter the **Bill / invoice number** and choose the **Vendor**.
+3. Choose the **Budget / account head** and the **DDO** (drawing and disbursing officer).
+4. Enter the **Gross amount (₹)** and the **Bill date**.
+5. If the bill is for goods you ordered, enter the **PO reference** and **GRN reference** (both optional). This is what lets the system check that the bill agrees with the order and the delivery.
+6. Select **Review & submit bill**, then **Submit bill**. You will see "Bill submitted for pre-audit."
 
-1. Tap the **+ Create Bill** button at the top right.
-2. Choose the **Vendor** from your vendor list (or type a name to search).
-3. Enter the **Bill Amount** and the vendor's bill/invoice number.
-4. Pick the **Head of Account** the payment comes from.
-5. Link it to a **Sanction** (so the system knows the spending is authorised).
-6. Link it to a **Purchase Order** if there is one (this enables the 3-way match).
-7. Attach the original bill document (scan or PDF).
-8. Tap **Save** to keep it as a draft, or **Submit** to send it for verification.
+The bill is refused if the head has no budget for the year, there is not enough budget left, the sanction is used up, or the accounting month is closed.
 
 ### 3-way match (what it means)
 
-Before a bill is paid, the system checks three things agree:
-- The **Purchase Order** (what you ordered)
-- The **GRN** — Goods Received Note (what was delivered)
-- The **Bill** (what the vendor is charging)
+Before payment the system checks that three things agree: the purchase order (what you ordered), the goods received note, or GRN (what arrived), and the bill (what the vendor charges). The bill may not exceed the order or the delivery by more than a small tolerance; the usual default is 2 percent, and your office may set a different figure. If the bill is too high, it is put on hold with a warning. Bills with no purchase order, such as electricity bills, skip this check.
 
-If all three match, you'll see a green **✓ Matched** badge. If they don't match, you'll see a warning explaining the difference (e.g. "Billed quantity exceeds delivered quantity").
+### Pass or reject a bill
 
-> You only see the 3-way match when the bill is linked to both a PO and a GRN. For bills without a purchase order (like utility bills), this step is skipped.
+1. Open the bill from the list.
+2. An accounts officer or finance administrator selects **Pass bill** and confirms. Bills go through two stages (section, then accounts); each stage is a separate approval.
+3. To refuse, select **Reject bill**, give the reason and confirm. A bill that is already passed or paid cannot be rejected.
+4. If you lodged the bill, you will see "You lodged this bill, so another officer must pass it."
 
-### Submit for payment
-
-1. Open the bill.
-2. Check that the status is **Verified** (an officer has reviewed it).
-3. Tap **Submit for Payment**.
-4. The bill enters the payment queue.
+> **Duplicate bills:** the check that stops the same vendor bill number being entered twice is not switched on in every office. Search the Bills list for the vendor and number before you lodge a bill. See "Not yet available or limited".
 
 ---
 
@@ -145,209 +141,167 @@ If all three match, you'll see a green **✓ Matched** badge. If they don't matc
 
 ### What you'll see:
 
-Open **Finance → Payments**. A table shows all payment records: payee, amount, date, mode (NEFT/RTGS/cheque), status, and UTR number (once paid).
+Open **Finance → Payments**. A table lists payments with payee, amount, date, mode and status.
 
-`[Screenshot: Payments list with UTR column]`
+### Release a payment
 
-### Initiate a payment
+1. Select **New Payment**.
+2. Under **Passed bill (beneficiary)**, choose the bill. Only bills that are passed and not yet paid are listed. Bills you created or passed are hidden, with a note that a different officer must release them.
+3. **Amount (full bill net)** is filled in. You cannot pay part of a bill.
+4. Choose the **DDO** and the **Payment mode**.
+5. Enter the **Authorising officer and reason for this payment** (10 to 500 characters).
+6. Select **Review & release payment**, then **Release payment**.
+7. The payment is sent for processing and the bill becomes paid.
 
-1. Tap **+ Initiate Payment** (or open a verified bill and tap **Pay**).
-2. Confirm the payee's bank details (account number, IFSC). These come from the vendor record.
-3. Choose the payment mode: **NEFT**, **RTGS**, or **Cheque**.
-4. Review the amount and deductions (TDS, GST TDS, etc. are calculated automatically).
-5. Tap **Submit for Approval**.
+> Releasing a payment cannot be undone once it is submitted. Check the vendor's bank details first.
 
-### Approve a payment
+### See who did what
 
-1. Open **Finance → Payments** and filter by **Pending Approval**.
-2. Open the payment you need to approve.
-3. Review the details — amount, payee, linked bill, deductions.
-4. Tap **Approve** (or **Reject** with a reason).
-5. Once approved, the payment is released to the bank.
-
-### Check the UTR (payment trace)
-
-1. Open the payment record.
-2. Once the bank processes it, the **UTR** (Unique Transaction Reference) appears in the record.
-3. Share this number with the vendor if they ask "Where's my payment?"
-
-> Payments to the bank happen in batches. There may be a short delay between approval and the UTR appearing.
+Open the bill or payment and look at the record. It shows who lodged the bill, who passed it and who released the payment.
 
 ---
 
-## General Ledger
+## Journal Vouchers and the General Ledger
 
 ### What you'll see:
 
-Open **Finance → General Ledger**. You'll see a list of journal entries — each showing the date, narration (description), debit account, credit account, and amount.
-
-`[Screenshot: General Ledger entry list with debit/credit columns]`
+Open **Finance → Accounting → General ledger**. Each entry shows the date, narration, accounts, debit and credit.
 
 ### View entries
 
-1. Open **Finance → General Ledger**.
-2. Use the date filter to narrow down to a period.
-3. Use the account filter to see entries for a specific Head of Account.
-4. Tap any entry to see the full detail — both sides (debit and credit) and the source (which bill, payment, or receipt created it).
+1. Open **General ledger**.
+2. Use the tabs and search to narrow the list.
+3. The cards at the top show the whole year. The totals at the foot cover only the entries you filtered.
 
-### Post a journal entry
+### Post a manual journal
 
-1. Tap **+ Journal Entry**.
-2. Enter the **Date** and a short **Narration** (what this entry is for).
-3. Add the **Debit** line: pick the account and enter the amount.
-4. Add the **Credit** line: pick the account and enter the same amount.
-5. The total debits must equal total credits — the system won't let you save if they don't balance.
-6. Tap **Post**. The entry is recorded and the ledger balances update.
+1. Open **Finance → Accounting → New journal voucher (JV)**.
+2. Enter the date and narration, then add debit and credit lines. Total debits must equal total credits. You cannot post to a parent (summary) head.
+3. Submit it. It waits for a checker; it does not reach the ledger yet.
+4. A different finance administrator opens **Journal approvals** and selects **Approve and post**, then **Approve journal**. The voucher number is given at that point.
+5. To refuse, the checker selects **Reject**, with a reason of at least 10 characters. Rejection is final.
 
-> Most entries are created automatically (when bills are paid, receipts come in, etc.). You only post manual journal entries for adjustments or corrections.
+> Most entries are made automatically when bills are passed, payments are released and receipts come in. You post a manual journal only for adjustments.
 
 ### Reverse an entry
 
-1. Open the journal entry you need to reverse.
-2. Tap **Reverse**.
-3. Add a reason for the reversal.
-4. Tap **Confirm**. The system creates a new entry with the debits and credits swapped, cancelling out the original.
+1. In the **General ledger**, find the voucher and select **Reverse voucher**.
+2. Confirm. A mirror entry cancels the original, which stays on record. A voucher can be reversed once only, and a person cannot reverse their own entry.
 
 ---
 
-## Advances & Utilisation Certificates
+## Advances and Utilisation Certificates
 
 ### What you'll see:
 
-Open **Finance → Advances & UCs**. Two tabs: **Advances** (money given out in advance) and **Utilisation Certificates** (proof that the advance was used correctly).
+Open **Finance → Expenditure → Advances** (screen: **Advance Management**) for money given out in advance, and **Utilisation certificates (UC)** for proof of use.
 
-`[Screenshot: Advances tab showing outstanding advances with due dates]`
+### Issue an advance
 
-### Create an advance
+1. Select **+ New Advance**.
+2. Enter the **Advance number** (must be unique), **Advance type** (officer or employee, vendor, or other party) and the **Payee**.
+3. Enter the **Amount (₹)**, **Recovery due date**, **Purpose**, **Sanctioning authority** and the reason.
+4. Select **Create advance**, then **Issue advance**. The cards show open, outstanding and overdue (more than 90 days) advances.
 
-1. Tap **+ Create Advance**.
-2. Choose who the advance is for (employee, vendor, or grantee).
-3. Enter the **Amount** and the **Purpose**.
-4. Link it to a **Sanction** (authorising the spend).
-5. Set the **Due Date** — when the UC or adjustment is expected.
-6. Tap **Submit for Approval**.
-7. Once approved and paid, the advance appears as outstanding until settled.
+### Submit a utilisation certificate
 
-### Submit a Utilisation Certificate (UC)
+1. Open **Utilisation certificates (UC)** and select the option to create a new one.
+2. Enter the grant or sanction it relates to, the period and how the money was used. A UC cannot claim more than the sanction still allows, and its dates must be in order.
+3. Submit. A finance administrator verifies it, or returns it for correction. A returned UC can be corrected and sent again.
 
-1. Open the advance record, or go to the **UCs** tab and tap **+ Submit UC**.
-2. Enter how the money was actually spent — itemised if possible.
-3. Attach supporting documents (receipts, bills, completion certificates).
-4. If there's any unspent balance, mention it — it will be returned.
-5. Tap **Submit for Approval**.
-6. Once the approver accepts the UC, the advance is marked as settled.
+⚠ ASSUMPTION — verify screen label for the UC create button.
 
 ---
 
-## Treasury
+## Receipts, Treasury and Cheques
 
-### What you'll see:
+### Record a challan (money received)
 
-Open **Finance → Treasury**. Three sections: **Challans** (deposit slips), **Deposits**, and **Refunds**.
+1. Open **Finance → Revenue → Challans** and select to record a new one (**Record Challan**).
+2. Choose the **Receipt head**, enter the **Depositor** and the **Amount (₹)**. The **GRN number** is optional.
+3. Select **Record challan**. The challan number is given automatically and the entry goes to the ledger and cash book.
 
-`[Screenshot: Treasury dashboard with challan list]`
+### Deposits and cheques
 
-### Create a challan
-
-1. Tap **+ Create Challan**.
-2. Enter the **Head of Account** money is being deposited under.
-3. Enter the **Amount** and the **Depositor** name (who is paying in).
-4. Choose the **Treasury / Bank** where the deposit will be made.
-5. Tap **Generate**. The system creates a challan number.
-6. Print the challan and take it to the bank/treasury with the payment.
-
-### Record a deposit
-
-1. Once the bank confirms the deposit, open the challan.
-2. Tap **Mark as Deposited**.
-3. Enter the bank's receipt number and date.
-4. The amount is credited to the relevant head in your books.
-
-### Process a refund
-
-1. Open **Treasury → Refunds** and tap **+ Refund**.
-2. Search for the original deposit/challan being refunded.
-3. Enter the refund amount and reason.
-4. Tap **Submit for Approval**.
-5. Once approved, the refund is processed and a payment is initiated to the original depositor.
+- **Treasury → Deposits** lists deposits; open one to follow it.
+- **Treasury → Cheques** lets you issue a cheque and follow it through presented, cleared or bounced. A cheque becomes stale after three months.
+- **Reconciliation** compares your books with the bank statement and lists differences to fix.
 
 ---
 
-## GST
+## GST and Tax
 
-### What you'll see:
+Open **Finance → GST**. The screen is **GST / ITC Console**. Choose a filing period to see output GST, input GST, the GST ledger and the input tax credit (ITC) check for that period. If the ledger is very long, the screen warns that the list is cut off; narrow the period.
 
-Open **Finance → GST**. Two main views: **Input GST** (tax you paid on purchases) and **Output GST** (tax you collected on services/receipts). A summary card shows the net position.
+Tax deducted at source (TDS) is worked out when a vendor payment is prepared. Challans and returns are under **Finance → Statutory**.
 
-`[Screenshot: GST dashboard with Input and Output totals]`
+> The GST rates and the TDS rate table are placeholders that a chartered accountant has not yet checked. Do not rely on them for filing until your office has had them verified.
 
-### View input/output GST
+---
 
-1. Open the **Input GST** tab to see all GST paid on bills and purchases.
-2. Open the **Output GST** tab to see GST collected.
-3. Each row shows the invoice number, GSTIN of the other party, taxable amount, and GST components (CGST, SGST/UTGST, IGST).
+## Closing a Period and the Year
 
-### Reconcile GST
-
-1. Tap the **Reconcile** button.
-2. The system compares your records with the data from the GST portal (GSTR-2A/2B).
-3. Matched entries show a green tick. Mismatches show in red with the difference highlighted.
-4. For mismatches, you can: **Accept** (update your record), **Flag** (send for review), or **Ignore** (with a reason).
-5. Once all entries are reviewed, tap **Mark as Reconciled** for the period.
+- **Period close:** open **Finance → Period-Close Cockpit**. You can soft-close a month (only adjustment entries allowed), hard-close it (nothing allowed), or reopen it. Every step needs a written reason of 10 to 500 characters. Hard-closing and reopening need a finance administrator, and a reopen request may wait for a second officer.
+- **Year-end close:** open the year-end close screen, choose the financial year and enter a reason. It records the 31 March lapse statement (unspent provision lapses) and sets opening balances for the next year. Only a finance administrator can run it.
 
 ---
 
 ## Reports
 
-### What you'll see:
+Open **Finance → Accounting → Financial statements** for the standard statements, **Statement set** for the full year-end set, and **General ledger** for entries. Every statement balances: total debits must equal total credits. If they do not, something needs correcting. Use **Print** or the export button on the screen.
 
-Open **Finance → Reports**. A menu of standard financial reports with buttons to generate each one.
+⚠ ASSUMPTION — verify which statements (for example a cash flow statement) your version lists.
 
-`[Screenshot: Reports menu showing Trial Balance, Balance Sheet, Cash Flow, and others]`
+---
 
-### Trial Balance
+## Common problems
 
-1. Tap **Trial Balance**.
-2. Pick the date range (e.g. 1 Apr 2025 to 31 Mar 2026).
-3. Tap **Generate**. The report shows all accounts with their debit and credit totals.
-4. The grand total of debits must equal the grand total of credits. If it doesn't, something needs correcting.
+| What you see | What it means | What to do |
+|---|---|---|
+| "You lodged this bill, so another officer must pass it" | You cannot approve your own work | Ask another accounts officer or finance administrator |
+| Bill refused: no allocation or over-appropriation | The head has no budget, or not enough left | Ask for an allocation or a re-appropriation, then try again |
+| Sanction exhausted | The sanction amount is already used up | Raise a new sanction |
+| Bill on hold with a mismatch warning | The bill is higher than the order or delivery | Check the PO and GRN; correct the bill or ask the vendor |
+| Payment refused: amount does not match | Only full payment of a bill is allowed | Pay the full bill net amount |
+| Cannot release a payment | You lodged or passed that bill | A different officer must release it |
+| "Period closed" or "period soft-closed" | That accounting month is locked | Ask a finance administrator to reopen it, or post in an open month |
+| Journal cannot be posted: no budget provision or budget exceeded | An expense line has no budget left | Fix the allocation first |
+| Cannot post to a head | It is a parent (summary) head | Choose a lower-level head |
+| Posted entry is wrong | Posted entries cannot be deleted | Use **Reverse voucher** and post a correct entry |
 
-### Balance Sheet
+---
 
-1. Tap **Balance Sheet**.
-2. Pick the date (usually the last day of the financial year).
-3. Tap **Generate**. You'll see Assets on one side, Liabilities on the other. They must balance.
+## Not yet available or limited
 
-### Cash Flow Statement
-
-1. Tap **Cash Flow**.
-2. Pick the period.
-3. Tap **Generate**. The report shows money coming in (receipts) and going out (payments), grouped by type.
-
-> All reports can be downloaded as PDF or Excel. Tap the **Download** button at the top right of any generated report.
+- **Treasury (PFMS) payments run in test mode.** Treasury advice, salary bill and status checks return test references that begin with "SANDBOX". They are not real treasury references. Do not quote them to a vendor or the treasury, and do not treat them as proof of payment.
+- **GST and TDS rates are unverified placeholders.** A chartered accountant has not signed them off. Check tax amounts yourself before filing.
+- **Duplicate vendor bill check may be off.** In some offices the same vendor bill number can be entered and paid twice. Check before you lodge.
+- **No part-payment.** A bill must be paid in full, once.
+- **Bank confirmation of a payment is not shown automatically.** After you release a payment, confirm the bank reference with the bank. ⚠ ASSUMPTION — verify whether a payment reference appears on the payment record in your version.
+- **Anomaly alerts** may not appear until the analytics service has data.
+- **Write-off limit** for reconciliation differences is a provisional figure until your finance head sets it.
 
 ---
 
 ## Common Questions
 
-**Q: A bill shows "Mismatch" in the 3-way match. What do I do?**
-A: Open the bill and check the linked PO and GRN. Common causes: the vendor billed a different quantity or price. Correct the bill or raise it with the vendor.
+**Q: A bill shows a mismatch. What do I do?**
+A: Open the bill and check the PO and GRN references. The usual cause is a different quantity or price. Correct the bill or take it up with the vendor.
 
-**Q: I posted a wrong journal entry. Can I delete it?**
-A: No — posted entries can't be deleted (that's an audit rule). Instead, use the **Reverse** button to create a correcting entry.
+**Q: I posted a wrong journal. Can I delete it?**
+A: No. Posted entries cannot be deleted. Use **Reverse voucher** to cancel it, then post the correct one.
 
-**Q: The budget shows "over-committed." What does that mean?**
-A: More money has been sanctioned or ordered against that head than was allocated. You'll need a re-appropriation or supplementary budget before new spending can be approved.
+**Q: The head shows no money left. What now?**
+A: More has been committed than allocated. A re-appropriation or a new allocation is needed before new bills are accepted.
 
-**Q: How do I see who approved a payment?**
-A: Open the payment record and scroll down to **Approval Trail**. It shows every person who touched it and when.
+**Q: How do I see who approved something?**
+A: Open the record. It shows who lodged, passed and released it.
 
-**Q: TDS is calculated wrong on a bill.**
-A: Check the vendor's TDS category in their profile (Finance → Vendors → edit vendor). The rate comes from their category. Update it and the bill recalculates.
-
-**Q: Where are my PFMS integration reports?**
-A: Open **Finance → Reports → PFMS Reports**. These show payment data formatted for upload to the PFMS portal.
+**Q: TDS looks wrong on a bill.**
+A: Check the vendor's category on the vendor record. The tax tables are placeholders, so ask your accounts officer to confirm the rate.
 
 ---
+
+**Related chapters:** [Procurement](./04-PROCUREMENT.md) (orders and goods received), [HR and Payroll](./03-HR-PAYROLL.md) (salary payments), [Glossary](./12-GLOSSARY.md).
 
 *End of Chapter 2 — Next: [Chapter 3: HR & Payroll](./03-HR-PAYROLL.md)*

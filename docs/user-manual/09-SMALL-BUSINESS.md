@@ -1,3 +1,15 @@
+---
+title: "Chapter 9: Small Business"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/billing/FRS.md
+---
+
 # Chapter 9: Small Business
 
 > Run your small office or MSME with simple tools — invoices, payments, expenses, and customer records. No accounting degree needed.

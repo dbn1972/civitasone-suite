@@ -1,280 +1,199 @@
+---
+title: "Admin and Settings"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/admin/FRS.md
+  - docs/specs/tenant/FRS.md
+  - docs/specs/identity/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/tenant-admin/
+  - apps/web/src/app/(app)/admin/
+  - apps/web/src/app/(app)/settings/branding/page.tsx
+---
+
 # Chapter 10: Admin & Settings
 
-> Set up your office — manage users, roles, modules, branding, and system configuration. This chapter is for office administrators.
+> Set up your office: add people, give them the right access, check which modules are on, look at the audit history, and manage security and branding. This chapter is for office administrators.
 
 ---
 
-## Module Configuration
+## Who uses this chapter
 
-### What you'll see:
+- **Office administrators** (the tenant administrator) manage people, access and settings for their own office.
+- **Platform administrators** look after all offices. They create offices, apply plans and set how strictly modules are enforced. Their screens are not covered in detail here.
+- **Audit officers** read the audit history.
 
-Open **Admin → Settings → Modules**. A grid of module cards (Finance, HR, Procurement, Projects, Grants, Establishment, Citizen Services, Stock, Assets, Small Business, etc.), each with a toggle switch.
+## Before you start
 
-`[Screenshot: Module grid with toggle switches — some on, some off]`
-
-### Turn modules on or off
-
-1. Open **Admin → Settings → Modules**.
-2. Find the module you want to change.
-3. Flip the **toggle** to On (blue) or Off (grey).
-4. Tap **Save Changes**.
-5. The module appears or disappears from everyone's sidebar immediately.
-
-> Turning a module off doesn't delete any data — it just hides it from the interface. You can turn it back on any time and everything will be there.
+- Open **Tenant Administration** from the sidebar. The page says "Manage users, modules, sessions, and security for this workspace."
+- You need the office administrator permission. Other staff will not see these pages, or will be told they have no access.
+- Your office email must end in `.gov.in` or `.nic.in`. Other addresses are refused. ⚠ ASSUMPTION — verify the exact rule shown on the invite screen.
+- Many actions ask you for a **reason**. The reason is saved in the audit history. Write it clearly, as an auditor may read it later.
 
 ---
 
-## User Management
+## Add a user
 
-### What you'll see:
+1. Open **Tenant Administration**, then **Manage Users**. The page shows Total Users, Active, Suspended and MFA Enabled, and a table with name, email, role, status and last login.
+2. Select **+ Invite User**.
+3. Enter **Full name** (for example Asha Verma) and **Email** (for example asha@gov.in). Add the **Employee code** if you have it (optional).
+4. Select **Send invite**.
 
-Open **Admin → Users**. A table of all people in your office: name, email, role, department, status (Active, Invited, Deactivated), and last login date.
+Afterwards the person receives an email to set up their sign-in. A person with no role cannot do much, so give them a role next.
 
-`[Screenshot: User list with role column and status badges]`
-
-### Invite a new user
-
-1. Tap **+ Invite User**.
-2. Enter their **Name** and **Email** (official email).
-3. Choose a **Role** from the dropdown:
-   - **Admin** — can do everything, including manage other users
-   - **Officer** — can approve and manage within their modules
-   - **Clerk** — can create and submit, but not approve
-   - **View Only** — can see data but not change anything
-4. Pick their **Department** and **Branch** (if applicable).
-5. Tap **Send Invite**. They'll get an email with a link to create their account.
-6. Their status shows as **Invited** until they accept.
-
-### Assign or change roles
-
-1. Open the user's row in the user list.
-2. Tap the **Role** dropdown.
-3. Pick the new role.
-4. Tap **Save**. Their permissions change immediately.
-
-> Roles follow the "maker-checker" principle: one person submits, a different person approves. The system enforces this — you can't approve your own submissions.
-
-### Deactivate a user
-
-1. Open the user's profile.
-2. Tap **Actions → Deactivate**.
-3. Confirm. The person can no longer sign in, but their historical records remain intact.
-4. To reactivate later: open their profile → **Actions → Reactivate**.
+> Accounts created only in the sign-in system do not appear in the list until you invite them here.
 
 ---
 
-## Feature Flags
+## Assign or change a role
 
-### What you'll see:
+1. Open **Admin**, then **User Management**. (Use the search box for a name, email or employee code.)
+2. Find the person and select **Edit Roles**.
+3. Tick the roles they should hold from the **Assignable roles** list and select **Save roles**.
 
-Open **Admin → Feature Flags**. A table showing all feature flags: name, status (Active/Inactive), rollout percentage, and description.
+Rules the system applies:
 
-`[Screenshot: Feature flags list with rollout percentage sliders]`
+- You cannot change your own roles.
+- The person must be active.
+- Platform-level roles (for example the platform administrator) cannot be given here.
+- Senior administrator roles for a module (for example Finance Admin) can be given only by someone who holds that role themselves.
+- If none of the roles you expect appear, ask the platform team.
 
-### What are feature flags?
-
-Feature flags let you control which new features are visible to users — without deploying new code. Useful for:
-- Gradually rolling out a new feature to a small percentage of users first.
-- Quickly turning off a problematic feature (kill switch).
-- A/B testing a new workflow.
-
-### Create a feature flag
-
-1. Tap **+ Create Flag**.
-2. Enter a **Name** (e.g. "new-leave-form").
-3. Add a **Description** (what this feature does).
-4. Set the **Rollout %** — what percentage of users should see it (0% = nobody, 100% = everyone).
-5. Tap **Save**. The flag is created in "Inactive" state.
-6. Tap **Activate** when you're ready to start the rollout.
-
-### Kill switch (emergency off)
-
-1. Open the feature flag.
-2. Tap **Deactivate** (or set rollout to 0%).
-3. The feature is hidden immediately for all users.
-
-> Feature flags are meant for administrators only. Regular users don't see this section.
+To see what each role can do, open **Tenant Administration**, then **Manage Roles**. **Role definitions** lists system roles (read-only) and custom roles. Open a role to see its permission rules. You can create a custom role with **Create a new role** (enter a name, description and a reason), then add permissions to it afterwards.
 
 ---
 
-## Webhooks
+## Switch modules on or off
 
-### What you'll see:
+1. Open **Tenant Administration**, then **Settings & Modules**. The page shows how many modules are enabled and disabled.
+2. In **Module toggles**, switch the module you want, then select **Apply changes**. Enter a reason.
 
-Open **Admin → Webhooks**. A list of registered webhook URLs — each showing the URL, event type it listens to, status (Active/Failed), and last delivery time.
+Turning a module off hides its menu and keeps its data. Turning it back on restores it.
 
-`[Screenshot: Webhook list with event type and delivery status]`
+Important limits:
 
-### What are webhooks?
-
-Webhooks are notifications sent to an external system when something happens in CivitasOne (e.g. "a bill was approved" → notify your accounting software). This is for offices that connect CivitasOne to other tools.
-
-### Register a webhook URL
-
-1. Tap **+ Add Webhook**.
-2. Enter the **URL** (the address of the system that should receive the notification).
-3. Choose the **Event** that triggers it (e.g. "bill.approved", "payment.completed", "employee.created").
-4. Optionally add a **Secret Key** (used to verify the notification is genuine).
-5. Tap **Save**.
-
-### Test a webhook
-
-1. Open the webhook.
-2. Tap **Send Test**. The system sends a sample notification to your URL.
-3. Check whether your receiving system got it.
-4. The result appears: **Success** (green) or **Failed** (red with error details).
-
-### View delivery log
-
-1. Open the webhook.
-2. Tap the **Delivery Log** tab.
-3. You'll see every notification sent: date/time, event, HTTP response code, and whether it succeeded.
-4. Failed deliveries show the error. CivitasOne retries failed webhooks up to 3 times.
+- Which modules your office may use is decided by your plan and the platform team. An office administrator should not give the office modules it has not been granted. If you need a module you do not have, ask the platform team to change your plan.
+- Most offices are not yet strictly locked to their modules. Hiding a module from the menu may not stop someone who knows the address. Do not rely on the toggle as a security control.
+- Some modules need others. You cannot switch off a module that another enabled module depends on, and the system names the blocker.
 
 ---
 
-## Data Export
+## Reset a password
 
-### What you'll see:
+1. Open **Manage Users** and open the person.
+2. Select **Reset password**.
+3. Enter a reason and select **Send reset link**.
 
-Open **Admin → Data Export**. A simple form to request a full export of your office's data.
+The person receives a link at the email on file. Their old password keeps working until they finish the reset. You can send a reset link at most three times in 15 minutes for one person.
 
-`[Screenshot: Data export page with module selection and request button]`
-
-### Request an export
-
-1. Choose which **Modules** to include (or select "All").
-2. Choose the **Format**: CSV (spreadsheets) or JSON (structured data).
-3. Choose the **Date Range** (or "All Time").
-4. Tap **Request Export**.
-5. The system prepares the file in the background — this may take a few minutes for large offices.
-6. You'll get a notification when it's ready.
-
-### Download the export
-
-1. Open **Admin → Data Export → My Exports**.
-2. Find your export (shows status: Preparing, Ready, Expired).
-3. Tap **Download**. The file downloads to your computer.
-4. Export links expire after 7 days for security.
+For a first-time user who has never set a password, use **Admin**, then **User Management**, then **Set-password link**. The system shows a one-time link and its expiry date. Give it to the person. It can be used only once. If the person already has a password, the system tells you to use the reset instead.
 
 ---
 
-## Custom Domain
+## Suspend or reactivate a user
 
-### What you'll see:
+1. Open the person in **Manage Users**.
+2. Select **Suspend** (or **Reactivate** if already suspended). Enter a reason and confirm.
 
-Open **Admin → Settings → Custom Domain**. A form showing your current domain (e.g. youroffice.civitasone.in) and an option to use your own.
+A suspended person cannot sign in. Existing sessions are not ended by this action, so also select **Revoke all sessions** (or revoke a single session) on the same page if the person must be locked out now. Their records stay for audit. Do not delete people who have left; suspend them.
 
-`[Screenshot: Custom domain settings with DNS verification status]`
-
-### Register your custom domain
-
-1. Tap **Set Custom Domain**.
-2. Enter your domain (e.g. erp.youroffice.gov.in).
-3. The system shows you **DNS Records** you need to add:
-   - A CNAME record pointing to CivitasOne's servers.
-   - A TXT record for verification.
-4. Go to your domain registrar (where you bought the domain) and add these records.
-5. Come back and tap **Verify DNS**. The system checks if the records are set correctly.
-6. Once verified, the system provisions an **SSL certificate** (takes a few minutes).
-7. Status changes to **Active**. Your team can now access CivitasOne at your custom domain.
+You cannot suspend yourself, and you cannot remove the last active administrator of your office.
 
 ---
 
-## Scheduled Jobs
+## View the audit history
 
-### What you'll see:
+1. Open **Tenant Administration**, then **Audit Log**.
+2. The list shows **When**, **Actor**, **Action**, **Target** and **Result** for each event in your office. Filter by outcome (success or failure).
+3. Actor email and network address are partly hidden. Where you have permission, a reveal option shows them, and the reveal is itself recorded.
 
-Open **Admin → Scheduled Jobs**. A list of automated tasks that run on a schedule (e.g. "Send leave balance reminder every Monday", "Run depreciation on March 31").
-
-`[Screenshot: Scheduled jobs list with next run time and status]`
-
-### Create a scheduled job
-
-1. Tap **+ New Job**.
-2. Choose the **Action** from the list (e.g. "Send Reminder", "Generate Report", "Run Payroll Summary").
-3. Set the **Schedule**: Daily, Weekly (pick day), Monthly (pick date), or Yearly (pick date).
-4. Set the **Time** it should run.
-5. Add **Recipients** (who gets the result or notification).
-6. Tap **Save**. The job appears in the list with its next scheduled run.
-
-### Pause or resume a job
-
-1. Open the job.
-2. Tap **Pause**. The job won't run until you resume it.
-3. To restart, tap **Resume**.
-
-### View job history
-
-1. Open the job.
-2. Tap the **History** tab.
-3. Each past run shows: date/time, result (Success/Failed), and any output or error message.
+Every reason you enter in admin dialogs is saved with the event.
 
 ---
 
-## Usage & Quotas
+## Security tools
 
-### What you'll see:
-
-Open **Admin → Usage & Quotas**. A dashboard showing how much of your plan you're using: number of users, storage space, API calls, and SMS/email notifications.
-
-`[Screenshot: Usage dashboard with progress bars for each quota]`
-
-### Monitor usage
-
-| Metric | What it means |
-|--------|--------------|
-| **Users** | Active user accounts vs. your plan limit |
-| **Storage** | Documents and attachments uploaded vs. storage limit |
-| **API Calls** | Requests to CivitasOne from external systems (webhooks, integrations) |
-| **Notifications** | Email and SMS sent this month vs. monthly limit |
-
-### Upgrade
-
-If you're approaching a limit, a banner appears: "You're using 90% of your user quota." Tap **Upgrade** to see available plans and request an increase.
+- **Security Center** shows active sessions, failed sign-ins in the last 24 hours, MFA adoption, trusted devices and recent security events.
+- **Active Sessions** lists the office's sessions, including those without MFA. You can revoke a session.
+- **MFA Management** shows who has set up multi-factor authentication (an extra code on sign-in). Open a person to manage their security. Only an authenticator app (a code that changes every 30 seconds) is supported. Text-message and email codes are not.
+- **Break-Glass Access Log** lists emergency support access to your office's data. Each instance needs a justification and is audited.
 
 ---
 
 ## Branding
 
-### What you'll see:
+1. Open **Settings**, then **Branding**.
+2. Set the **Logo image URL** (the web address of your logo), and the colours: **Primary**, **Secondary**, **Accent**, **Background**, **Surface**, **Text**, **Success**, **Warning** and **Error**. You can also change the footer line (default "Powered by CivitasOne").
+3. Select **Save branding**.
 
-Open **Admin → Settings → Branding**. A form where you can customise how CivitasOne looks for your office.
+Branding is office-wide. It changes how the system looks, not how it works. Make sure text stays readable against the colours you pick.
 
-`[Screenshot: Branding settings with logo upload and colour picker]`
+---
 
-### Customise your office's look
+## Other office tools
 
-1. **Logo** — Tap **Upload Logo** and choose your office emblem or logo (PNG or SVG, max 2 MB). It appears on the login page, sidebar, and printed documents.
-2. **Primary Colour** — Pick a colour using the colour picker (or enter a hex code like #1a5276). This changes buttons, links, and highlights across the interface.
-3. **Secondary Colour** — An accent colour for less prominent elements.
-4. **Email From Address** — Set the "From" name and email for notifications (e.g. "Office of the Commissioner <noreply@youroffice.gov.in>").
-5. Tap **Save**. Changes apply immediately across the system.
+- **Outbound Webhooks.** A webhook sends a message to another system when something happens in CivitasOne. Select **+ Add Webhook**, enter a name and an **Endpoint URL (https)**, and choose events. You can test it (a test event is queued) and open the **Webhook delivery log** to see each attempt, its response and time. Select **Delete webhook** to remove one.
+- **Data Export.** Under the Digital Personal Data Protection Act 2023, you can export your office's data. Select **Export organisation data**, choose **Full Export**, **By Module** or **Single Entity** (for a single entity, enter its ID), and the format. Enter the **Purpose for this export**, then **Request export**. Past exports show as Processing, Ready or Expired.
+- **Custom Domains.** Select **+ Add Domain**, enter your domain, and the page shows the **DNS CNAME Record** and **DNS TXT Record** to add with your domain provider. The status moves from Pending Verification to Verified, and the security certificate shows as SSL Pending or SSL Active.
+- **Usage & Quotas.** Shows how much of your plan's resources you are using.
+- **Organisation hierarchy.** Shows your department tree and staff counts. Use it to see the office structure.
+- **Notification Preferences.** Sets which events send email or in-app notices by default. Text-message and webhook delivery are shown but cannot be changed here.
 
-> Branding changes are cosmetic — they don't affect how the system works, just how it looks.
+Platform administrators also have screens for feature flags (switching features on gradually or off in an emergency) and scheduled jobs. These affect all offices and are not for office administrators.
+
+---
+
+## Common problems
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| Invited person did not receive the email | Wrong address, or the message went to spam | Check the address on the user list, ask them to check spam, and invite again if needed |
+| You cannot change your own roles | The system does not allow self role changes | Ask another administrator |
+| A role you want is not in the list | It is a platform or senior role you cannot grant | Ask the platform team, or someone who holds that admin role |
+| Cannot suspend a user | It is you, or the last active administrator | Appoint another administrator first |
+| Reset link refused (try again later) | Three links were sent in the last 15 minutes | Wait, then try again |
+| A user still has access after suspension | Their open sessions were not ended | Revoke their sessions |
+| Cannot turn a module off | Another enabled module depends on it | The message names the module; switch that off first, or leave both on |
+| A module is off but a person still reaches it | Module limits are not strict for most offices yet | Remove the person's role instead |
+| Role or permission list is empty or the page says unavailable | The sign-in service is not reachable | Try again shortly; contact support if it stays |
+
+---
+
+## Not yet available or limited
+
+- **Module switches are not a strict control.** Hiding a module does not always block access, a change can take a minute to take effect, and an office administrator is not meant to give the office extra modules. Module access is decided by your plan and the platform team.
+- **Government single sign-on.** Sign-in through the government identity services (such as NIC SSO, ePramaan, DigiLocker or SAML) is not available. People sign in with the standard CivitasOne sign-in. The "SSO & Identity Providers" pages show configuration only and sign-in will not complete through them.
+- **Multi-factor authentication.** Only the authenticator app method works. Text-message and email codes may appear as options but never send a code. It is also not confirmed that MFA is enforced at every sign-in. ⚠ ASSUMPTION — verify.
+- **Plan upgrade and payment.** The upgrade option on usage and plan pages does not complete a payment or activate a plan. Ask the platform team to change your plan.
+- **Verification services.** Aadhaar, GST and PAN checks, and DigiLocker pulls, may return fixed sample answers. Do not rely on them to verify a person or company.
+- **Settings audit.** Some office configuration changes (the module and feature switches stored by the tenant service) do not leave an audit entry. Keep your own record of who changed what.
+- **Closing or reactivating an office.** Offboarding and archiving an office are not available from the screens.
+- **Small-office profile.** The small business office setup is not switched on in the catalogue. See Chapter 9 for what is available.
 
 ---
 
 ## Common Questions
 
-**Q: I invited someone but they say they didn't get the email.**
-A: Check the email address is correct (Admin → Users → check their entry). If correct, ask them to check their spam folder. You can also tap **Resend Invite**.
+**Q: A user left the office. Should I delete the account?**
+A: No. Suspend them and revoke their sessions. Their records stay for audit.
 
-**Q: A user left the office. Should I delete their account?**
-A: No — deactivate, don't delete. Deactivation stops their access but keeps all their records (files they created, approvals they gave). This is important for audit.
+**Q: I switched a module off by mistake. Is the data lost?**
+A: No. Switching a module off only hides it. Switch it on again.
 
-**Q: I turned off a module by mistake. Is the data lost?**
-A: No. Turning a module off just hides it. Turn it back on and all data is intact.
+**Q: Can I have different branding for each branch?**
+A: No. Branding applies to the whole office.
 
-**Q: What happens if we exceed our user quota?**
-A: You won't be able to invite new users until you upgrade your plan or deactivate existing users.
+**Q: Who can see the audit log?**
+A: Office administrators and audit officers. Each reveal of a hidden actor name or address is itself recorded.
 
-**Q: Can I have different branding for different branches?**
-A: Currently, branding is office-wide (one look for everyone). If your branches need distinct identities, set them up as separate tenants.
-
-**Q: The webhook keeps failing. How do I troubleshoot?**
-A: Open the webhook → Delivery Log. Check the error code. Common issues: the receiving URL is down (503), wrong secret key (401), or the URL changed (404). Fix the issue on the receiving end and tap **Retry Failed**.
+**Q: A webhook is failing. What do I check?**
+A: Open the **Webhook delivery log** and read the response for each attempt. Common causes are the receiving address being down or changed. Fix it on the receiving side, then send a test.
 
 ---
 
-*End of Chapter 10 — Next: [Chapter 11: Mobile App](./11-MOBILE-APP.md)*
+*Related chapters: Chapter 1 (Getting Started), Chapter 9 (Small Business), Chapter 11 (Mobile App).*
