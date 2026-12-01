@@ -1,216 +1,235 @@
+---
+title: "Citizen Services and Helpdesk"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/crm/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/citizen/
+  - apps/web/src/app/(app)/helpdesk/
+  - apps/web/src/app/(app)/crm/
+  - apps/web/src/messages/en.json
+---
+
 # Chapter 7: Citizen Services & Helpdesk
 
-> Handle requests from the public — RTI, grievances, service requests — and manage internal helpdesk tickets.
+> Handle requests from the public (grievances, service requests, Right to Information applications) and run the support helpdesk.
 
 ---
 
-## Filing a Request (Citizen Side)
+## Who uses this chapter
 
-### What you'll see:
+- **Citizen-services and CRM officers** register and work grievances, service requests and RTI applications.
+- **Helpdesk agents and administrators** work support tickets and watch service targets.
+- **Public Information Officers (PIO) and appellate authorities** answer RTI applications and decide appeals.
+- Citizens themselves use the public portal. This chapter describes the officer's side.
 
-Citizens access the public portal (your office's website or the CivitasOne citizen portal). They see a clean landing page with three main options: **File RTI Request**, **Lodge Grievance**, and **Apply for Service**. Each has a simple form.
+## Before you start
 
-`[Screenshot: Citizen portal landing page with three request type cards]`
+- You need a CRM, citizen-services or helpdesk permission. If a button is missing, you do not have that permission or the record is in a final state.
+- Closing a grievance, and closing or cancelling a service request, need an administrator. Recording a first-appeal decision on an RTI request also needs an administrator.
+- Personal details of citizens (phone, email, name) are hidden by default. Where you have permission, you can reveal them for a stated reason, and the reveal is recorded.
 
-### RTI Request — step by step (from the citizen's view)
+## Which screen should I use?
 
-1. The citizen taps **File RTI Request**.
-2. They fill in their **Name**, **Address**, **Phone**, and **Email**.
-3. They type exactly what information they're asking for.
-4. They choose the **Department** they think holds the information.
-5. They pay the fee online (if applicable) or upload a fee receipt.
-6. They tap **Submit**. A confirmation screen shows the **Application Number** and expected response date (30 days).
+The system has more than one screen for grievances and for RTI. They are separate registers. A record entered in one does not appear in another, and their status names differ.
 
-### Grievance — step by step
+| Task | Screen | Statuses you will see |
+| --- | --- | --- |
+| Staff-logged grievance in the official register | **CRM, Grievances** | Registered, Forwarded, Attended, Disposed, Appeal |
+| Grievance filed through the citizen area | **Citizen Services, Grievances** | Registered, Assigned, In progress, Resolved, Closed, Reopened |
+| Support ticket for a citizen | **Helpdesk, Citizen Tickets** | Open, Assigned, Investigating, Resolved, Closed |
+| RTI application logged by staff | **CRM, RTI Requests** | See the RTI section |
+| RTI application filed in the citizen area | **Citizen Services, RTI Applications** | See the RTI section |
 
-1. The citizen taps **Lodge Grievance**.
-2. They fill in personal details.
-3. They describe the **Complaint** — what happened, when, and where.
-4. They choose the **Category** (water, roads, electricity, sanitation, etc.).
-5. They can attach photos or documents as evidence.
-6. They tap **Submit**. They receive an **Application Number** and SLA date.
-
-### Service Request — step by step
-
-1. The citizen taps **Apply for Service**.
-2. They choose the **Service Type** from a catalogue (e.g. birth certificate, trade licence, NOC).
-3. They fill in the application form specific to that service.
-4. They upload required documents.
-5. They pay any applicable fee.
-6. They tap **Submit** and get a tracking number.
+Agree one register for each type of case in your office and use only that. Do not count a case twice when you report.
 
 ---
 
-## Tracking Status (Citizen Side)
+## Grievances
 
-### What you'll see:
+### Register a grievance (CRM)
 
-On the citizen portal, there's a **Track Your Request** section. The citizen enters their Application Number (or signs in to see all their requests).
+1. Open **CRM**, then **Grievances**, and select **+ New Grievance**.
+2. Under **Citizen Details**, enter **Full Name**, **Phone** and **Email**. If this citizen is already in your contacts, search and link the existing contact so repeat complaints stay on one record.
+3. Under **Grievance Details**, choose the **Category**, **Priority** (Low, Normal, High, Urgent), **Subject** (one line) and **Description**.
+4. Select the save button. If you leave the page with unsaved text, the system asks whether to **Discard** or **Keep editing**.
 
-`[Screenshot: Tracking page showing request timeline with status markers]`
+The grievance gets a reference number made of a code, the year and a six-digit number. It starts as **Registered**.
 
-### The timeline view
+### Work a grievance
 
-1. The citizen enters their **Application Number** and taps **Track**.
-2. A vertical timeline appears showing every stage:
-   - **Submitted** — date the request was received
-   - **Assigned** — which section/officer is handling it
-   - **In Progress** — work is being done
-   - **Response/Decision** — the final outcome
-3. Each stage shows the date it happened.
-4. If the SLA deadline is approaching or passed, a warning appears.
+Open the grievance. The actions you can use depend on its status:
 
-### SLA (Service Level Agreement)
+- **Forward**: send it to another department or office. Enter the **Department / Office**.
+- **Resolve**: enter the **Resolution** (how it was resolved). The status becomes **Disposed**.
+- **First Appeal**: record the **Reason for appeal**. The grievance becomes **Appeal** and moves to Urgent priority.
+- **Close**: an administrator closes the grievance. It is marked Disposed.
 
-Each request type has a defined time limit:
-- **RTI**: 30 days (45 days if transferred to another department)
-- **Grievance**: As per office rules (commonly 15–30 days)
-- **Service Request**: Varies by service type (shown at the time of application)
+A disposed grievance is read-only. If two people work on the same grievance, the system tells you it was changed by someone else and loads the latest version; review it and try again.
 
-The citizen can see the SLA countdown on their tracking page. If the deadline passes without resolution, the request is automatically escalated.
+### Grievance filed in the citizen area
 
----
+Open **Citizen Services**, then **Grievances**. The official register lists grievances with status, with **Register grievance** to add one. A new grievance is sent to a department based on its category, for example water, electricity, health or roads. A grievance not picked up within seven days is escalated automatically. The screen shows a data protection notice (DPDP Act 2023) when a grievance is registered.
 
-## Handling Requests (Officer Side)
-
-### What you'll see:
-
-Open **Citizen Services** from the sidebar. You'll see all incoming requests assigned to your section: RTI, Grievances, and Service Requests in separate tabs. Each shows the application number, citizen name, subject, date received, SLA deadline, and status.
-
-`[Screenshot: Officer view of citizen requests with SLA countdowns]`
-
-### Process an RTI request
-
-1. Open the RTI request from your queue.
-2. Read what the citizen is asking for.
-3. If you have the information, tap **Prepare Response** and type/attach the answer.
-4. If another section should handle it, tap **Transfer** and select the right section (the 30-day clock resets to 45 days for the citizen).
-5. Submit for PIO (Public Information Officer) approval.
-6. Once approved, the response is sent to the citizen.
-
-### Resolve a grievance
-
-1. Open the grievance from your queue.
-2. Read the complaint details and any attached evidence.
-3. Investigate — you may need to coordinate with field staff or other sections.
-4. Tap **+ Add Update** to record intermediate progress (the citizen sees these updates on their timeline).
-5. When resolved, tap **Close** and type the resolution details.
-6. The citizen is notified that their complaint is resolved.
-
-### Process a service request
-
-1. Open the service request.
-2. Check the application and uploaded documents.
-3. If documents are incomplete, tap **Request More Information** — the citizen gets a notification to upload the missing items.
-4. If everything is in order, process the application per your department's rules.
-5. Once done (certificate issued, licence granted, etc.), tap **Complete** and attach the output document.
-6. The citizen can download their document from the portal.
+On **Citizen Service Requests** you can open a request and **Add action** (Acknowledged, Forwarded, Information sought), then **Resolve**, **Escalate** or **Reopen**.
 
 ---
 
-## Helpdesk Tickets
+## Service requests
 
-### What you'll see:
+### Log a service request
 
-Open **Helpdesk** from the sidebar. This is for internal support tickets (IT issues, facility problems, etc.) raised by staff. A table shows all tickets: ticket number, subject, raised by, priority (Low/Medium/High/Critical), assigned to, and status (Open, In Progress, Waiting, Resolved, Closed).
+1. Open **CRM**, then **Service Requests**, and select to add a new request (**New Service Request**).
+2. Under **Citizen Details**, enter name and either a phone number (10 digits) or an email. One of them is needed so the citizen can be told the outcome.
+3. Under **Request Details**, pick the **Service Type**, **Priority**, **Received via** (walk-in or counter, phone, online portal, email or letter), **Target resolution date**, **Subject** and **Description**.
+4. Save. The request starts as open.
 
-`[Screenshot: Helpdesk ticket list with priority colour coding]`
+The system can warn you if the same citizen already has an open request.
+
+### Work a service request
+
+Open the request. You will see these actions:
+
+- **Assign** or **Reassign**: choose an active officer. Only a manager can assign.
+- **Start work**: moves it to in progress.
+- **Mark pending**: use when waiting on the citizen or another department, and say what it is waiting on.
+- **Resolve**: record how it was fulfilled. The citizen is notified by email, or by SMS if there is no email. If there is neither, the screen tells you the citizen was not notified.
+- **Close** (final, administrator) or **Cancel request** (final, administrator).
+
+A closed or cancelled request cannot be changed.
+
+---
+
+## RTI applications
+
+RTI means the Right to Information Act 2005. The answer is due 30 days after the application is received.
+
+### Log an RTI request (CRM)
+
+1. Open **CRM**, then **RTI Requests**, and select **+ New RTI Request**.
+2. Under **RTI Details**, choose the **Section**, **Department / Public Authority**, a one-line **Subject**, and the **Description / Particulars Sought**.
+3. Under **Applicant Details**, enter **Full Name** and **Contact** (a 10-digit mobile or an email).
+4. Enter **Date of Receipt** (leave blank for today; the 30 days are counted from it, and a future date is refused) and **Mode of Receipt** (online, post, email, in person, by hand).
+5. Under **Application Fee**, mark whether the fee is paid and enter the amount. Enter 0 for an applicant who is exempt (for example below poverty line).
+6. Select **File RTI Request**.
+
+The list page shows counts for open, overdue and critical requests (less than 7 days left).
+
+### Respond, forward and appeal
+
+Open the request and use the actions that are shown:
+
+- **Respond**: record the **Response to applicant**.
+- **Forward**: transfer to another public authority or department under section 6(3). Enter the **Department / Office**. The 30-day clock does not restart. The system warns you if the 5-day transfer window has passed.
+- **First Appeal**: record a first appeal on the applicant's behalf (use only when the applicant has appealed).
+- **Record FAA decision**: an administrator records the First Appellate Authority's decision (Appeal allowed, partly allowed or dismissed) and the order text. This can be recorded only once.
+- **Record second appeal**: enter the Information Commission reference.
+- **Dispose**: close the request with a **Reason for disposal**.
+
+A disposed RTI request is read-only.
+
+### RTI in the citizen area
+
+Open **Citizen Services**, then **RTI Applications**. The page shows counts (Due, Replied, Open, Overdue, Appeals). You can **Register RTI**, **Transfer** an application to another public authority (the system notes the transfer should be made within 5 days), record the PIO response, **File appeal**, and **Record decision** for a first appeal (Allowed, Partly allowed, Rejected, Remanded to CPIO).
+
+---
+
+## Helpdesk tickets
+
+### What you will see
+
+Open **Helpdesk**. The dashboard shows Total Tickets, Open, In Progress, Resolved / Closed, SLA Breached, SLA Breach % and Avg Resolution. From it you can open **Citizen Tickets**, the **SLA Queue**, **Citizen Ticket Reports**, the **Service Catalogue** and the **Internal Helpdesk** (staff operations queue).
 
 ### Create a ticket
 
-1. Tap **+ New Ticket**.
-2. Enter a **Subject** (e.g. "Printer not working in Room 204").
-3. Choose the **Category** (IT, Facilities, HR Query, Finance Query, etc.).
-4. Set the **Priority**:
-   - **Low** — can wait a few days
-   - **Medium** — should be fixed this week
-   - **High** — affecting work today
-   - **Critical** — complete work stoppage
-5. Describe the problem in the **Description** field.
-6. Attach screenshots or photos if helpful.
-7. Tap **Submit**. You'll get a ticket number and the ticket goes to the relevant support team.
+1. Open **Helpdesk**, then **Citizen Tickets**, and select **New Ticket**.
+2. Choose the **Channel** (web, email, phone or walk-in).
+3. Enter the **Requester** (name of the citizen reporting the issue), a brief summary, and a full description.
+4. Set the **Priority**: Low, Medium, High or Critical.
+5. Submit. The ticket gets a number.
 
-### Assign a ticket (for support staff)
+For a staff matter, such as a printer fault, open **Internal Helpdesk** and select **New Internal Ticket**.
 
-1. Open **Helpdesk → Unassigned** (or filter by your category).
-2. Tap a ticket to read the details.
-3. Tap **Assign to Me** (if you'll handle it) or **Assign To** → select a team member.
-4. The ticket moves to **In Progress** and the raiser is notified.
+### Handle a ticket
 
-### Escalate a ticket
+1. Open the ticket. You can read the conversation and add a message (public reply or internal note).
+2. Select **Assign to agent** and pick the agent, then confirm with **Assign**.
+3. Select **Start investigation** when work begins.
+4. Select **Resolve**, describe how it was resolved, and confirm with **Mark resolved**.
+5. Select **Close** and confirm with **Close ticket** when the matter is finished.
 
-1. Open the ticket.
-2. If you can't resolve it at your level, tap **Escalate**.
-3. Choose the escalation level (e.g. L2, Manager, External Vendor).
-4. Add a note explaining why it needs escalation.
-5. Tap **Send**. The ticket moves up and the new handler is notified.
+Order is fixed: open or assigned, then investigating, then resolved, then closed.
 
-### Resolve and close
+### Service catalogue requests
 
-1. Fix the issue.
-2. Open the ticket and tap **Resolve**.
-3. Add a **Resolution Note** — what was done to fix it.
-4. Tap **Save**. The raiser gets a notification.
-5. The raiser can **Confirm Resolution** (ticket closes) or **Re-open** if the problem isn't actually fixed.
+Open **Helpdesk**, then **Service Catalogue** to browse services and raise a request. **My Requests** tracks your own requests and their targets. **Request SLA Breach Report** lists requests that have breached, or are at risk of breaching, their target.
+
+### Service targets (SLA)
+
+The **SLA Queue** groups tickets as Within SLA, Due Soon or SLA Breached, sorted by priority. The built-in targets, if your office has not set its own, are:
+
+| Priority | First response | Resolution | Warning before breach |
+| --- | --- | --- | --- |
+| Critical | 30 minutes | 4 hours | 1 hour |
+| High | 1 hour | 8 hours | 2 hours |
+| Medium | 4 hours | 24 hours | 8 hours |
+| Low | 8 hours | 48 hours | 24 hours |
+
+Your administrator can set different targets. ⚠ ASSUMPTION — verify which screen offers SLA settings; none is visible in the officer menus.
 
 ---
 
-## SLA Management
+## Common problems
 
-### What you'll see:
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| "Changed by someone else" message | Another officer updated the same record | Read the reloaded record and repeat your action |
+| No Close button on a grievance or service request | Closing needs an administrator | Ask a CRM administrator |
+| Citizen was not notified | The request has no email or phone | Add contact details next time; inform the citizen another way |
+| Phone number refused | Not a valid 10-digit Indian mobile number | Re-enter without spaces or the country code |
+| RTI date of receipt refused | The date is in the future | Use the actual date received, or leave blank |
+| Cannot forward RTI after several days | The 5-day transfer window under section 6(3) has passed | Respond to the applicant, or check with your PIO |
+| A case you filed is missing from another register | The registers are separate | Search the register you used |
+| Contact details show as hidden | Personal data is masked by default | Use the reveal option if your role allows it; give a reason |
+| Ticket cannot be moved to Closed | It has not been resolved yet | Resolve it first |
 
-Open **Helpdesk → SLA Dashboard** (or **Citizen Services → SLA Overview**). A dashboard shows:
-- Total requests/tickets by status
-- SLA compliance percentage (what % were resolved within the time limit)
-- Overdue items highlighted in red
-- Average resolution time
+---
 
-`[Screenshot: SLA dashboard with compliance percentage and overdue count]`
+## Not yet available or limited
 
-### How SLA works
-
-- Every request type and ticket priority has a defined resolution time.
-- The system starts the clock when the request is received.
-- If the deadline approaches (e.g. 80% of time used), the assigned person gets a warning notification.
-- If the deadline passes, the item is auto-escalated to the next level and shows as **Overdue**.
-- Managers can see SLA compliance reports for their team.
-
-### Typical SLA times
-
-| Type | Priority / Category | Target Time |
-|------|-------------------|-------------|
-| RTI | Standard | 30 days |
-| Grievance | Standard | 15–30 days (office policy) |
-| Service Request | Varies | Per published citizen charter |
-| Helpdesk — Critical | Work stoppage | 4 hours |
-| Helpdesk — High | Affecting work | 1 business day |
-| Helpdesk — Medium | Inconvenient | 3 business days |
-| Helpdesk — Low | Can wait | 5 business days |
-
-> SLA times are configurable by your admin. The defaults above are starting points — your office may set different ones.
+- **Separate registers.** Grievances and RTI are held in more than one place, with different status names and no link between them. There is no single official record yet. Choose one register per case type in your office.
+- **RTI overdue alerts.** The system tracks the 30-day deadline on RTI screens, but it does not send an alert when an application becomes overdue. Check the Overdue count each day.
+- **Grievance deadlines.** Grievances logged by staff do not have an automatic deadline engine. Only a due date you set. Grievances in the citizen area escalate automatically after seven days.
+- **Appeal levels.** For grievances, "Escalate" and "First Appeal" do the same thing, and there is no second appeal. RTI does have a second appeal.
+- **Routing.** In the citizen area, the department and priority of a grievance come from fixed keyword rules that your office cannot change.
+- **Helpdesk actions.** The ticket screen has no Escalate, Transfer or Reopen button. Ask a helpdesk administrator.
+- **Citizens tracking their own request.** The public tracking pages depend on how your office has set up the citizen portal. ⚠ ASSUMPTION — verify.
+- **Customer data, loyalty and recommendations** are not part of the officer menus described here.
 
 ---
 
 ## Common Questions
 
-**Q: A citizen says they didn't get a response, but we sent one.**
-A: Open the request and check the **Activity Log**. It shows when the response was sent and to which email/phone. The citizen may need to check their spam folder.
+**Q: A citizen says they received no reply, but we sent one.**
+A: Open the request and check the history of actions for the date of the reply and where it was sent.
 
-**Q: A grievance was assigned to the wrong section.**
-A: Open it and tap **Transfer** to move it to the correct section. Add a note explaining the transfer.
-
-**Q: A helpdesk ticket has been open for weeks with no resolution.**
-A: Check if it's been escalated. If not, tap **Escalate**. If it has, contact the escalation handler directly. The SLA dashboard will flag it as overdue.
+**Q: A grievance went to the wrong section.**
+A: Use **Forward** and name the correct department or office.
 
 **Q: Can citizens see who is handling their request?**
-A: They see the **Section/Department** handling it, but not the individual officer's name (for privacy). They can see progress updates you add.
+A: ⚠ ASSUMPTION — verify what the citizen portal shows. Progress updates and actions you record are part of the history.
 
-**Q: How do I set up SLA times for my office?**
-A: Go to **Admin → Settings → SLA Configuration**. You can set resolution times for each request type and priority level.
+**Q: How long do we have to answer an RTI?**
+A: 30 days from the date of receipt. A transfer to another authority does not restart the clock.
 
-**Q: A ticket was resolved but the person re-opened it. What now?**
-A: The ticket goes back to **Open** status and the SLA clock restarts. Investigate again — if it's a different issue, ask the person to create a new ticket.
+**Q: Where do I raise a problem with my own computer or office facility?**
+A: Use **Helpdesk**, then **Internal Helpdesk**, then **New Internal Ticket**.
 
 ---
 
-*End of Chapter 7 — Next: [Chapter 8: Stock & Assets](./08-STOCK-ASSETS.md)*
+*Related chapters: Chapter 5 (Projects and Grants), Chapter 6 (Establishment), Chapter 10 (Admin and Settings).*

@@ -1,176 +1,210 @@
+---
+title: "Stock and Assets"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/inventory/FRS.md
+  - docs/specs/assets/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/stock/
+  - apps/web/src/app/(app)/inventory/
+  - apps/web/src/app/(app)/assets/
+---
+
 # Chapter 8: Stock & Assets
 
-> Keep track of what your office owns and stores — goods in stock, furniture, equipment, vehicles, and buildings.
+> Keep track of what your office stores and owns: consumable goods in the store, and long-lasting assets such as furniture, equipment, vehicles and buildings.
 
 ---
 
-## Stock Management
+## Who uses this chapter
 
-### What you'll see:
+- **Store keepers and inventory managers** receive, issue and count stock.
+- **Asset managers** register assets, move them, run depreciation and arrange verification.
+- **Finance officers and asset administrators** approve write-offs and disposals.
+- **Audit officers** can read the records.
 
-Open **Stock** from the sidebar. The main screen shows your stock items in a searchable table: item name, category, current quantity, unit, reorder level, and location (store/branch). Items below their reorder level are highlighted in amber.
+## Before you start
 
-`[Screenshot: Stock list with quantity column and low-stock warnings]`
+- You need a store or asset permission. If a button is missing or says "Not permitted", you do not have it.
+- Several steps need a second person. The person who records a stock count cannot approve it. The person who starts a physical verification cannot approve it. The person who requests a write-off cannot approve it.
+- **Two stock screens exist.** The sidebar has both **Stock** (the older register) and **Inventory** (the newer one with approvals, batches, returns and cycle counts). Your office uses one of them as its main stock ledger. Ask your administrator which, and use only that one for a given store (see "Not yet available or limited").
 
-### Receive goods (via scanner or manual)
+---
 
-**Using the barcode scanner (recommended for large deliveries):**
+## Stock and inventory
 
-1. Open the CivitasOne mobile app → **Stock Scanner**.
-2. Tap **Receive Goods**.
-3. Scan the barcode on each item (or on the delivery note if it has a combined barcode).
-4. The app looks up the item and shows its name and description.
-5. Enter the **Quantity** received.
-6. Link it to the **GRN** or **Purchase Order** (search by PO number).
-7. Tap **Confirm**. The stock quantity updates instantly.
+### What you will see
 
-**Manual entry (from the web):**
+Open **Inventory** in the sidebar. The page shows low-stock counts, pending cycle counts and links to **Goods Receipts**, **Stock Issues**, **Low Stock & Reorder**, **Goods Returns**, **Stock Movements Summary** and **Inventory policy**. The older **Stock** menu offers **Stock Items** (all items, levels and valuations) and **Stock Ledger** (all receipts, issues, transfers and adjustments).
 
-1. Open **Stock → Receive**.
-2. Tap **+ Receive Stock**.
-3. Search for the item by name or code.
-4. Enter the **Quantity** received.
-5. Link to the **PO/GRN** if applicable.
-6. Enter the **Batch Number** and **Expiry Date** (if the item has them — e.g. stationery ink, medical supplies).
-7. Tap **Save**. Stock levels update.
+### Add a stock item
 
-### Adjust stock quantity
+1. Open **Stock**, then **Stock Items**, and select the option to add an item (**New Stock Item**). In the newer register use **Inventory**, then **New item**.
+2. Enter the item code (for example STAT-001), name, unit and reorder level.
+3. Save.
 
-If you find a difference during a physical check (items missing, damaged, or extra):
+A reorder level of zero means the item is not watched for low stock.
 
-1. Open the item in the stock list.
-2. Tap **Adjust Quantity**.
-3. Choose the reason: **Physical Count Correction**, **Damaged**, **Expired**, **Transfer**, or **Other**.
-4. Enter the **Adjusted Quantity** (the correct count after checking).
-5. Add a **Remark** explaining the difference.
-6. Tap **Submit for Approval** (stock adjustments need officer approval for audit purposes).
-7. Once approved, the stock record updates.
+### Receive goods
 
-### Check stock levels
+Goods bought through a purchase order are received in two steps. The store checks and accepts the goods (see Chapter 4). The stock then updates automatically from the accepted receipt note. For goods with no purchase order, use a manual entry.
 
-1. Open **Stock** and browse the list, or use the **Search** bar.
-2. Each item shows **Available**, **Reserved** (committed to a project or order), and **Total**.
-3. Items below the **Reorder Level** show an amber **Low Stock** badge.
-4. Tap an item to see its full history: every receipt, issue, adjustment, and current balance.
+To record a manual entry:
 
-> You can set the reorder level for each item. When stock falls below it, the system sends a notification to the store keeper and can automatically generate a draft indent (if your office enables this).
+1. Open **Inventory**, then **New Stock Entry** (or **Stock**, **Stock Ledger**, **New Stock Entry**).
+2. Choose the entry type: **Receipt**, **Issue**, **Transfer** or **Adjustment**.
+3. Pick the date, the **item**, and the store or warehouse. For a transfer pick both the sending and the receiving store.
+4. Enter the quantity and, for a receipt, the rate.
+5. Enter a reason code where asked, a reference number (for example a GRN number) and notes.
+6. Select the post button and confirm (**Post this stock entry?**).
+
+An issue or transfer is refused if the store holds less than you are trying to take out. If a delivery needs a store receipt note, it is signed by the store officer, and the same person cannot sign it twice.
+
+### Check stock levels and low stock
+
+1. Open **Inventory**, then **Low Stock & Reorder**. The page lists items at or below their reorder level with a suggested quantity to order.
+2. Open **Stock Movements Summary** to see totals in and out, adjustments and transfers for a period. You can print it.
+
+The suggested quantity is a guide only. The system raises an alert after goods go out. It does not create a purchase request for you; raise the indent yourself (Chapter 4).
+
+### Count stock and correct differences
+
+1. Record the physical count (a cycle count) for the item and store.
+2. If the difference is small, the adjustment posts automatically. The limit is the larger of 5 per cent of the system quantity or 10 units.
+3. If the difference is larger, the count shows as pending approval. It is listed under **Cycle counts pending approval** on the Inventory stock list. Open it, review it, and a manager approves or rejects it. ⚠ ASSUMPTION — verify the exact approve and reject button labels.
+4. You cannot approve a count you recorded yourself.
+
+A manager can also post a direct adjustment with a reason code.
+
+### Issues, returns and batches
+
+- **Stock Issues** lists goods issued from stores, latest first.
+- **Goods Returns** handles returned or rejected stock. It is checked by quality inspection before restocking or scrapping. Your office can require a second person for this check in **Inventory policy**.
+- Only batches in the "active" state can be issued. Quarantined, recalled, expired or used-up batches are refused.
 
 ---
 
 ## Assets
 
-### What you'll see:
+### What you will see
 
-Open **Assets** from the sidebar. A register of all office assets: asset tag number, name, category (Furniture, IT Equipment, Vehicle, Building, Land, etc.), location, custodian, purchase value, current book value, and status (In Use, Under Repair, Disposed).
+Open **Assets** in the sidebar. The **Asset Register** lists all assets with status and valuation. Other pages include **Depreciation Run**, **Physical Verification**, **Condemnation, Auction & Disposal**, **Asset Lookup**, **Locations**, **Maintenance**, **Fleet Vehicles**, **Insurance** and **Bulk Import**.
 
-`[Screenshot: Asset register with categories and book value column]`
+### Register an asset
 
-### Register a new asset
+1. Open **Assets**, then **Asset Register**, and select **Register asset**.
+2. Enter **Name**, **Asset code**, **Category**, **Type** (Movable, Fixed, Infrastructure or Vehicle), **Acquisition cost (₹)**, **Acquisition date** and **Location**.
+3. Optionally add a barcode or QR code.
+4. Select **Register asset**, enter the **Reason / authorisation**, and confirm.
 
-1. Tap **+ Register Asset**.
-2. Enter the asset details:
-   - **Asset Name** (e.g. "HP LaserJet Printer")
-   - **Category** (IT Equipment, Furniture, Vehicle, etc.)
-   - **Purchase Date** and **Purchase Value**
-   - **Vendor** (where it was bought from)
-   - **Location** (room/branch)
-   - **Custodian** (person responsible for it)
-3. The system generates an **Asset Tag Number** automatically.
-4. If the item has a serial number, enter it in the **Serial Number** field.
-5. Tap **Save**. The asset appears in your register.
-6. Print the asset tag (a barcode label) and stick it on the physical item.
+Afterwards the asset appears as active with book value equal to cost. If your office has not set up asset categories, the page shows "Category setup required". Ask your administrator.
 
-### Depreciate assets
+An asset bought through a purchase order and marked as a fixed asset is registered automatically when the goods are accepted. Check these entries (see "Not yet available or limited").
 
-Depreciation reduces an asset's value in the books each year (because things wear out).
+To add many assets at once, use **Bulk Import**, review the import preview and confirm.
 
-1. Open **Assets → Depreciation**.
-2. Tap **Run Depreciation** for the current year.
-3. The system calculates the depreciation for each asset using the method set for its category (Straight Line or Written Down Value).
-4. Review the results — each row shows the asset, opening value, depreciation amount, and closing book value.
-5. Tap **Post to Accounts**. The depreciation entries go to the General Ledger.
+### Look up an asset by tag
 
-> Depreciation usually runs once at the end of the financial year. Your admin sets the rates for each category (e.g. computers at 40%, furniture at 10%).
+Open **Assets**, then **Asset Lookup**. Type or paste the tag number (or use a connected hardware scanner) to see the asset's details.
+
+### Transfer an asset to another location
+
+1. Open the asset from the register.
+2. In **Asset actions**, select **Transfer**.
+3. Enter **Transfer to location**, **Transfer date** and **Reason for transfer**, then confirm with **Transfer asset**.
+
+Only an active asset can be moved. An asset under maintenance cannot. The asset's new location and a transfer history entry appear. A transfer to another organisation uses **Inter-organisation transfer**.
+
+### Run depreciation
+
+Depreciation is the yearly fall in an asset's value as it wears out.
+
+1. Open **Assets**, then **Depreciation Run**.
+2. Select the run option and confirm with **Run depreciation** (**Run period-end depreciation?**).
+3. The system posts the depreciation to the accounts for the company book (straight line method) and the statutory book.
+
+The system also posts due depreciation by itself on a schedule, so a manual run is only needed if something was missed. If your office has not set the accounting heads for assets, the entries are saved and the posting waits until your administrator sets them. Rates are set per category by your administrator.
 
 ### Verify assets (physical verification)
 
-1. Open **Assets → Verification**.
-2. Tap **+ New Verification Drive**.
-3. Choose what to verify: all assets, a specific location, or a category.
-4. The system generates a checklist.
-5. Visit each location and confirm:
-   - Is the asset physically present? (**Found** / **Not Found**)
-   - Is it in working condition? (**Working** / **Not Working** / **Damaged**)
-6. For each asset, scan its barcode tag (on mobile) or tick it manually.
-7. Tap **Complete Verification**.
-8. The system flags discrepancies: missing items, items in wrong locations, etc.
+1. Open **Assets**, then **Physical Verification**. Select to start a session and confirm with **Create session**.
+2. Choose the date and, if you wish, a location.
+3. For each asset, record its condition and whether it was found at that location.
+4. Submit the session. A different officer approves it. An approved session cannot be changed.
 
-### Dispose of an asset
+The screen records what was found. It does not by itself change an asset's status to "lost" or produce a discrepancy report.
 
-1. Open the asset record.
-2. Tap **Actions → Dispose**.
-3. Choose the **Disposal Method**: Auction, Write Off, Transfer, Scrap.
-4. Enter the **Disposal Date** and **Sale Value** (if auctioned — enter ₹0 for write-offs).
-5. Add the **Reason** for disposal (obsolete, beyond repair, etc.).
-6. Attach any documentation (condemnation report, auction record).
-7. Tap **Submit for Approval**.
-8. Once approved, the asset status changes to **Disposed** and its book value goes to zero.
+### Maintenance and AMC
+
+Open **Assets**, then **Maintenance**, and add a maintenance record by choosing the asset (search by code or name). On an asset page, **Schedule AMC** sets up an annual maintenance plan.
+
+### Condemn and dispose of an asset
+
+1. Open **Assets**, then **Condemnation, Auction & Disposal**.
+2. Record a survey of the asset's condition (good, fair, poor, unserviceable, beyond repair).
+3. Record the committee's recommendation (condemn, repair, continue use or downgrade). A different officer approves it.
+4. If the decision is to condemn, an auction can be opened for that asset. Completing the auction checks the winning bid, retires the asset and raises the sale receipt.
+5. For a write-off without an auction, open the asset and select **Request disposal**, give the reason and proceeds (if any). An approver other than the requester approves it. Then the asset can be disposed, and the gain or loss is worked out as proceeds minus book value.
+
+Direct disposal needs an approved write-off. Without it you will be told that committee approval is required. Some disposals are irreversible and are marked "GFR-irreversible".
 
 ---
 
-## Barcode Scanning
+## Common problems
 
-### What you'll see:
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| Issue or transfer refused | Store holds less than the quantity you entered | Check the balance, correct the quantity, or receive stock first |
+| Receipt for a purchase order does not update stock | The item code is unknown, or no receiving store is set | Ask the store officer to check the item code and the store on the receipt note |
+| Stock looks doubled after a receipt | The same receipt may have been counted by both stock registers | Do not correct it yourself. Report it to your administrator with the receipt number |
+| Cycle count cannot be approved | You recorded it yourself | Ask another manager |
+| Verification session cannot be approved | You created it | Ask another officer |
+| Write-off cannot be approved | You requested it | Ask another approver |
+| "Category setup required" | No asset category is set up | Ask your administrator |
+| Depreciation entries show waiting for accounts | Accounting heads for assets are not set | Ask your administrator to set them |
+| Asset cannot be transferred | It is not active (for example under maintenance) | Finish the maintenance first |
+| A transfer or disposal seems not to have happened | A failed command may not show an error | Open the asset's history to confirm; repeat the step if it is missing |
+| Disposal refused: committee approval required | No approved write-off yet | Request and approve the write-off first |
 
-On the CivitasOne mobile app, there's a **Scanner** option on the home screen (a barcode icon). When you tap it, your phone's camera opens with a scanning frame.
+---
 
-`[Screenshot: Mobile app scanner screen with camera viewfinder and scan frame]`
+## Not yet available or limited
 
-### How to use the mobile scanner
-
-1. Open the CivitasOne app on your phone.
-2. Tap the **Scanner** icon.
-3. Point your camera at the barcode or QR code on the item/asset tag.
-4. Hold steady — the app reads it automatically (you'll hear a beep or feel a vibration).
-5. The item details appear on screen: name, category, location, custodian, and current status.
-6. From here you can:
-   - **Receive** — add incoming stock against a GRN.
-   - **Issue** — record that you're giving the item to someone.
-   - **Verify** — mark it as found during a verification drive.
-   - **View History** — see all movements for this item.
-
-### Tips for scanning
-
-> Hold your phone about 15–20 cm from the barcode. Make sure there's enough light. If the sticker is damaged or faded, you can type the tag number manually instead.
-
-### What barcodes are used for
-
-- **Stock items** — each item type has a barcode. Scanning speeds up receipt and issue.
-- **Asset tags** — each physical asset has a unique barcode label. Scanning identifies the exact asset.
-- **GRN verification** — scan items as they arrive to cross-check against the purchase order.
+- **Two stock registers.** Stock may be recorded in the older Stock register or the newer Inventory register. If both receive the same goods receipt, stock and value can be counted twice. Use one register per store and check the quantity after the first receipts.
+- **Older stock counts skip approval.** A physical count made in the older Stock register changes quantities directly, with no approval. Use the Inventory cycle count where approval is needed. Stock transfers are also not posted to the accounts.
+- **Automatic reordering.** Low-stock is an alert. The system does not raise an indent or purchase order. There is also no stock-take scheduling, ABC classification, or approval step for issues.
+- **Purchase price variance.** Standard costing does not record price variances.
+- **Assets bought through a purchase order.** The automatic registration uses fixed defaults: an IT category, a 5-year life, 20 per cent straight-line depreciation, today's date as the acquisition date, and one asset per item line even when you bought several units. Check each such asset and correct the category, life and date, and tag units separately where needed.
+- **Statutory depreciation rate.** The statutory book uses one fixed rate (25 per cent), not rates by category. The method list has only straight-line and written-down value.
+- **Failed transfers, disposals and depreciation.** If one of these fails behind the scenes, the screen may still show success. Always check the asset's history.
+- **Condemnation committee limits.** The system checks that a different person approves, but does not apply value bands or authority levels under the General Financial Rules. Follow your own delegation rules.
+- **Mobile barcode scanner.** The web screen supports tag lookup by typing, pasting or a hardware scanner. A phone camera scanner and tag printing for stock receipts are not described in the specification. ⚠ ASSUMPTION — verify mobile app availability.
+- **Works handover.** Registering assets from completed works is not confirmed to work. ⚠ ASSUMPTION — verify.
 
 ---
 
 ## Common Questions
 
-**Q: Stock shows a different quantity than what's physically in the store.**
-A: Do a stock adjustment (Stock → item → Adjust Quantity). Choose "Physical Count Correction" and enter the correct number. This goes for approval and creates an audit record.
+**Q: Stock shows a different quantity from what is in the store.**
+A: Record a cycle count for that item. A small difference posts automatically; a larger one waits for a manager's approval. Include a clear reason.
 
-**Q: How do I move stock from one branch to another?**
-A: Open the item → **Transfer**. Choose the destination branch and quantity. The sending branch's stock goes down and the receiving branch's stock goes up once they confirm receipt.
+**Q: How do I move stock between stores?**
+A: Create a stock entry of type Transfer. Choose the sending and receiving stores. The stock leaves the first and reaches the second together.
 
-**Q: An asset tag fell off. How do I print a new one?**
-A: Open the asset record → tap **Print Tag**. Stick the new barcode label on the item.
+**Q: An asset tag came off. How do I get a new one?**
+A: Open the asset and select **Print tag**.
 
-**Q: The depreciation amount looks wrong for an asset.**
-A: Check the asset's category and the depreciation rate set for that category (Admin → Settings → Asset Categories). Also confirm the purchase value and date are correct.
+**Q: The depreciation looks wrong for an asset.**
+A: Check the asset's category, cost, life and acquisition date. For assets registered from a purchase order, these may be the fixed defaults described above.
 
 **Q: We auctioned old furniture. Where do I record the sale amount?**
-A: In the disposal process, choose "Auction" and enter the sale value. The system records the gain or loss and posts it to accounts.
-
-**Q: Can I see all assets assigned to one person?**
-A: Yes — open **Assets** and filter by **Custodian**. Or open the person's employee profile → **Assets** tab.
+A: In the condemnation and auction flow, when you complete the auction; or as **Disposal proceeds** on a direct disposal.
 
 ---
 
-*End of Chapter 8 — Next: [Chapter 9: Small Business](./09-SMALL-BUSINESS.md)*
+*Related chapters: Chapter 3 (Finance), Chapter 4 (Procurement), Chapter 5 (Projects and Grants), Chapter 6 (Establishment), Chapter 10 (Admin and Settings).*

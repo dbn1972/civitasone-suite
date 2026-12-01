@@ -1,6 +1,31 @@
+---
+title: "Chapter 3: HR & Payroll"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - docs/specs/hrms/FRS.md
+  - docs/DEFECT-REMEDIATION-REPORT.md
+  - apps/web/src/app/(app)/hr/service-book/page.tsx
+  - apps/web/src/app/(app)/hr/service-book/_components/ServiceBookView.tsx
+  - apps/web/src/app/(app)/hr/leave/apply/ApplyLeaveForm.tsx
+  - apps/web/src/app/(app)/hr/leave/approvals/LeaveApprovalsPanel.tsx
+  - apps/web/src/app/(app)/hr/payroll/page.tsx
+  - apps/web/src/app/(app)/hr/payroll/[id]/PayrollRunActions.tsx
+  - apps/web/src/app/(app)/hr/payroll/disbursement/BankFileWizard.tsx
+  - apps/web/src/messages/en.json
+---
+
 # Chapter 3: HR & Payroll
 
-> Manage your people — joining, attendance, leave, transfers, salaries, and yearly reviews.
+> Manage your people: joining, attendance, leave, transfers, service records, salaries and yearly reviews.
+
+**Who uses this:** HR officers and HR administrators (employee records, leave rules, attendance, recruitment); reporting officers and managers (leave and appraisals); payroll officers and administrators (monthly salary); finance officers (settlements); and every employee for self-service (own leave, payslips, service book).
+
+**Before you start:** what you see depends on your role. An employee sees only their own record. HR and payroll roles see more. Payroll follows separation of duties: the person who creates a salary run cannot approve it, and the person who approves it cannot release the payment.
 
 ---
 
@@ -8,28 +33,47 @@
 
 ### What you'll see:
 
-Open **HR** from the sidebar. The first screen shows the **Employee Directory** — a searchable list of everyone in your office. Each row shows the person's name, photo (if uploaded), designation, department, and status (Active, On Leave, Deputation, Retired).
+Open **HR** from the sidebar and choose the employee list. It is a searchable list of people in your office, with designation, department and status.
 
 `[Screenshot: Employee directory with search bar and department filter]`
 
 ### Search for someone
 
-1. Type a name, employee ID, or designation in the **Search** bar at the top.
-2. Results filter as you type.
-3. Use the **Department** dropdown to narrow to one team.
-4. Tap a person's row to open their full profile.
+1. Type a name, employee number or designation in the **Search** box.
+2. Use the filters to narrow the list.
+3. Select a person's row to open their profile.
 
 ### View an employee profile
 
-1. Open the person from the directory.
-2. You'll see tabs: **Personal**, **Service**, **Pay**, **Leave**, **Documents**.
-3. **Personal** — name, date of birth, contact, emergency contacts.
-4. **Service** — joining date, current posting, promotion history, transfer history.
-5. **Pay** — current pay level, allowances, bank account.
-6. **Leave** — balances for each leave type.
-7. **Documents** — uploaded ID proofs, appointment orders, etc.
+1. Open the person from the list.
+2. The profile shows personal details, service details, pay setup, leave, and uploaded documents. ⚠ ASSUMPTION — verify the exact tab names on the profile.
+3. Officers with the right permission can **Edit** the profile. New employees are added one at a time with a step-by-step form, or in bulk with an import file.
 
-> You can only see the profiles your role allows. A clerk sees basic info; an HR officer sees everything.
+> Sensitive items such as bank account numbers are hidden unless your role allows you to reveal them, and each reveal is recorded.
+
+---
+
+## Service Book
+
+The service book is the official, dated history of an employee: joining, confirmation, postings, transfers, promotions, increments and similar orders.
+
+### What you'll see:
+
+Open **HR → Service Book**. The title is **Service Book** (for an HR officer) or **My Service Book** (for an employee). The table **Service Book Entries** has these columns: date, event, employee, details, order reference and whether the entry is attested. Event types include Joining, Transfer, Posting, Promotion, Increment, Leave, Deputation, Separation, Confirmation, Suspension and Retirement.
+
+### View an employee's service book
+
+1. Open **HR → Service Book**.
+2. As an HR officer, use **Show one employee's service book** and search by name or employee number. The page then shows **Service Book — <name>**.
+3. Filter by **event type**, or tick **Unattested only** to see entries that nobody has confirmed yet.
+4. Use **Older entries** and **Newer entries** to move through pages. Fifteen rows show per page.
+5. Select **Download service book (PDF)** for a printable copy.
+
+### How entries get added
+
+- Most entries are written **automatically** when something happens: a joining, confirmation, promotion, transfer or increment is recorded elsewhere in HR, and the service book entry follows.
+- The screen is a **read-only register**. There is no button on this screen to type in a new entry or to edit one. If an entry is missing or wrong, ask your HR administrator to correct it through the process that created it. ⚠ ASSUMPTION — verify whether your office can add or edit entries elsewhere.
+- Employees and officers can attest entries. The attest action is not on this screen in the current version; see "Not yet available or limited".
 
 ---
 
@@ -37,35 +81,32 @@ Open **HR** from the sidebar. The first screen shows the **Employee Directory** 
 
 ### What you'll see:
 
-Open **HR → Leave**. You'll see two views depending on your role:
-- **As an employee:** Your own leave balance, a calendar showing your leave days, and a button to apply.
-- **As an approver:** A list of pending leave requests from your team.
-
-`[Screenshot: Leave dashboard with balance cards and calendar view]`
+Open **HR → Leave**. Employees see their own balance and a button to apply. Approvers see leave requests waiting for them. Other leave screens are **Leave balance**, **Leave history**, **Leave approvals** and (for HR) **Allocate leave**.
 
 ### Apply for leave
 
-1. Tap **+ Apply Leave**.
-2. Choose the **Leave Type** from the dropdown (Casual Leave, Earned Leave, Half Pay Leave, etc.).
-3. Pick the **From Date** and **To Date** using the calendar.
-4. If it's a half-day, tick the **Half Day** checkbox and pick Morning or Afternoon.
-5. Type a short **Reason**.
-6. Tap **Submit**. Your request goes to your reporting officer.
-7. You'll see a confirmation: "Leave request submitted."
+1. Open **HR → Leave → Apply for Leave**.
+2. Choose the **Leave Type**.
+3. Choose **Duration**: **Full day(s)**, **First half (half day)**, **Second half (half day)**, or **Short leave**. Half day and short leave are allowed for Casual Leave only.
+4. Pick the **From Date** and **To Date**. The to-date cannot be before the from-date.
+5. Type a **Reason** (at least 20 characters).
+6. Check the line that says how many days will be debited from your balance.
+7. Select **Submit Leave Request**. You will see "Leave request submitted for approval."
+
+> If you have no balance for that leave type you will see "Insufficient balance". If your account is not linked to an employee record, ask HR to link it. If you are offline, the request is kept and sent when you reconnect.
 
 ### Approve or reject leave (for approvers)
 
-1. Open **HR → Leave → Pending Approvals**.
-2. Tap the request to view the details — who, what type, how many days, and reason.
-3. Check the person's leave balance shown on the side.
-4. Tap **Approve** or **Reject**. If rejecting, you must add a reason.
-5. The employee gets a notification of your decision.
+1. Open **HR → Leave → Leave approvals**. The list is titled **Pending Leave Approvals**.
+2. Read the request: employee, leave type, dates, days and reason.
+3. Select **Approve** or **Reject**, add your remarks, and confirm. A reason is needed for rejection.
+4. Approved unpaid leave reduces that month's salary automatically.
 
-### Check your leave balance
+### Check a leave balance
 
-1. Open **HR → Leave**.
-2. Your balance cards appear at the top: one card per leave type (e.g. CL: 8 remaining, EL: 15 remaining).
-3. Tap any card to see the breakdown — how many were earned, used, and lapsed.
+1. Open **HR → Leave → Leave balance**.
+2. Employees see their own. HR officers choose an employee first.
+3. Each leave type shows days entitled, used and remaining. **Print / Save as PDF** gives a copy.
 
 ---
 
@@ -73,31 +114,26 @@ Open **HR → Leave**. You'll see two views depending on your role:
 
 ### What you'll see:
 
-Open **HR → Attendance**. A monthly calendar view shows each day colour-coded: green (present), red (absent), blue (leave), grey (holiday/weekend).
+Open **HR → Attendance**. A monthly view shows each day as present, absent, on leave or holiday.
 
-`[Screenshot: Attendance calendar with colour-coded days]`
+### Check in from the mobile app
 
-### GPS check-in (for field or mobile users)
+1. Open the CivitasOne mobile app and select **Check In**.
+2. Allow location access. Your location is captured.
+3. Complete any photo check your office has set up.
+4. Check out at the end of the day in the same way. See the Mobile App chapter.
 
-1. Open the CivitasOne mobile app.
-2. Tap **Check In** on the home screen.
-3. Allow location access when asked. Your GPS location is captured.
-4. Take a selfie when prompted (this confirms it's you).
-5. Tap **Submit**. You'll see: "Checked in at [time]."
-6. At the end of your day, repeat the process with **Check Out**.
+> Your office may mark a boundary around the office. Checking in from outside it may need a regularisation request.
 
-> Your office may have a "geo-fence" — a boundary around the office. If you check in from too far away, you'll see a warning and may need to apply for regularisation.
+### Request attendance regularisation
 
-### Mark attendance regularisation
+1. Open **HR → Attendance → Attendance Regularisation**.
+2. Raise a request for the date, with the correct status and a short reason. Employees raise their own; managers can raise for their team.
+3. An HR officer approves or rejects it. The page shows the counts of pending, approved and rejected requests.
 
-If you forgot to check in, or the system marked you absent by mistake:
+⚠ ASSUMPTION — verify the button label for raising a request.
 
-1. Open **HR → Attendance → Regularisation**.
-2. Tap **+ Request Regularisation**.
-3. Pick the **Date** that needs correcting.
-4. Choose the correct status: **Present**, **Work from Home**, **On Duty (field)**.
-5. Add a short **Reason** (e.g. "Biometric not working" or "Was on field duty").
-6. Tap **Submit**. Your supervisor approves or rejects it.
+> After HR locks a month's attendance, that month can no longer be changed.
 
 ---
 
@@ -105,189 +141,129 @@ If you forgot to check in, or the system marked you absent by mistake:
 
 ### What you'll see:
 
-Open **HR → Payroll**. The main screen shows payroll runs — each row is a month, showing the status (Draft, Processing, Approved, Paid) and the total amount.
+Open **HR → Payroll**. **Payroll Runs** lists one row per month with the period, employees, gross pay, net pay and status. A run moves through five steps shown at the top: **Data Lock, Calculate, Review, Approve, Disburse**.
 
-`[Screenshot: Payroll runs list with monthly rows and status badges]`
+### Create a monthly payroll run
 
-### Run monthly payroll
+1. Select **Create Payroll Run**.
+2. Choose the **Month** and **Year**, enter the **Run No.** and choose the **Pay Structure**.
+3. If a run already exists for that month the screen warns that you may pay people twice. Do not continue unless you are sure.
+4. Select **Create Run**, then **Create run** to confirm.
+5. The system works out one salary slip for every eligible employee, using their pay setup, attendance and leave. Unpaid leave days reduce the pay.
+6. Open the run to review the totals. Employees with a problem (for example no PAN, no bank account or a wrong IFSC code) are flagged in a panel; fix these first, because their credit may fail or tax may be deducted at a higher rate.
 
-1. Tap **+ New Payroll Run**.
-2. Pick the **Month and Year** (e.g. June 2025).
-3. The system calculates salaries for all active employees based on their pay structure, attendance, and leave (LOP days reduce the salary automatically).
-4. You'll see a summary: total gross, total deductions, and net payable.
-5. Review the list — tap any employee's name to see their individual breakdown.
-6. If everything looks correct, tap **Submit for Approval**.
-7. An authorised officer reviews and taps **Approve**.
+### Approve and release
 
-### Generate pay slips
+1. A different officer from the one who created the run opens it and selects **Approve Run**, adds remarks and confirms. You will see "You created this run, so a different approver must approve it" if you try your own.
+2. A third officer (not the approver) selects **Disburse Run** and confirms. This is final: the run can no longer be changed, reverted or disbursed again.
+3. If a run fails, a payroll administrator can select **Revert to Draft** and correct it. This works only before money is sent.
 
-1. Open the approved payroll run.
-2. Tap **Generate Payslips**.
-3. The system creates a PDF slip for each employee.
-4. To view one: tap the employee's name → **View Payslip**.
-5. To send all: tap **Email Payslips** — each person gets theirs by email.
+### Payslips
 
-### Generate bank file
+- **Employees:** open **HR → Payroll → My payslips** to see your own slips.
+- **Payroll officers:** open **HR → Payroll → Salary slips** and choose a person and month to view or print a slip.
 
-1. Open the approved payroll run.
-2. Tap **Generate Bank File**.
-3. Choose your bank's format (NEFT, custom format, etc.).
-4. Tap **Download**. You'll get a file to upload to your bank's portal for salary transfer.
+### Bank file
 
-> The bank file includes each employee's account number, IFSC, and net salary. Double-check bank details are up to date before generating.
+1. Open **HR → Payroll → Disbursement**. A wizard guides you: **Select Period, Preview File, DSC Check, Download**.
+2. Choose an approved or paid **Payroll Run** and the **Bank File Format** (NEFT / RTGS CSV or NACH credit).
+3. Preview the file, complete the digital signature check if your office uses one, then download it for your bank portal.
 
----
-
-## Recruitment
-
-### What you'll see:
-
-Open **HR → Recruitment**. A board view shows open vacancies as cards, with columns for each stage: **Draft**, **Published**, **Applications**, **Shortlisted**, **Interviewed**, **Offered**, **Joined**.
-
-`[Screenshot: Recruitment board with vacancy cards moving through stages]`
-
-### Post a vacancy
-
-1. Tap **+ New Vacancy**.
-2. Enter the **Post Title** (e.g. "Junior Clerk"), **Department**, and **Number of Posts**.
-3. Add the **Qualifications** and **Experience** required.
-4. Set the **Last Date** to apply.
-5. Tap **Publish**. The vacancy appears on the public careers page (if enabled) and moves to the Published column.
-
-### Receive and review applications
-
-1. Open the vacancy card.
-2. Tap the **Applications** tab. Each application shows the candidate's name, qualifications, and attached resume.
-3. Tap an application to read the full details.
-
-### Shortlist candidates
-
-1. In the application list, tick the candidates you want to move forward.
-2. Tap **Move to Shortlist**.
-3. Optionally send them a notification (email or SMS) about the next step.
+> Check bank details before you generate the file. A wrong account or IFSC code sends salary to the wrong place or fails the credit.
 
 ---
 
-## Training
+## Transfer and Promotion
 
 ### What you'll see:
 
-Open **HR → Training**. A list of training programmes — each showing title, dates, trainer, and number of nominees.
+Open **HR → Transfer** or **HR → Promotion**. Each is a list of orders with the employee, from and to details and status.
 
-`[Screenshot: Training list with upcoming and past programmes]`
+### Raise a transfer or promotion
 
-### Schedule a training programme
+1. Open the list and start a new transfer or promotion (button label ⚠ ASSUMPTION — verify).
+2. Choose the employee, the new posting or designation, and the effective date.
+3. Submit it for approval. For many posts the system raises an eOffice file; the decision comes back to the record.
+4. After approval a transfer order is issued, and the employee is relieved and then joins. The service book is updated.
 
-1. Tap **+ New Training**.
-2. Enter the **Title**, **Description**, **Start Date**, **End Date**, and **Venue** (or "Online").
-3. Add the **Trainer** name and contact.
-4. Set the **Maximum Participants** if there's a limit.
-5. Tap **Save**.
-
-### Nominate employees
-
-1. Open the training programme.
-2. Tap **+ Nominate**.
-3. Search for and select the employees you want to nominate.
-4. Tap **Confirm**. They'll get a notification about the training.
-
-### Track completion
-
-1. Open the training programme after it's done.
-2. Tap **Mark Attendance**.
-3. Tick who attended and who didn't.
-4. Tap **Save**. Their training records update automatically.
+> A rejected file leaves the record unchanged.
 
 ---
 
-## APAR (Annual Performance Appraisal)
+## Recruitment, Training and Appraisal (APAR)
 
-### What you'll see:
+### Recruitment
 
-Open **HR → APAR**. A list shows all appraisal records for the current year. Each row shows the employee name, appraisal year, and current stage (Self-Assessment, Reporting Officer, Reviewing Officer, Accepting Authority).
+Open **HR → Recruitment**. It lists vacancies. HR users create one with the new-vacancy button. In government offices a public vacancy normally needs an approved requisition first. Applications, shortlisting and offers follow on the vacancy; offers need a competent authority to approve. ⚠ ASSUMPTION — verify stage names on screen.
 
-`[Screenshot: APAR list with stage indicators]`
+### Training
 
-### Initiate an APAR
+Open **HR → Training**. HR creates a programme (title, dates, venue, trainer), nominates employees and records who attended.
 
-1. Tap **+ Initiate APAR**.
-2. Pick the **Appraisal Year** and the **Employee**.
-3. The system creates a blank APAR form and sends it to the employee for self-assessment.
+### Annual Performance Appraisal Report (APAR)
 
-### Fill the self-assessment (as an employee)
-
-1. Open your APAR from the notification or from **HR → APAR → My Appraisals**.
-2. Fill in your **KRAs** (Key Result Areas) and how you performed against each.
-3. Add any training attended, special achievements, or difficulties.
-4. Tap **Submit to Reporting Officer**.
-
-### Review and grade (as reporting/reviewing officer)
-
-1. Open the APAR from **HR → APAR → Pending Reviews**.
-2. Read the employee's self-assessment.
-3. Enter your assessment and the **Overall Grading**.
-4. Tap **Submit to Reviewing Officer** (or **Submit to Accepting Authority** if you're the reviewer).
-
-### Accept (as accepting authority)
-
-1. Open the APAR from your pending list.
-2. Review all assessments.
-3. Tap **Accept** to finalise, or **Return** with remarks if changes are needed.
-4. Once accepted, the APAR is locked and becomes part of the service record.
+1. Open **HR → APAR**. The screen shows each record's stage: self-appraisal, reporting officer, reviewing officer, accepting authority.
+2. HR selects **+ Initiate APAR**, chooses the employee and **Appraisal Period**, and names the **Reporting Officer**, **Reviewing Officer** and **Accepting Authority**. These must be different people, and the employee cannot be their own officer.
+3. The employee writes the self-appraisal and selects **Submit Self-Appraisal**.
+4. Each officer in turn adds their review on the same screen and passes it on.
+5. After the accepting authority closes it, the APAR is finalised and appears in the service record.
 
 ---
 
-## Transfer & Promotion
+## Leaving Service
 
-### What you'll see:
+Open **HR → Retirement** to see upcoming retirements and the separation register. For a person who leaves, payroll prepares a **Full & Final Settlement** (last salary, gratuity, leave encashment and arrears). It goes from draft to manager approval to finance approval to payment. Use the breakdown on the settlement card to check each part before approving.
 
-Open **HR → Transfer/Promotion**. A list of orders — each showing the employee, type (Transfer/Promotion), from/to posting, and status.
+---
 
-`[Screenshot: Transfer orders list with status badges]`
+## Common problems
 
-### Initiate a transfer
+| What you see | What it means | What to do |
+|---|---|---|
+| Cannot apply for leave: no employee record linked | Your login is not linked to an employee | Ask HR to link your account |
+| "Insufficient balance" | Not enough days of that leave type | Choose another type or ask HR to allocate leave |
+| Half day not offered | Half day is Casual Leave only | Pick Casual Leave or a full day |
+| Leave stays pending | Your reporting officer has not decided | Contact the approver; HR can reassign |
+| Rows show "Unknown employee" and cannot be decided | Employee details failed to load | Refresh the page and try again |
+| "A run already exists for this month" | Duplicate payroll run | Open the existing run; do not create another |
+| Cannot approve or disburse a run | You created or approved it | A different officer must do that step |
+| An employee is flagged in the run | Missing PAN, bank account or IFSC | Correct the employee record, then recalculate |
+| Attendance month cannot be edited | HR has locked that month | Ask HR to unlock it |
+| Service book entry missing | Entries come from recorded events | Check that the joining, transfer or promotion was actually completed |
 
-1. Tap **+ New Transfer**.
-2. Search for and select the **Employee**.
-3. Enter the **From** posting (auto-filled from their current posting) and **To** posting.
-4. Pick the **Effective Date**.
-5. Attach the transfer order document (if available).
-6. Tap **Submit for Approval**.
-7. The request follows your office's approval chain (typically goes through an eOffice file for higher posts).
+---
 
-### Initiate a promotion
+## Not yet available or limited
 
-1. Tap **+ New Promotion**.
-2. Select the **Employee**.
-3. Enter the new **Designation** and **Pay Level**.
-4. Pick the **Effective Date**.
-5. Attach the promotion order.
-6. Tap **Submit for Approval**.
-
-> For transfers and promotions that need eOffice routing, the system automatically creates a file and attaches the order as a note. You'll see a link to the eOffice file in the record.
+- **Service book cannot be edited from its screen.** It is a read-only register, and attesting an entry is not available there yet. Corrections go through HR.
+- **Pay from the official 7th Pay Commission table is not ready.** The pay matrix in the system is a temporary stand-in and is not official. Annual increments by the matrix are switched off until the real table is loaded. Fix pay amounts by hand and check them. IDA and university (UGC) pay scales are not available.
+- **Postings and transfers do not change pay or the drawing officer automatically.** After a transfer is completed, update the pay setup and DDO yourself.
+- **Gratuity may differ by route.** The payroll settlement, the HR settlement and the establishment office can give different gratuity figures for the same person. Check the figure with your accounts officer before paying.
+- **Payroll run status reports.** The "paid" and "cancelled" run states exist in the database but a run does not reach them. Rely on "disbursed".
+- **Pay rule packs only change labels.** Choosing a pack for your office type does not change how pay is worked out.
+- **Section 8 pay template is not loaded** by default.
 
 ---
 
 ## Common Questions
 
-**Q: I applied for leave but it still shows "Pending." How long does approval take?**
-A: It depends on your reporting officer. If it's been more than 2 days, you can send a reminder from the leave request screen (tap **Send Reminder**).
-
-**Q: My attendance shows "Absent" but I was working from home.**
-A: Apply for a Regularisation (HR → Attendance → Regularisation) and select "Work from Home" as the reason.
+**Q: My attendance shows Absent but I worked from home.**
+A: Raise an attendance regularisation request for that date and give the reason.
 
 **Q: Payroll shows the wrong salary for an employee.**
-A: Check their pay structure (HR → employee profile → Pay tab). If an allowance changed, update it there before re-running payroll for that month.
+A: Check their pay setup on the employee profile and the pay structure used for the run. Correct it, then recalculate before approving.
 
 **Q: Can I run payroll for just one person?**
-A: Yes — when creating a payroll run, use the **Filter** to select a single employee or department.
+A: ⚠ ASSUMPTION — verify. The run is created for a pay structure; use an off-cycle run for a single person if your office has it enabled.
 
-**Q: The APAR form is stuck at "Reporting Officer" stage.**
-A: The reporting officer hasn't submitted their assessment yet. Send them a reminder or contact HR admin to re-assign if needed.
+**Q: The APAR is stuck at the Reporting Officer stage.**
+A: That officer has not submitted. Contact them, or ask HR to reassign.
 
-**Q: How do I see an employee's complete service history?**
-A: Open their profile → **Service** tab. It shows every posting, transfer, and promotion since joining.
+**Q: How do I see someone's full service history?**
+A: Open **HR → Service Book** and search for the employee.
 
 ---
+
+**Related chapters:** [Finance](./02-FINANCE.md) (salary payment and journals), [Establishment](./06-ESTABLISHMENT.md), [Mobile App](./11-MOBILE-APP.md), [Glossary](./12-GLOSSARY.md).
 
 *End of Chapter 3 — Next: [Chapter 4: Procurement](./04-PROCUREMENT.md)*

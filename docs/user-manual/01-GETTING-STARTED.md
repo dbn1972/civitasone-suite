@@ -1,3 +1,16 @@
+---
+title: "Chapter 1: Getting Started"
+doc_type: manual
+status: draft
+owner: Platform Docs
+segments: []
+version: 1.1.0
+last_updated: 2026-12-01
+grounded_in:
+  - apps/web/src/app/(app)/setup
+  - docs/specs/identity/FRS.md
+---
+
 # Chapter 1: Getting Started
 
 > Everything you need to go from "I just got my login" to "I know my way around."
