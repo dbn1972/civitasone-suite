@@ -1,7 +1,7 @@
 ---
 title: "Pricing and Edition Catalogue (Draft Proposal)"
 doc_type: reference
-status: draft-proposal
+status: draft
 owner: Product / Commercial (sign-off: Owner)
 segments: [govt_dept, psu, section8, msme]
 version: 0.1

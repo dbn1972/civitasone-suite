@@ -1,6 +1,6 @@
 ---
 title: "Tenant Onboarding Playbook"
-doc_type: howto
+doc_type: how-to
 status: draft
 owner: Product / Platform (customer-facing timeline is a ⚠ PROPOSAL pending owner sign-off)
 segments: [govt_dept, psu, section8, msme]

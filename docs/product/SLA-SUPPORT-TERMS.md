@@ -1,7 +1,7 @@
 ---
 title: "SLA and Support Terms (Draft Proposal)"
 doc_type: reference
-status: draft-proposal
+status: draft
 owner: Product / Commercial (sign-off: Owner, SRE Lead, Legal)
 segments: [govt_dept, psu, section8, msme]
 version: 0.1
@@ -41,7 +41,7 @@ Platform SLO targets come from Charter section 28 / `SLO-SLI-RUNBOOKS.md` sectio
 | Service level | ⚠ PROPOSED availability | Status | Applies to |
 |---|---|---|---|
 | **Pilot / UAT** | **None. Best effort, no SLA, no credits.** | Current reality | All tenants on the single-host pilot |
-| **Standard** (shared pool, multi-AZ) | 99.5% ⚠ PROPOSAL | **target (not yet met in pilot)**; needs multi-AZ DB and 2+ app nodes | `section8`, `msme` (shared pool) |
+| **Standard** (shared pool, multi-AZ) | 99.5% ⚠ PROPOSAL | **target (not yet met in pilot)**; needs multi-AZ DB and 2+ app nodes | `section8`, `msme` (not sellable until activated) (shared pool) |
 | **Business** (shared pool, HA + PITR) | 99.9% ⚠ PROPOSAL (Charter core) | **target (not yet met in pilot)**; needs Phase B HA | `section8`, `govt_small_office`, `govt_dept` on pool |
 | **Enterprise** (dedicated / silo) | 99.95% ⚠ PROPOSAL (Charter enterprise) | **target (not yet met in pilot)**; needs RDS Multi-AZ per tenant | `psu`, `govt_dept` on silo |
 | **Sovereign** | Set per contract | Tier does not exist | Central govt / strategic PSU |
