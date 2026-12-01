@@ -33,6 +33,8 @@ grounded_in:
 
 ## Purpose
 
+Note: DOC-STANDARD names FRS files FRS-<MODULE>.md under docs/specs/<module>/; this file is a deliberate consolidated multi-service exception for platform infrastructure.
+
 This document is a single reference for eight platform-level services that had no FRS: `adapters`, `install`, `location`, `metadata`, `plugin`, `policy`, `queue`, `theme`. Each section was written from the service's own code (routes, `topics.ts`, `worker.ts`, migrations), not from its name. Readers are platform engineers, module owners that call these services, and reviewers who need an honest picture of what is real, thin, or unwired.
 
 ## Scope
@@ -235,7 +237,7 @@ Role names are per-service string lists checked with `requireRole`; there is no 
 
 ## 7. queue-service (message-bus abstraction and ops surface)
 
-**Purpose and honest characterisation.** This is primarily a library. `src/app.ts` states the service is "bus-only infrastructure": it owns no domain entities and applies no writes; domain services embed `@civitasone/queue` (about 68 `package.json` files reference it) and run their own workers (`queue-service/src/app.ts:12-19`). The HTTP process is an observability surface.
+**Purpose and honest characterisation.** This is primarily a library. `src/app.ts` states the service is "bus-only infrastructure": it owns no domain entities and applies no writes; domain services embed `@civitasone/queue` (about 70 `package.json` files reference it) and run their own workers (`queue-service/src/app.ts:12-19`). The HTTP process is an observability surface.
 
 **HTTP capabilities.** Three read-only authenticated routes (verified bearer or `x-internal` plus `INTERNAL_SERVICE_SECRET`): `GET /v1/queue/status` (driver, health, `mode: "bus-only"`), `/v1/queue/drivers` (active driver, supported `memory|sqs|rabbitmq`, memory forbidden in production), `/v1/queue/ops` (endpoint catalogue) (`app.ts:61-100`). Per-actor rate limit 300/min, ops paths excluded (`app.ts:36-41`). `/health`, `/ready`, `/metrics` come from `registerOpsRoutes`. Gateway maps `/api/v1/queue` to :3030 with upstream path `/v1/queue` (`registry.ts:129`); PM2 process `queue` (`ecosystem.config.js:766`).
 
@@ -248,7 +250,7 @@ Role names are per-service string lists checked with `requireRole`; there is no 
 - FR-QUE-005 Tenant context for consumers: `subscribe` is decorated so every handler runs inside the message tenant's RLS context (`bus.ts:1500-1511`).
 - FR-QUE-006 `createQueueClient()` / `wrapQueueAsClient`: a second, higher-level `QueueClient` facade (`index.ts`, `client-bridge.ts`, `types.ts`).
 
-**Data owned.** None. The header comment in `bus.ts:1-10` still says "Tables owned: queue_messages, queue_consumers, queue_dead_letters"; there is no `migrations/` directory in the service, so this is stale.
+**Data owned.** None. The header comment in `index.ts:5` still says "Tables owned: queue_messages, queue_consumers, queue_dead_letters"; there is no `migrations/` directory in the service, so this is stale.
 
 **Segment relevance.** None.
 
@@ -334,7 +336,7 @@ Role names are per-service string lists checked with `requireRole`; there is no 
 | Gateway ABAC enforcement defaults to off | partial | `services/gateway-service/src/policy-check.ts:20` |
 | Break-glass is request-only | partial | `services/policy-service/src/modules/bindings/routes.ts:74` |
 | Policy-documents module has no UI caller found | partial | `services/policy-service/src/modules/policies/routes.ts` |
-| queue-service header claims owned tables that do not exist; Kafka client throws | stale doc / stub | `services/queue-service/src/bus.ts:1-10`, `adapters/kafka.ts` |
+| queue-service header claims owned tables that do not exist; Kafka client throws | stale doc / stub | `services/queue-service/src/index.ts:5`, `adapters/kafka.ts` |
 | Public lead-capture rate limit is per-pod; gateway rule listed as follow-up | partial | `services/metadata-service/src/modules/forms/rate-limit.ts` |
 | location writes for road/spatial/cadastral/land/infra/markers lack entries in `EVENTS` | partial | `services/location-service/src/topics.ts` |
 
