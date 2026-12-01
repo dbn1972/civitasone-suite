@@ -43,7 +43,7 @@ Minimum versions are constants in `install.sh:45-48`; checks are in `preflight_o
 | `curl`, `openssl`, `jq`, `git` | present | FAIL if missing |
 | Docker | 24.0.0 (`MIN_DOCKER_VERSION`), daemon running | FAIL |
 | Docker Compose v2 | 2.20.0 (`MIN_COMPOSE_VERSION`) | missing is FAIL, too old is WARN |
-| Node.js | 20.0.0 (`MIN_NODE_VERSION`) | FAIL. Needed on the host because migrations run `node scripts/dev/migrate-all.mjs` |
+| Node.js | 20.0.0 (`MIN_NODE_VERSION`) | FAIL. Needed on the host because migrations run `node scripts/dev/migrate-all.mjs`. Note: `package.json` declares `engines.node` >=22.0.0; `install.sh` only enforces 20.0.0 (`install.sh:48`). Use Node 22+. |
 | `psql` client | any | WARN only (used for validation) |
 | `kubectl` and Helm 3 | Helm 3.12.0 (`MIN_HELM_VERSION`) | **Helm mode only**; failure aborts |
 
@@ -135,7 +135,7 @@ curl -sf http://localhost:3000 >/dev/null && echo web ok   # use your WEB_PORT
 Known installer caveats still present (the earlier defects D-1, D-2, D-3, D-5, D-6 listed in INSTALL-GUIDE section 4.9 are **fixed**):
 
 - **D-4, Keycloak probe and URL.** The readiness probe and the printed "Keycloak Admin" address use `localhost:8180` (with `8080` as a fallback, which is the gateway). The production compose does not necessarily publish Keycloak on 8180, so that check can pass or fail for the wrong reason and the printed URL may be unreachable. Check Keycloak with `docker compose ... exec keycloak ...` or your reverse proxy instead.
-- **D-7, stale text.** Some messages still say "33 services". The compose file defines roughly 70 containers; the installer's actual counts are derived from the compose file.
+- **Stale service counts (not an installer defect).** Counts such as "33 services" may remain in the README and some older docs; the installer itself derives counts from `docker compose config --services` (`install.sh:798-800`), with no hard-coded count.
 - The summary suggests `./scripts/ops/validate-install.sh` (it exists in the repo); `./install.sh --validate` is the installer's own check.
 
 ## 8. Secrets and configuration
