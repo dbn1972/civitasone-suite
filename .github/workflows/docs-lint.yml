@@ -1,0 +1,69 @@
+name: Docs Lint
+
+# Docs enforcement per docs/standards/CONTRIBUTING-DOCS.md sections 6-7.
+# Only frontmatter-lint can fail; staleness and vale are advisory.
+# NOTE: do NOT register this workflow as a required status check.
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  frontmatter-lint:
+    name: Front-matter lint (changed docs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+      - name: Lint front-matter of PR-changed docs
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -eu
+          if [ -z "${BASE_REF:-}" ]; then
+            echo "No PR base (manual run): nothing to lint."
+            node scripts/docs/lint-frontmatter.mjs
+            exit 0
+          fi
+          # Added/modified/renamed docs only (deleted files excluded).
+          git diff --name-only --diff-filter=AMR "origin/${BASE_REF}...HEAD" -- 'docs/*.md' 'docs/**/*.md' > changed-docs.txt
+          cat changed-docs.txt
+          xargs -r -a changed-docs.txt node scripts/docs/lint-frontmatter.mjs
+
+  staleness:
+    name: Staleness report (advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+      - run: node scripts/docs/staleness-report.mjs
+
+  vale:
+    name: Vale prose lint (advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      # vale-cli/vale-action (formerly errata-ai/vale-action) v3.0.0
+      - uses: vale-cli/vale-action@518a9136acc6e6668ce7c00d367051e0941e87ff
+        with:
+          files: docs
+          fail_on_error: false
+          reporter: github-check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

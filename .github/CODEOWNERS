@@ -10,3 +10,10 @@ infra/ @civitasone/platform
 services/finance-service/ @civitasone/finance-team
 services/hrms-service/ @civitasone/hr-team
 services/procurement-service/ @civitasone/procurement-team
+
+# Documentation ownership (docs enforcement, CONTRIBUTING-DOCS 4.2).
+# TODO: reassign to real docs/compliance teams when they exist; @dbn1972 is a
+# placeholder (main is unprotected, so this only auto-requests review).
+/docs/ @dbn1972
+/docs/standards/ @dbn1972
+/docs/compliance/ @dbn1972
