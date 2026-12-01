@@ -75,11 +75,14 @@ beforeEach(clean);
 afterEach(() => { delete process.env.TENANT_PROFILES_ENABLED; });
 
 describe("migration 0062", () => {
-  it("relabels small_office, adds section8, leaves rule_packs / default_modules and govt untouched", async () => {
+  it("relabels small_office, adds section8, leaves default_modules and govt untouched", async () => {
     const [so] = await sqlClient`SELECT label, rule_packs, default_modules FROM composition.org_profile WHERE code = 'small_office'`;
     expect(so!.label).toBe("Small business / MSME");
     expect(so!.default_modules).toHaveLength(10); // composition.test.ts depends on this
-    expect((so!.rule_packs as Record<string, string>).audit_profile).toBe("fcra_12a_80g"); // display label kept
+    // 0065 later cleared the stale Section-8/FCRA labels from the MSME profile
+    const rp = so!.rule_packs as Record<string, string>;
+    expect(JSON.stringify(rp)).not.toMatch(/fcra|grants_donations|12a_80g/i);
+    expect(rp.audit_profile).toBe("statutory_gst");
     const s8 = await sqlClient`SELECT code FROM composition.org_profile WHERE code = 'section8'`;
     expect(s8).toHaveLength(1);
     const bundles = await sqlClient`SELECT code FROM composition.module_bundle WHERE code IN ('section8','small_office','psu')`;
