@@ -70,7 +70,7 @@ The two are unrelated except by name and by one wiring fact: the gateway proxies
 
 ## Module overview
 
-catalogue-service is a real, substantial service, not a stub: about 1,800 lines of route code across 14 route files, 9 migrations, and 16 test files plus an integration test under `services/catalogue-service/tests`. It follows the platform command pattern: mutating endpoints return `202` after enqueueing a command (for example `catalogue.product.create`), a worker consumes it, writes in a transaction and emits an outbox event (`services/catalogue-service/src/topics.ts`, `src/worker.ts`). Reads are synchronous. It was built against the Bharat Sampark requirements QP-001, QP-002 and PC-001..PC-008 (`docs/BHARAT-SAMPARK-RTM.md:130,204-210`; PC-005 and PC-008 rows not individually read - ⚠ ASSUMPTION - verify).
+catalogue-service is a real, substantial service, not a stub: 14 route files, 9 migrations, and 16 test files plus an integration test under `services/catalogue-service/tests`. It follows the platform command pattern: mutating endpoints return `202` after enqueueing a command (for example `catalogue.product.create`), a worker consumes it, writes in a transaction and emits an outbox event (`services/catalogue-service/src/topics.ts`, `src/worker.ts`). Reads are synchronous. It was built against the Bharat Sampark requirements QP-001, QP-002 and PC-001..PC-008 (`docs/BHARAT-SAMPARK-RTM.md:130,204-210`; PC-005 and PC-008 rows not individually read - ⚠ ASSUMPTION - verify).
 
 Upstream: billing-service (rate change requests). Downstream: portals, chatbot and field apps via the public projection (`services/catalogue-service/src/modules/products/public-routes.ts`); CRM/helpdesk eligibility needs are listed as wanted in the RTM (`docs/BHARAT-SAMPARK-RTM.md:237,248`) but no caller was verified here.
 
@@ -114,8 +114,8 @@ Note: `catalogue_admin` is in the approver sets, so approval authority overlaps 
 ### FR-CAT-003: Product lifecycle state (PC-002)
 
 - **Main flow:** `POST /products/:id/lifecycle` records a transition; `GET` returns history. Emits `catalogue.product_lifecycle.changed`.
-- **Alternate / error flows:** invalid transition rejected (see BRL-CAT-002; vocabulary question in Gaps).
-- **Postcondition:** a `product_lifecycle` row with `effective_from`.
+- **Alternate / error flows:** invalid transition -> 422 `INVALID_LIFECYCLE_TRANSITION` (see BRL-CAT-002). With no history the first row must be `active`; self-transitions are rejected. `GET` also returns `allowedNextStates`.
+- **Postcondition:** a `product_lifecycle` row (states `active`, `sunset`, `closed_to_new_business`, `retired`) with `effective_from`. The route validates with `validateLifecycleTransition` over `PRODUCT_LIFECYCLE_STATES`.
 - **Source (path):** `services/catalogue-service/src/modules/products/lifecycle-routes.ts:27-70`, `src/modules/products/lifecycle-domain.ts`
 
 ### FR-CAT-004: Regulatory metadata and expiry watch (PC-003)
@@ -164,7 +164,7 @@ Note: `catalogue_admin` is in the approver sets, so approval authority overlaps 
 ### FR-CAT-012: Public (read-optimised) projection (PC-007)
 
 - **Main flow:** `GET /v1/catalogue/public/products` (paged, `limit` max 200, optional `category`) and `/public/products/:id` return a trimmed projection of publishable products, cached per tenant.
-- **Publishable means:** current lifecycle `active` AND an `approved` version exists (BRL-CAT-005).
+- **Publishable means:** the product's current row in `catalogue.product_lifecycle` is in state `active` AND an `approved` version exists (BRL-CAT-005). This is NOT the legacy `products.lifecycle_status` column; nothing links that column to the lifecycle table, so a product created `draft` with no lifecycle row is never public.
 - **Source (path):** `services/catalogue-service/src/modules/products/public-routes.ts:1-155`
 
 ### FR-CAT-013: Inbound billing rate change request
@@ -179,10 +179,10 @@ Note: `catalogue_admin` is in the approver sets, so approval authority overlaps 
 | ID | Rule | Source (path) |
 |---|---|---|
 | BRL-CAT-001 | Every table has RLS on `tenant_id = current_setting('app.tenant_id')` with matching WITH CHECK; the tenant hook sets the GUC per request | `services/catalogue-service/migrations/0001_catalogue_foundation.sql`, `migrations/0004_governance_lifecycle_regulatory_crosssell.sql`, `src/app.ts` (`createTenantTxHook`) |
-| BRL-CAT-002 | Governed lifecycle: draft -> submitted -> (approved or draft); approved -> active; active <-> suspended; active/suspended -> retired; retired -> closed_to_new (terminal) | `services/catalogue-service/src/modules/products/lifecycle-domain.ts:1-37` |
+| BRL-CAT-002 | `product_lifecycle` machine: first row must be `active` (`INITIAL_LIFECYCLE_STATE`); active -> {sunset, closed_to_new_business, retired}; sunset -> {active, closed_to_new_business, retired}; closed_to_new_business -> retired; retired terminal; self-transition rejected. The state list mirrors the DB CHECK in migration 0004 | `services/catalogue-service/src/modules/products/lifecycle-domain.ts` (`LIFECYCLE_TRANSITIONS`, `validateLifecycleTransition`), `src/modules/products/lifecycle-routes.ts:54` |
 | BRL-CAT-003 | Only one open (non-final) version per product | `src/modules/products/versions-routes.ts:55`; test `tests/closure3-s4-05-open-version-race.int.test.ts` |
 | BRL-CAT-004 | Maker-checker: the actor who created a version, or requested a bundle approval, cannot approve/reject/decide it | `src/modules/products/versions-routes.ts:91,114`, `src/modules/bundles/approvals-routes.ts:93` |
-| BRL-CAT-005 | A product is public only if lifecycle is `active` and an approved version exists; filter is server-side | `src/modules/products/public-routes.ts:1-30` |
+| BRL-CAT-005 | A product is public only if its current `product_lifecycle` row (via `activeLifecycleProductIds`) is `active` and an approved version exists; the legacy `products.lifecycle_status` is not consulted, and nothing synchronises the two, so a product with no lifecycle row is never public; filter is server-side | `src/modules/products/public-routes.ts:1-30,96`, `src/modules/products/governance-repo.ts:196` |
 | BRL-CAT-006 | Money is bigint minor units (paise), serialised as strings in JSON and events; tax is integer basis points, 0..10000 | `src/modules/price-books/routes.ts:117`, `src/topics.ts` (event payload docs), `migrations/0005_catalogue_governance_columns.sql` |
 | BRL-CAT-007 | Price resolution: highest geography specificity wins; tie -> latest `effectiveFrom`; tie -> lowest amount | `src/modules/price-books/domain.ts:128-141` |
 | BRL-CAT-008 | `product_code` unique per tenant; cross-sell pair unique and no self-reference; one regulatory record per product | `migrations/0005_catalogue_governance_columns.sql` (`uq_products_tenant_product_code`, `uq_cross_sell_rules_pair`, `uq_regulatory_metadata_product`, `ck_cross_sell_no_self_reference`) |
@@ -194,9 +194,9 @@ Note: `catalogue_admin` is in the approver sets, so approval authority overlaps 
 
 | Entity / event | Key fields | Notes | Source (path) |
 |---|---|---|---|
-| `catalogue.products` | name, line/family/parent ids, lifecycle_status, effective_from/to, product_code, category, tax_rate_bps, version | Legacy status set: draft, active, suspended, withdrawn, closed_to_new_business (differs from governed set; see Gaps) | `services/catalogue-service/migrations/0001_catalogue_foundation.sql`, `0005_catalogue_governance_columns.sql` |
+| `catalogue.products` | name, line/family/parent ids, lifecycle_status, effective_from/to, product_code, category, tax_rate_bps, version | Legacy status set: draft, active, suspended, withdrawn, closed_to_new_business (a separate vocabulary from `product_lifecycle`; not linked to it and not used by the public projection; see Gaps) | `services/catalogue-service/migrations/0001_catalogue_foundation.sql`, `0005_catalogue_governance_columns.sql` |
 | `catalogue.product_versions` | product_id, version_number, status (draft/pending_approval/approved/rejected), created_by, submitted_by, rejected_by | Unique (tenant, product, number) | `migrations/0004_...sql`, `0009_product_versions_unique_number.sql` |
-| `catalogue.product_lifecycle` | state (active/sunset/closed_to_new_business/retired), effective_from | State vocabulary differs from `lifecycle-domain.ts` (see Gaps) | `migrations/0004_governance_lifecycle_regulatory_crosssell.sql` |
+| `catalogue.product_lifecycle` | state (active/sunset/closed_to_new_business/retired), effective_from | Authoritative for lifecycle endpoint and public projection; matches `PRODUCT_LIFECYCLE_STATES` | `migrations/0004_governance_lifecycle_regulatory_crosssell.sql` |
 | `catalogue.regulatory_metadata` | regulation, compliance_status (compliant/non_compliant/pending_review), valid_from/until | One per product | `migrations/0004_...sql`, `0005_...sql` |
 | `catalogue.product_availability` / `_v2` | circle/region/office (ids; v2 adds codes) | v2 is the governed set | `migrations/0001_...sql`, `0004_...sql`, `0005_...sql` |
 | `catalogue.rates` | product_id, amount, effective date/to, source_system, external_id, synced_at | | `migrations/0001_...sql`, `0002_add_rates_effective_to.sql`, `0005_...sql` |
@@ -265,8 +265,8 @@ No latency or throughput target was found in code or docs; none is invented here
 | AC-CAT-001 | Given a `catalogue_user`, when POST /products, then the call is refused; given `catalogue_admin`, then 202 is returned and a `catalogue.product.created` event is emitted | FR-CAT-001 |
 | AC-CAT-002 | Given a version created by actor A and submitted, when A approves it, then 422 `MAKER_CHECKER_VIOLATION`; when actor B (approver) approves, then status `approved` | FR-CAT-002, BRL-CAT-004 |
 | AC-CAT-003 | Given an open version, when a second is opened, then 422 `VERSION_ALREADY_OPEN` | FR-CAT-002, BRL-CAT-003 |
-| AC-CAT-004 | Given a product in `draft`, when a transition straight to `active` is requested, then it is rejected as invalid | FR-CAT-003, BRL-CAT-002 |
-| AC-CAT-005 | Given an active product with no approved version, when the public list is read, then the product is absent | FR-CAT-012 |
+| AC-CAT-004 | Given a product with no lifecycle history, when the first transition requested is `sunset`, then 422 `INVALID_LIFECYCLE_TRANSITION`; given a `retired` product, when a transition to `active` is requested, then 422 | FR-CAT-003, BRL-CAT-002 |
+| AC-CAT-005 | Given a product whose current lifecycle row is `active` but with no approved version, or a `draft` product with no lifecycle row, when the public list is read, then the product is absent | FR-CAT-012, BRL-CAT-005 |
 | AC-CAT-006 | Given two price books of different geography specificity, when resolving, then the more specific wins and amounts are strings | FR-CAT-011, BRL-CAT-006/007 |
 | AC-CAT-007 | Given a pending bundle approval, when another is requested, then 422 `APPROVAL_ALREADY_PENDING`; when the requester decides it, then 422 `MAKER_CHECKER_VIOLATION` | FR-CAT-009 |
 | AC-CAT-008 | Given `billing.rate.change_requested` for an unknown product, then `catalogue.rate_change_request.rejected` with `PRODUCT_NOT_FOUND` is emitted and no rate changes | FR-CAT-013 |
@@ -279,10 +279,10 @@ Mapping each AC to a specific existing test case was not done (⚠ ASSUMPTION - 
 
 | Item | State | Evidence (path) |
 |---|---|---|
-| `catalogue` gateway route has no `ROUTE_TO_MODULE` entry, so module gating of `/api/v1/catalogue` is undefined/unguarded depending on mode; catalogue-service is also not itself a module in `MODULE_CATALOGUE` | open (known finding) | `services/gateway-service/src/module-guard.ts:60`, `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md` (gap section) |
-| Three lifecycle vocabularies: legacy `products.lifecycle_status` (`withdrawn`, `closed_to_new_business`), table `product_lifecycle` (`sunset`, `retired`), and `lifecycle-domain.ts` governed states (`submitted`, `approved`, `closed_to_new`); which one the lifecycle endpoint enforces needs confirmation | partial / unclear | `services/catalogue-service/migrations/0001_catalogue_foundation.sql`, `migrations/0004_governance_lifecycle_regulatory_crosssell.sql`, `src/modules/products/lifecycle-domain.ts` |
+| `catalogue` is absent from `ROUTE_TO_MODULE` and not in `PLATFORM_ROUTES`: the API is exposed but not entitlement-gated in default mode (`off`); it would 403 under `enforce`. Not a module in `MODULE_CATALOGUE`, so no module can be bought or denied for it | open (known finding) | `services/gateway-service/src/module-guard.ts:60,145`, `docs/product/ENTITLEMENT-MODULE-CATALOGUE.md:85-87` |
+| The governed state machine (`GOVERNED_LIFECYCLE_STATUSES`, `validateGovernedTransition`, draft/submitted/approved/active/suspended/retired/closed_to_new) is dead code: no route calls it (only `tests/lifecycle-state-machine.test.ts` and its own helpers). The live endpoint uses the `product_lifecycle` machine, and the `products.lifecycle_status` column (draft/active/suspended/withdrawn/closed_to_new_business) is a THIRD vocabulary - three competing lifecycle vocabularies, with the column unlinked from the lifecycle table | dead code / inconsistent | `services/catalogue-service/src/modules/products/lifecycle-domain.ts`, `src/modules/products/lifecycle-routes.ts:54`, `migrations/0001_catalogue_foundation.sql` |
 | Bundle has no price, validity or discount fields; pricing exists only inside approvals | partial | `services/catalogue-service/src/modules/bundles/schema.ts:9-20`, `docs/gap-ledger/catalogue.md` (BUNDLES-01, status `[~]`) |
-| Public projection cache: only a rate-change cache key invalidation was found; product/version/lifecycle writes appear to rely on TTL to refresh `public-products` | partial (⚠ verify) | `src/modules/products/public-routes.ts:129`, `src/modules/rates/consumer.ts:235` |
+| Public projection cache: the only `cache.invalidate` in the service is `rates/consumer.ts:235`, which invalidates key `rate_change_requests`, not `public-products` (`public-routes.ts:129,145`). The public projection is therefore not invalidated by any write and relies solely on the bounded TTL (`public-routes.ts:10-12`) | partial (staleness up to TTL) | `src/modules/products/public-routes.ts:10-12,129,145`, `src/modules/rates/consumer.ts:235` |
 | No local audit store; relies on audit-service consuming `audit.event.record`; end-to-end not verified here | by design, unverified | `src/shared/audit.ts` |
 | Downstream consumers (CRM, billing quotes, portals, chatbot) of eligibility and price resolve not verified | unknown | `docs/BHARAT-SAMPARK-RTM.md:237,248` (stated as "Need") |
 | No catalogue runbook exists | missing | `docs/runbooks/` (no catalogue file) |
@@ -294,13 +294,13 @@ Mapping each AC to a specific existing test case was not done (⚠ ASSUMPTION - 
 
 | # | Assumption / question | Owner role | Status |
 |---|---|---|---|
-| 1 | Gateway module-guard behaviour for the un-keyed `catalogue` route in each mode (enforce, off, composition) | Gateway domain | open |
-| 2 | Which lifecycle vocabulary is authoritative (see Gaps) | Catalogue domain | open |
-| 3 | Whether `PLATFORM_ROUTES` or another set already exempts `catalogue` | Gateway domain | open |
+| 1 | Intended entitlement gating for the `catalogue` route (module-guard modes per `ENTITLEMENT-MODULE-CATALOGUE.md:85-87`: allowed in `off`, would-deny in `shadow`, 403 in `enforce`); decision whether to map it to a module or treat as platform | Gateway domain | open |
+| 2 | Whether to delete the dead governed machine and reconcile or drop `products.lifecycle_status` | Catalogue domain | open |
+| 3 | (resolved) `catalogue` is not in `PLATFORM_ROUTES` (`module-guard.ts:145`) | Gateway domain | closed |
 | 4 | BRD section governing catalogue; RTM rows PC-005/PC-008 | Product owner | open |
 | 5 | Complete rate route list and overlap rules | Catalogue domain | open |
 | 6 | Whether the integration test covers RLS | QA | open |
-| 7 | Public-projection cache invalidation on product writes | Catalogue domain | open |
+| 7 | (resolved) Public projection is not invalidated by any write; TTL only. Open: is the TTL value acceptable for publish/withdraw latency? | Catalogue domain | open |
 
 ## Change log
 
