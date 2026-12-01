@@ -3,7 +3,7 @@ doc_type: register
 title: Documentation Register & Gap Report
 status: draft
 owner: Platform Docs
-version: 0.2
+version: 0.3
 last_updated: 2026-12-01
 grounded_in:
   - "ls docs/ (top-level, ~75 entries)"
@@ -15,6 +15,31 @@ grounded_in:
 ---
 
 # Documentation Register & Gap Report
+
+## v0.3 reconciliation (2026-12-01) — supersedes stale rows below
+
+This version reconciles the register against the merged state on `origin/main` plus the docs-final-wave bundle. Many rows in the tables below (Section A–H) were authored before this documentation campaign's own output merged and are now out of date. **Where a table row conflicts with this block, this block wins.** Each path below was confirmed present on the bundle (`git cat-file -e`).
+
+### Now merged / built (closes the 🔴 rows below)
+- **Per-module FRS** — 35 specs at `docs/specs/<module>/FRS.md`, covering ~60 of 68 services. Grouped FRS: `municipal-services` (16 ULB services, incl. telephony/event rows), `engagement-platform` (cdp/loyalty/recommendation/journey). The 8 platform/infra services (adapters, install, location, metadata, plugin, policy, queue, theme) are covered by `docs/specs/platform-infrastructure/FRS.md`. → closes A/"Per-module FRS missing".
+- **Compliance pack** — `docs/compliance/`: DPDP, CERT-IN-READINESS, GIGW-WCAG conformance statement (VPAT/accessibility), STQC readiness, DATA-LOCALISATION, SOD-AND-AUDIT-INTEGRITY, index (+ VAPT). → closes C/"compliance pack, privacy policy, accessibility statement missing".
+- **Operations/DR** — `docs/operations/DR-BCP-PLAN.md`, `OPERATIONS-GUIDE.md`, `SLO-SLI-RUNBOOKS.md`, and new `INCIDENT-RESPONSE-ONCALL.md`. → closes E/"DR plan, backup-restore, incident-response missing".
+- **Per-service API reference** — `docs/api/API-REFERENCE.md`. → closes B/"per-service API ref missing".
+- **System Architecture + ADRs** — `docs/architecture/SYSTEM-ARCHITECTURE.md` and the ADR set `docs/architecture/adr/` (README + ADR-0001..0012). → closes B/"ADRs platform-wide missing".
+- **User manual + enablement** — `docs/user-manual/` now 20 chapters (00-INDEX..19) plus `TRAINING-CURRICULUM.md`, `ROLE-QUICK-REFERENCE.md`, `IN-APP-HELP-FAQ.md`; `docs/admin-guide/ADMINISTRATOR-GUIDE.md`. → closes F/"user manual stale, role cards, training, in-app help, admin onboarding missing".
+- **Traceability matrix** — `docs/qa/TRACEABILITY-MATRIX.md` (BRD→FRS→test). → closes D/"traceability matrix missing".
+- **UAT plan + cases** — `docs/uat/UAT-TEST-PLAN.md`, `UAT-CASES.md` (110 scenarios). → closes D/"UAT test plan missing".
+- **Commercial pack (draft)** — `docs/product/SLA-SUPPORT-TERMS.md`, `TENANT-ONBOARDING-PLAYBOOK.md`, `PRICING-EDITION-CATALOGUE.md`; all figures are owner-sign-off proposals. → closes H/"SLA, pricing, onboarding missing".
+- **Defect remediation report** — `docs/DEFECT-REMEDIATION-REPORT.md` (93 defects).
+
+### Genuinely remaining (true gap list as of 2026-12-01)
+1. **OpenAPI + DB schema refresh** — `docs/api/openapi.yaml` and `docs/DATABASE-SCHEMA.md` are stale vs current code/migrations; code-derived, larger effort.
+2. **Docs enforcement in CI** — front-matter lint, Vale style gate, `.github/CODEOWNERS` for docs, staleness report are documented as proposals in CONTRIBUTING-DOCS.md but **not installed** (CI/settings work, owner-gated).
+3. **Wave-4 stale-doc triage** — archive ~30 point-in-time 2026-06→09 audit/readiness/UAT reports into `docs/archive/` (not yet created) and consolidate overlaps (ARCHITECTURE vs PLATFORM-ARCHITECTURE; PLUGIN-SDK vs PLUGIN-DEVELOPER-GUIDE; two production-readiness reports; two coverage reassessments).
+4. **Approval pass** — all new docs carry `status: draft`; a doc-owner review is needed to move them to `approved`, and the commercial-pack figures need product sign-off.
+5. **Currency caveats** — proposal/⚠ASSUMPTION markers inside the new docs (CERT-In primary source, on-call tooling liveness, pricing, shard provisioning) await their named owners; this register's "OK/current" judgments on older living docs remain listing-level.
+
+
 
 Living tracker for the documentation campaign. Inventory re-derived on 2026-12-01 from a worktree of `origin/main` (363327c17); v0.2 reconciles rows against `origin/main` d684962a8, where Wave 1 and the World-Class Uplift are merged (each path marked merged was confirmed with `git cat-file -e`). Anything not confirmed by the listings is marked "ASSUMPTION - verify".
 
