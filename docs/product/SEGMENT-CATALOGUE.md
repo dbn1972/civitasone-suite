@@ -28,7 +28,7 @@ One reference for how each organisation segment is expressed as **data**. Facts 
 
 ## 1. Summary
 
-| Segment | Profile key in code | Active today? | Accounting basis | Statutory pack | Isolation tier (natural) |
+| Segment | Profile key in code | Active today? | Accounting basis | Statutory pack | Isolation tier (natural) ⚠ ASSUMPTION — no per-profile tier binding in code |
 |---|---|---|---|---|---|
 | Government department | `govt_dept` (also `govt_small_office`) | Yes (both) | cash | `govt_in` | shared pool |
 | PSU / Board | `psu` | Yes | accrual | `commercial_in` | dedicated (silo) |
@@ -107,6 +107,6 @@ Per-tenant finance behaviour is keyed on `gl.finance_settings` (`accounting_basi
 1. Education/University segment and student-lifecycle domain - not built.
 2. No `msme` key; `small_office` is inactive and carries stale Section 8 rule-pack labels.
 3. Rule packs (pay/leave/appraisal) are labels only.
-4. PSU audit-profile label mismatch (`cag_dpe` in admin vs `cag_caro` in code).
+4. PSU audit-profile label mismatch (`cag_dpe` in admin vs `cag_caro` in code); see docs/design/PSU-SEGMENT.md, which proposes dropping the `cag_dpe` label via a forward migration.
 5. No profile-to-isolation-tier binding; no sovereign tier.
 6. Inactive placeholders `private`, `ngo`, `cooperative` exist in `PROFILES` (legacy behaviour) - out of scope here.
