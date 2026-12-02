@@ -462,7 +462,7 @@ The roles and databases are created by `infra/db/bootstrap/bootstrap.generated.s
 | Key | Purpose | Example / default |
 |---|---|---|
 | `DATABASE_URL` | Fallback DSN for tooling and for any service lacking a per-service variable (PM2 path) | `postgresql://civitasone:CHANGE_ME@localhost:5432/civitasone` |
-| `DATABASE_URL_<SVC>` | Per-service DSN; takes precedence; required in production | `postgresql://identity_svc:CHANGE_ME@pgbouncer:6432/civitas_identity` |
+| `DATABASE_URL_<SVC>` | Per-service DSN; takes precedence; required in production | `postgresql://identity_svc:CHANGE_ME@pgbouncer:6432/civitas_identity` (template example; the installer generates `postgres://<svc>_svc:<svc>_dev_pw@postgres:5432/civitas_<svc>`, `install.sh:535`) |
 | `DB_VIA_PGBOUNCER` | Disables prepared statements and caps pool when pooling through PgBouncer | `true` (set fleet-wide in prod compose) |
 | `DB_POOL_MAX` | Per-process pool cap | `5` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | Prod compose Postgres superuser and default database | `civitasone` / generated / `civitasone` |
@@ -651,7 +651,7 @@ $C ps
 
 Start-up ordering is enforced by compose: every API service and worker depends on healthy `postgres`, `pgbouncer`, `redis` and `localstack`; `web` depends on a healthy `gateway-service`.
 
-Image build hazard (confirmed from source 2026-12-02, runtime effect not executed): each `*-worker` service is built from the same image name as its API service (for example `civitasone/identity-service:latest`, `infra/docker-compose.prod.yml:162` and `:181`) with a different `ENTRY` build argument (`dist/index.js` versus `dist/worker.js`), and neither defines a `command`. The `Dockerfile` bakes the argument into the image as `ENV SERVICE_ENTRY=${ENTRY}` and starts it with `CMD ["sh", "-c", "node ${SERVICE_ENTRY}"]` (`Dockerfile:71-77`, `:115`). Both builds therefore write the same tag, and only one entry point survives per pair. After the first start, verify each pair runs a different process (for example `docker inspect --format '{{.Config.Env}}' <container>` for `identity-service` and `identity-worker`, looking at `SERVICE_ENTRY`). See Appendix A, item A-23.
+Image build hazard (source-derived 2026-12-02, runtime effect not executed): each `*-worker` service is built from the same image name as its API service (for example `civitasone/identity-service:latest`, `infra/docker-compose.prod.yml:162` and `:181`) with a different `ENTRY` build argument (`dist/index.js` versus `dist/worker.js`), and neither defines a `command`. The `Dockerfile` bakes the argument into the image as `ENV SERVICE_ENTRY=${ENTRY}` and starts it with `CMD ["sh", "-c", "node ${SERVICE_ENTRY}"]` (`Dockerfile:71-77`, `:115`). Both builds would therefore write the same tag, so each pair would likely resolve to a single entry point at runtime. After the first start, verify each pair runs a different process (for example `docker inspect --format '{{.Config.Env}}' <container>` for `identity-service` and `identity-worker`, looking at `SERVICE_ENTRY`). See Appendix A, item A-23.
 
 ## 6.5 Helm (on-prem Kubernetes) with caveats
 
@@ -692,9 +692,9 @@ The init scripts run only when the data directory is empty. To re-bootstrap from
 
 ## 7.3 Migrations
 
-The installer runs `node scripts/dev/migrate-all.mjs` and describes it as idempotent ("safe to re-run"). `INSTALLATION-OPERATIONS-GUIDE.md` instead cites `pnpm run db:migrate`. The migration scripts were not supplied, so neither the DSN source nor the run order could be verified. Practical guidance:
+The installer runs `node scripts/dev/migrate-all.mjs` (`install.sh:777-779`) and describes it as idempotent ("safe to re-run", `install.sh:773`). The script is in the repo and lists 66 service/database pairs. `INSTALLATION-OPERATIONS-GUIDE.md` instead cites `pnpm run db:migrate`, which exists as a package script only in `services/location-service/package.json`. Practical guidance:
 
-1. Run migrations from a host or container that can reach the databases. In prod compose, Postgres is not published; only PgBouncer `6432` is. Confirm that `migrate-all.mjs` works through PgBouncer and with the per-service credentials, or run it in a container attached to the `civitasone` network.
+1. The installer runs it on the host with `CIVITAS_PSQL_MODE=compose`, so each `psql` call is executed inside the installer's own compose Postgres container (`scripts/dev/psql-exec.mjs:40`) as the cluster superuser (`install.sh:775-777`). It does not go through PgBouncer and needs no published Postgres port. The script's run order and per-file contents were not audited in this pass. If you run it outside the installer, set the same variables, or run it from a container attached to the `civitasone` network.
 2. Migration files are forward-only and numbered (`0001_`, `0002_`, ...) per the earlier guide. Down-migrations exist only for `vendor-service`, `animal-service` and `identity-service` (runbook REL-020, `scripts/ops/migrate-rollback.sh`).
 3. Take a database backup before every migration run (Section 10).
 
@@ -924,7 +924,7 @@ Each row compares a claim in an existing document or script with what the code d
 | A-20 | README gateway `http://localhost:4000` | Compose gateway is `8080`; README still says 4000 (`README.md:111`) | **Open** | Correct the README |
 | A-21 | `.env.example` `QUEUE_SERVICE_PORT=3000`, `KEYCLOAK_URL=http://localhost:8080` | Still present (`.env.example:125`, `:81`); compose queue-service is `3030` per the original review, `3000` is the web port, `8080` is the gateway | **Open** (queue-service port not re-checked) | Correct the template to avoid port collisions |
 | A-22 | `.env.example` states `max_connections=200` as the budget | Only the dev compose sets `max_connections=200` (`infra/docker-compose.yml:102`); prod compose sets none | **Open** | Add the setting to prod compose or reconcile `CONNECTION-BUDGET.md` |
-| A-23 | Worker and API images are distinct | Same image name and tag, different `ENTRY` build arg, no `command`; the `Dockerfile` bakes `ENTRY` into `SERVICE_ENTRY` (`Dockerfile:71-77`, `:115`) | **Open, confirmed from source** (runtime not executed; high impact: one of each API/worker pair may run the wrong entry point) | Use distinct tags (for example `<svc>:<tag>-worker`) or a `command`/`SERVICE_ENTRY` override on the worker services |
+| A-23 | Worker and API images are distinct | Same image name and tag, different `ENTRY` build arg, no `command`; the `Dockerfile` bakes `ENTRY` into `SERVICE_ENTRY` (`Dockerfile:71-77`, `:115`) | **Open (source-derived, runtime not executed)** ( high impact: one of each API/worker pair may run the wrong entry point) | Use distinct tags (for example `<svc>:<tag>-worker`) or a `command`/`SERVICE_ENTRY` override on the worker services |
 | A-24 | Seed data / `validate-install.sh`, `backup-databases.sh`, `restore-drill.sh`, `migrate-all.mjs`, `bootstrap.generated.sql`, `DEPLOY.md`, `ecosystem.config.js` | All now present: `scripts/ops/validate-install.sh`, `scripts/ops/backup-databases.sh`, `scripts/ops/restore-drill.sh`, `scripts/dev/migrate-all.mjs`, `infra/db/bootstrap/bootstrap.generated.sql`, `infra/DEPLOY.md`, `ecosystem.config.js`, `.github/workflows/dr-drill.yml` (existence only; contents not audited) | **Fixed** (existence) | Audit the scripts' contents in a later pass |
 
 ---
