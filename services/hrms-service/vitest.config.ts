@@ -70,6 +70,9 @@ export default defineConfig({
             })()),
       QUEUE_DRIVER: "memory",
       CACHE_DRIVER: "memory",
+      // Fixed test secrets: the dev/test fallbacks are now per-boot random, so tests that pre-compute HMACs must inject a known secret (see resolveQrSecret / resolveCandSecret).
+      ID_CARD_QR_SECRET: "test-id-card-qr-secret-fixed-for-vitest",
+      CANDIDATE_JWT_SECRET: "test-candidate-jwt-secret-fixed-for-vitest",
     },
     coverage: {
       provider: "v8",
