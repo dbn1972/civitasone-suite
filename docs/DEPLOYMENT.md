@@ -2,8 +2,8 @@
 doc_type: guide
 status: draft
 owner: Platform/SRE
-version: 0.2.0
-last_updated: 2026-12-01
+version: 0.2.1
+last_updated: 2026-12-02
 grounded_in:
   - docs/DEPLOYMENT.md (v0.1.0)
   - docs/design/CLOUD-ARCH.md
@@ -15,7 +15,7 @@ grounded_in:
 
 # CivitasOne Suite — Deployment Guide
 
-**Version:** 0.2.0 · **License:** AGPL-3.0 · **Audience:** Platform / SRE / DevOps engineers
+**Version:** 0.2.1 · **License:** AGPL-3.0 · **Audience:** Platform / SRE / DevOps engineers
 
 CivitasOne is a multi-tenant governance platform for Indian Government, PSU, Section-8,
 cooperative, and small-office deployments: Fastify microservices, a **Next.js** web
@@ -52,7 +52,7 @@ Source of truth: `ecosystem.config.js` (cited by `docs/design/CLOUD-ARCH.md` §2
 | Suitability | UAT / pilot / small tier only; not the HA design in Part B (`CLOUD-ARCH.md` §2.3). |
 
 > Fleet-count caveat: older docs say 33 services and 32–66 databases. The live fleet is
-> **67 services / ~134 PM2 processes** (`INFRA-NETWORK.md` §2.3). Re-derive from
+> **67 service directories / 66 databases / 134 PM2 processes** (verified 2026-12-02: `services/*/package.json` = 67; distinct `civitas_*` names in `ecosystem.config.js` = 66, `queue` has none; loading `ecosystem.config.js` with `NODE_ENV=development` yields `apps.length` = 134 = 66 HTTP + 66 workers + `queue` + `web`, and the 66 HTTP processes include `gateway`). Re-derive from
 > `scripts/ops/lib/fleet-topology.mjs` rather than trusting a hard-coded number.
 
 ## A.2 Pilot deploy procedure and known hazards
@@ -82,7 +82,7 @@ curl -f http://localhost:<port>/ready
 3. **Single shared checkout.** Builds and restarts happen in the live checkout; do not run
    ad-hoc builds, `pnpm install`, or Docker clean-ups there while the fleet is serving. Do
    documentation and experimental work in a separate git worktree.
-4. **Migrations first.** Run `pnpm -r run db:migrate` (expand phase) before restarting
+4. **Migrations first.** Run `node scripts/dev/migrate-all.mjs` (expand phase; covers all 66 databases) before restarting
    services on new code; migrations must stay backward-compatible (§7).
 5. **Resource pressure.** ~134 Node processes plus Postgres/Redis/Keycloak share one host's
    RAM; concurrent heavy jobs (test workers, builds) can exhaust memory/swap and stall SSH.
@@ -98,7 +98,7 @@ artifact (and the seed of Part B), Terraform covers only a subset.
 ## 1. Architecture at a glance
 
 Every service is independently deployable, owns its **own PostgreSQL database**
-(`civitas_<service>`, database-per-service, 66 databases total), and exposes a uniform ops
+(`civitas_<service>`, database-per-service, 66 databases across 67 service directories; `queue-service` has none), and exposes a uniform ops
 surface (`/health`, `/ready`, `/metrics`, `/openapi.json`). East–west traffic between
 services is authenticated with `INTERNAL_SERVICE_SECRET`; north–south client traffic enters
 through the **gateway** edge reverse proxy on port **8080**.
@@ -167,9 +167,10 @@ cp .env.example .env                 # fill secrets — see §6
 # Infra first (Postgres, Redis, Keycloak, LocalStack, pgbouncer)
 docker compose -f infra/docker-compose.yml up -d postgres redis keycloak localstack pgbouncer
 
-# Bootstrap the 32 per-service databases + run migrations
-pnpm run db:bootstrap                 # creates civitas_<service> databases
-pnpm -r run db:migrate                # Drizzle migrations, all workspaces
+# Bootstrap the 66 per-service databases + run migrations
+# (there is no root `db:bootstrap` / `db:migrate` script: roles and databases come from the SQL
+#  under infra/db/bootstrap/ and scripts/ci/bootstrap-postgres.sh; ./install.sh applies them)
+node scripts/dev/migrate-all.mjs      # idempotent SQL migrations for every service DB
 
 # Bring up application services
 docker compose -f infra/docker-compose.yml up -d
@@ -308,7 +309,7 @@ Key practices to encode in the roles:
   systemd drop-ins (mirrors the k8s `existingSecret` model).
 - Import the Keycloak realm from `infra/keycloak` during the `keycloak` role.
 - Reuse the same Prometheus/Grafana/Alertmanager configs shipped in `infra/observability`.
-- Run `pnpm -r run db:migrate` from a one-shot `civitas_migrate` play gated behind a
+- Run `node scripts/dev/migrate-all.mjs` from a one-shot `civitas_migrate` play gated behind a
   maintenance flag (see §7).
 
 ---
@@ -382,18 +383,17 @@ imported by producers/consumers rather than deployed separately. pgbouncer liste
 
 ## 7. Database migration strategy
 
-- **Database-per-service.** Each of the 32 services owns `civitas_<service>`; there is no
+- **Database-per-service.** Each of the 66 DB-backed services (67 service directories minus `queue`) owns `civitas_<service>`; there is no
   shared schema and no cross-service foreign keys.
 - **Drizzle ORM 0.30.** Migrations are generated and versioned per service. Apply with:
 
   ```bash
-  # single service
-  pnpm --filter @civitasone/finance run db:migrate
-  # all services
-  pnpm -r run db:migrate
+  # all services (scripts/dev/migrate-all.mjs lists 66 service/database pairs)
+  node scripts/dev/migrate-all.mjs
+  # note: a per-package `db:migrate` script exists only in services/location-service/package.json
   ```
 
-- **Bootstrap** the databases before first migration with `pnpm run db:bootstrap`.
+- **Bootstrap** the roles/databases before first migration from `infra/db/bootstrap/*.sql` (`./install.sh` applies them; CI uses `scripts/ci/bootstrap-postgres.sh`). There is no `pnpm run db:bootstrap` script.
 - **Row-Level Security.** Tenant-scoped tables enforce RLS on `tenant_id`; every
   tenant-scoped transaction sets the `current_tenant_id()` GUC so RLS policies isolate data.
 - **Order of operations on deploy:** run migrations *before* rolling out new service pods.
@@ -474,8 +474,7 @@ docker compose -f infra/docker-compose.prod.yml up -d
 
 - **Region:** single region **ap-south-1 (Mumbai)** for Indian data residency (DPDP);
   multi-AZ VPC. Cross-region DR (ap-south-2) is a later roadmap item (`CLOUD-ARCH.md` §7.4).
-- **Compute:** **Amazon EKS** running the ~68 services (67 services + gateway/web, per the
-  Helm production overlay of ~68 Deployments in `INFRA-NETWORK.md` §2.1).
+- **Compute:** **Amazon EKS** running ~68 service Deployments (the 67 service directories, which already include `gateway-service`, plus `web`; the ~68 figure is the Helm production overlay per `INFRA-NETWORK.md` §2.1, not re-derived here), each with a worker.
 - **Data tier (managed):** **RDS PostgreSQL** with row-level security on `tenant_id`;
   **ElastiCache Redis**; **Amazon MSK (Kafka)** for events. ⚠ ASSUMPTION — verify: the queue
   adapters live in `services/queue-service` (the `packages/queue` facade re-exports only
@@ -497,7 +496,7 @@ flowchart TB
         subgraph VPC["VPC, 3 AZs (private subnets for workloads and data)"]
             ALB --> GW["Gateway :8080"]
             subgraph EKS["Amazon EKS"]
-                GW --> SVC["~68 services + workers + web"]
+                GW --> SVC["67 services (incl. gateway) + workers + web"]
             end
             SVC --> RDS[("RDS PostgreSQL + RLS, Multi-AZ")]
             SVC --> EC[("ElastiCache Redis")]
