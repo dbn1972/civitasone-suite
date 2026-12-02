@@ -692,7 +692,7 @@ The init scripts run only when the data directory is empty. To re-bootstrap from
 
 ## 7.3 Migrations
 
-The installer runs `node scripts/dev/migrate-all.mjs` (`install.sh:777-779`) and describes it as idempotent ("safe to re-run", `install.sh:773`). The script is in the repo and lists 66 service/database pairs. `INSTALLATION-OPERATIONS-GUIDE.md` instead cites `pnpm run db:migrate`, which exists as a package script only in `services/location-service/package.json`. Practical guidance:
+The installer runs `node scripts/dev/migrate-all.mjs` (`install.sh:777-779`) and describes it as idempotent ("safe to re-run", `install.sh:769`). The script is in the repo and lists 66 service/database pairs. `INSTALLATION-OPERATIONS-GUIDE.md` instead cites `pnpm run db:migrate`, which exists as a package script only in `services/location-service/package.json`. Practical guidance:
 
 1. The installer runs it on the host with `CIVITAS_PSQL_MODE=compose`, so each `psql` call is executed inside the installer's own compose Postgres container (`scripts/dev/psql-exec.mjs:40`) as the cluster superuser (`install.sh:775-777`). It does not go through PgBouncer and needs no published Postgres port. The script's run order and per-file contents were not audited in this pass. If you run it outside the installer, set the same variables, or run it from a container attached to the `civitasone` network.
 2. Migration files are forward-only and numbered (`0001_`, `0002_`, ...) per the earlier guide. Down-migrations exist only for `vendor-service`, `animal-service` and `identity-service` (runbook REL-020, `scripts/ops/migrate-rollback.sh`).
