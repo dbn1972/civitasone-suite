@@ -23,8 +23,14 @@ import * as plansRepo from "../plans/repo.js";
 import * as quotasRepo from "../quotas/repo.js";
 import { exceededLimits, isDowngrade } from "./downgrade.js";
 import * as commands from "./commands.js";
-import { cache } from "../../shared/infra.js";
+import { cache, queue } from "../../shared/infra.js";
 import * as repo from "./repo.js";
+import { COMMANDS } from "../../topics.js";
+import { SYSTEM_ACTOR_ID } from "@civitasone/outbox";
+import * as razorpay from "../../shared/razorpay.js";
+import { providerEventMessageId } from "../../shared/razorpay.js";
+import { captureRawBody, type RawBodyRequest } from "../../shared/webhook.js";
+import { parseUpgradePayment } from "./webhook-parse.js";
 
 const PLATFORM_ADMIN = ["platform_admin", "super_admin"];
 const ADMIN_ROLES = [...PLATFORM_ADMIN, "tenant_admin"];
@@ -143,6 +149,37 @@ export async function subscriptionRoutes(app: FastifyInstance): Promise<void> {
     const result = await commands.subscriptionUpgradeInitiate(ctx, parsed.data);
     return reply.code(202).send(result);
   });
+
+  // POST /v1/tenant/webhooks/razorpay -- DEF-07 payment confirmation. PUBLIC (a gateway callback carries no bearer
+  // token): the HMAC over the RAW body with RAZORPAY_WEBHOOK_SECRET is the ONLY authentication. Unset secret => 503
+  // (fail closed); bad/missing signature => 401. Only a captured payment for an order we created is forwarded; the
+  // consumer re-checks order, amount and currency and is the only code that activates a plan.
+  app.post(
+    "/v1/tenant/webhooks/razorpay",
+    { config: { public: true }, preParsing: captureRawBody },
+    async (req, reply) => {
+      const signature = req.headers["x-razorpay-signature"];
+      if (typeof signature !== "string" || signature === "") throw new HttpError(400, "MISSING_SIGNATURE", "x-razorpay-signature header is required");
+      const rawBody = (req as RawBodyRequest).rawBody;
+      if (typeof rawBody !== "string" || rawBody === "") throw new HttpError(401, "UNAUTHORIZED", "unauthorized");
+      if (!razorpay.verifyWebhookSignature(rawBody, signature)) throw new HttpError(401, "UNAUTHORIZED", "unauthorized");
+
+      const evt = parseUpgradePayment(typeof req.body === "string" ? JSON.parse(req.body) : req.body);
+      if (!evt) return reply.code(200).send({ status: "ignored" });
+
+      const messageId = providerEventMessageId("razorpay-tenant-upgrade", evt.event, evt.paymentId, evt.orderId);
+      await queue.publish(COMMANDS.subscriptionUpgradeConfirm, {
+        messageId,
+        type: COMMANDS.subscriptionUpgradeConfirm,
+        tenantId: evt.tenantId,
+        actorId: SYSTEM_ACTOR_ID,
+        correlationId: messageId,
+        schemaVersion: "1.0",
+        payload: { orderId: evt.orderId, paymentId: evt.paymentId, amountMinor: evt.amountMinor, currency: evt.currency },
+      });
+      return reply.code(200).send({ status: "ok" });
+    },
+  );
 
   // POST request a downgrade (owner decision #24). NOT self-serve: this only
   // records a request with a reason; platform billing approves it. It is refused

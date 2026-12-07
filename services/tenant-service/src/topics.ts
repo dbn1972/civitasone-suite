@@ -19,6 +19,8 @@ export const COMMANDS = {
   subscriptionSuspend: "tenant.subscription.suspend",
   // ── self-service subscription ──────────────────────────────────────────
   subscriptionUpgradeInitiate: "tenant.subscription.upgrade_initiate",
+  /** DEF-07: a signature-verified gateway payment confirmation for a pending upgrade order; the ONLY path that activates an upgrade. */
+  subscriptionUpgradeConfirm: "tenant.subscription.upgrade_confirm",
   subscriptionDowngrade: "tenant.subscription.downgrade",
   /** Owner decision #24: the tenant ASKS for a downgrade; platform billing decides. */
   subscriptionDowngradeRequest: "tenant.subscription.downgrade_request",

@@ -81,25 +81,16 @@ describe("GET /v1/tenant/subscription/current", () => {
 // POST /v1/tenant/subscription/upgrade
 // ══════════════════════════════════════════════════════════════════════════════
 describe("POST /v1/tenant/subscription/upgrade", () => {
-  it("returns 202 with valid upgrade body", async () => {
+  // DEF-07: no locally fabricated order. With no subscription/plan there is nothing to charge, so it is a clean 404
+  // (the full create-order / pending / webhook-activation flow is covered in def07-plan-upgrade-payment.test.ts).
+  it("returns 404 when the tenant has no subscription to upgrade", async () => {
     const res = await app.inject({
       method: "POST", url: "/v1/tenant/subscription/upgrade",
       headers: authHeader(["tenant_admin"]),
       payload: { targetPlanId: VALID_UUID, paymentMethod: "razorpay" },
     });
-    expect(res.statusCode).toBe(202);
-    const body = res.json();
-    expect(body.status).toBe("accepted");
-    expect(body.razorpayOrderId).toBeDefined();
-  });
-
-  it("returns 202 with default payment method", async () => {
-    const res = await app.inject({
-      method: "POST", url: "/v1/tenant/subscription/upgrade",
-      headers: authHeader(["super_admin"]),
-      payload: { targetPlanId: VALID_UUID },
-    });
-    expect(res.statusCode).toBe(202);
+    expect(res.statusCode).toBe(404);
+    expect(res.json().razorpayOrderId).toBeUndefined();
   });
 
   it("returns 400 with missing targetPlanId", async () => {
