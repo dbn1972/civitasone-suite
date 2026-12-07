@@ -7,6 +7,9 @@ import { maskRecipient } from "./mask.js";
 
 const log = pino({ name: "adapter:email" });
 
+const NOT_CONFIGURED =
+  "Email not configured: set NOTIFICATION_EMAIL_DRIVER=smtp with SMTP_HOST and SMTP_FROM (or configure the email_smtp integration in Admin → Integrations)";
+
 let testTransport: EmailTransport | null = null;
 
 /** Override SMTP transport in tests. Pass `null` to reset. */
@@ -75,8 +78,10 @@ export class EmailAdapter implements ChannelAdapter {
     const driver = emailDriver();
 
     if (driver === "stub") {
-      log.debug({ to: maskRecipient(params.recipient), subject: params.subject }, "email stub — accepted without SMTP");
-      return { ok: true };
+      // DEF-18: fail-closed (parity with SMS/push). A stub must never report
+      // "delivered": that would count quota + billing for a mail never sent.
+      log.warn({ to: maskRecipient(params.recipient) }, NOT_CONFIGURED);
+      return { ok: false, error: NOT_CONFIGURED };
     }
 
     if (driver !== "smtp") {

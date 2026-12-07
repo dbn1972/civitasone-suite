@@ -54,10 +54,31 @@ describe("notification adapters", () => {
       });
     });
 
-    it("stub driver accepts without transport", async () => {
+    it("stub driver fails closed (DEF-18: never silently ok, parity with sms/push)", async () => {
       process.env.NOTIFICATION_EMAIL_DRIVER = "stub";
+      const transport = new MemoryEmailTransport();
+      setEmailTransportForTests(transport);
+      const result = await emailAdapter.send({ recipient: "a@b.com", body: "hi" });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/Email not configured/);
+      expect(transport.sent).toHaveLength(0);
+    });
+
+    it("unset driver defaults to the stub and also fails closed", async () => {
+      delete process.env.NOTIFICATION_EMAIL_DRIVER;
+      const result = await emailAdapter.send({ recipient: "a@b.com", body: "hi" });
+      expect(result.ok).toBe(false);
+    });
+
+    it("smtp driver with a (memory) transport still delivers", async () => {
+      process.env.NOTIFICATION_EMAIL_DRIVER = "smtp";
+      process.env.SMTP_HOST = "localhost";
+      process.env.SMTP_FROM = "noreply@civitasone.local";
+      const transport = new MemoryEmailTransport();
+      setEmailTransportForTests(transport);
       const result = await emailAdapter.send({ recipient: "a@b.com", body: "hi" });
       expect(result).toEqual({ ok: true });
+      expect(transport.sent).toHaveLength(1);
     });
 
     it("smtp driver fails when SMTP_FROM missing", async () => {
