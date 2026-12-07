@@ -8,7 +8,7 @@
  *   DEF-03: committee/consumer.ts's approveRegistration emits
  *   finance.challan.create atomically with the approval, for the LICENCE
  *   fee (calculateLicenceFeeMinor, not the registration fee); licence
- *   issue is then gated on finance.challan.paid. Relaying vendor's outbox
+ *   issue is then gated on finance.payment.confirmed. Relaying vendor's outbox
  *   onto a shared queue and letting finance-service's real treasury+gl
  *   consumers run produces a real GL journal row in finance-service's own
  *   database, back-linked to the vendor registration (sourceService="vendor",
@@ -276,9 +276,9 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
     }
 
     await q.publish(
-      "finance.challan.paid",
-      makeMsg("finance.challan.paid", {
-        id: challanRow.id,
+      "finance.payment.confirmed",
+      makeMsg("finance.payment.confirmed", {
+        challanId: challanRow.id,
         tenantId: TENANT,
         challanNo: challanRow.challanNo,
         amountMinor: challanRow.amountMinor.toString(),

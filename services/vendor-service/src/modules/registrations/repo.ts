@@ -95,7 +95,7 @@ export async function allocateZone(
 
 /**
  * DEF-03: persist a CONFIRMED fee payment. Only ever called from the
- * finance `finance.challan.paid` consumer. Guarded `fee_paid = false` so a
+ * finance `finance.payment.confirmed` consumer. Guarded `fee_paid = false` so a
  * redelivered/duplicate confirmation is a no-op (returns false).
  */
 export async function markFeePaid(

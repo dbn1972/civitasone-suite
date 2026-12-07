@@ -175,7 +175,7 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
         // DEF-03: the LICENCE fee (calculateLicenceFeeMinor schedule, not the
         // registration fee) becomes payable on approval, and licence issue is
         // gated on finance confirming this challan paid. sourceRef is the
-        // registration id so finance.challan.paid maps straight back to it.
+        // registration id so finance.payment.confirmed maps straight back to it.
         const licenceFeeMinor = calculateLicenceFeeMinor(reg.category);
         // Claim first so the backfill command can never double-emit for this registration.
         await regRepo.markChallanRaised(tx, p.registrationId, msg.tenantId);

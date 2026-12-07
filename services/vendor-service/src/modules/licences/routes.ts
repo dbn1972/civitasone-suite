@@ -46,7 +46,7 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     if (reg.status !== "approved") {
       throw new HttpError(422, "INVALID_STATUS", `Cannot issue licence for registration in status '${reg.status}'`);
     }
-    // DEF-03: no licence without a CONFIRMED fee payment (finance.challan.paid).
+    // DEF-03: no licence without a CONFIRMED fee payment (finance.payment.confirmed).
     if (!reg.feePaid) {
       throw new HttpError(422, "FEE_NOT_CONFIRMED", "Licence fee payment has not been confirmed by finance");
     }
@@ -112,7 +112,7 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
 
   // DEF-03: this endpoint no longer records a payment. A caller-typed
   // transaction id is not proof of payment; the fee is settled only when
-  // finance emits finance.challan.paid (see licences/consumer.ts). Kept for
+  // finance emits finance.payment.confirmed (see licences/consumer.ts). Kept for
   // API compatibility: reports state, never mutates it, and ignores any body.
   app.post("/v1/vendor/licences/:id/fee-payment", async (req) => {
     const ctx = resolveContext(req);

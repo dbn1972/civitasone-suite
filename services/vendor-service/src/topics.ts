@@ -53,13 +53,13 @@ export const EVENTS = {
 } as const;
 
 /**
- * DEF-03: events this service consumes. `challanPaid` is finance-service's
+ * DEF-03: events this service consumes. `paymentConfirmed` is finance-service's
  * confirmation that a challan raised by this service (sourceService="vendor")
- * has actually been paid. It is the ONLY thing that may set
+ * was matched to a bank credit. It is the ONLY thing that may set
  * registration.fee_paid -- never a caller-typed transaction id.
  */
 export const CONSUMED_EVENTS = {
-  challanPaid: "finance.challan.paid",
+  paymentConfirmed: "finance.payment.confirmed",
 } as const;
 
 export const SERVICE = "vendor";

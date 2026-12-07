@@ -3,7 +3,7 @@
  *
  *  1. A caller-typed transaction id never marks a fee paid / never unlocks
  *     licence issue.
- *  2. A finance.challan.paid confirmation sets registration.fee_paid and
+ *  2. A finance.payment.confirmed confirmation sets registration.fee_paid and
  *     unlocks issue (and the licence is born fee_paid with the reference).
  *  3. The challan raised on approval is calculateLicenceFeeMinor(category),
  *     NOT the registration fee.
@@ -127,7 +127,7 @@ describe("DEF-03 — a typed transaction id never pays a fee or unlocks a licenc
 });
 
 describe("DEF-03 — a finance payment confirmation sets fee_paid and unlocks issue", () => {
-  it("finance.challan.paid -> registration.fee_paid=true + reference; issue now accepted; licence born paid", async () => {
+  it("finance.payment.confirmed -> registration.fee_paid=true + reference; issue now accepted; licence born paid", async () => {
     const regId = await approvedUnpaid();
     await confirmFeePaid(regId, "food");
     const r = await reg(regId);
@@ -269,5 +269,13 @@ describe("DEF-03 review follow-ups", () => {
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
     });
     expect(vendorOnly.statusCode).toBe(403);
+  });
+});
+
+describe("DEF-03 payment.confirmed hardening", () => {
+  it("ignores a confirmation whose payload tenant differs from the message tenant", async () => {
+    const regId = await approvedUnpaid();
+    await confirmFeePaid(regId, "food", TENANT_A, { tenantId: "b2222222-0000-4000-8000-000000000002" });
+    expect((await reg(regId)).feePaid).toBe(false);
   });
 });

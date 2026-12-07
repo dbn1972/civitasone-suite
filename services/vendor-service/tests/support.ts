@@ -54,7 +54,7 @@ export async function waitFor(fn: () => Promise<boolean>, ms = 3000): Promise<vo
 
 /**
  * DEF-03: simulate finance-service confirming that the vendor licence-fee
- * challan was actually paid (finance.challan.paid). This is the ONLY way a
+ * challan was actually paid (finance.payment.confirmed). This is the ONLY way a
  * registration's fee_paid becomes true, and licence issue is gated on it.
  */
 export async function confirmFeePaid(
@@ -63,16 +63,17 @@ export async function confirmFeePaid(
   tenantId = TENANT_A,
   overrides: Record<string, unknown> = {},
 ): Promise<void> {
-  await queue.publish("finance.challan.paid", {
+  await queue.publish("finance.payment.confirmed", {
     messageId: randomUUID(),
-    type: "finance.challan.paid",
+    type: "finance.payment.confirmed",
     tenantId,
     actorId: ACTOR_A,
     correlationId: randomUUID(),
     schemaVersion: "1.0",
     payload: {
-      id: randomUUID(),
+      challanId: randomUUID(),
       tenantId,
+      bankReference: "BANK-REF-1",
       challanNo: `CHLN/TEST/${registrationId.slice(0, 8)}`,
       amountMinor: String(calculateLicenceFeeMinor(category)),
       currency: "INR",
