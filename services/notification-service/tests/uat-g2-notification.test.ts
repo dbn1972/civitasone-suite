@@ -20,6 +20,7 @@ import { registerDndConsumers } from "../src/modules/dnd/consumer.js";
 import { registerSegmentConsumers } from "../src/modules/segments/consumer.js";
 import { registerWebhookConsumers } from "../src/modules/webhook/consumer.js";
 import * as i18nRepo from "../src/modules/i18n/repo.js";
+import { setEmailTransportForTests, MemoryEmailTransport } from "../src/adapters/index.js";
 import { sendWithFallback } from "../src/modules/deliveries/channel.js";
 import { crmInternalHeaders } from "../src/modules/deliveries/crm-consent-client.js";
 
@@ -191,6 +192,11 @@ describe("UAT #29 — notification updates bump version", () => {
 
 describe("UAT #30 — push send with no provider configured (by design)", () => {
   it("the push adapter refuses (NOT_CONFIGURED) and delivery falls back to email, so no channel=push row is written", async () => {
+    // DEF-18: email stub fails closed too, so the fallback needs a real (memory) SMTP transport.
+    setEmailTransportForTests(new MemoryEmailTransport());
+    process.env.NOTIFICATION_EMAIL_DRIVER = "smtp";
+    process.env.SMTP_HOST = "localhost";
+    process.env.SMTP_FROM = "noreply@civitasone.local";
     const r = await sendWithFallback(["push", "email"], { recipient: "dev-token", subject: "s", body: "b", tenantId: TENANT, userId: ACTOR });
     expect(r.error).toBeUndefined();
     expect(r.channel).toBe("email");

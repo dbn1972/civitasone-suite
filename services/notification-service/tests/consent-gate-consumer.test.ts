@@ -154,7 +154,8 @@ let smsSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
   await cleanup();
   await seedTemplate();
-  sendSpy = vi.spyOn(emailAdapter, "send");
+  // DEF-18: the email stub now fails closed, so the spy must stand in for a working provider.
+  sendSpy = vi.spyOn(emailAdapter, "send").mockResolvedValue({ ok: true });
   smsSpy = vi.spyOn(smsAdapter, "send");
 });
 

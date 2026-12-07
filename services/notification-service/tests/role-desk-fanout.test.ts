@@ -104,7 +104,8 @@ beforeEach(async () => {
   queue = new MemoryQueue();
   registerDeliveryConsumers(queue);
   await queue.start();
-  emailSpy = vi.spyOn(emailAdapter, "send");
+  // DEF-18: the email stub now fails closed, so the spy must stand in for a working provider.
+  emailSpy = vi.spyOn(emailAdapter, "send").mockResolvedValue({ ok: true });
 });
 afterEach(async () => { emailSpy.mockRestore(); resetRoleHolderLookup(); await cleanup(); });
 afterAll(async () => { await sqlClient.end(); });
