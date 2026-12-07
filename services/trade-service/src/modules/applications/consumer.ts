@@ -5,11 +5,11 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { writeAudit } from "../../shared/audit.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { cache } from "../../shared/infra.js";
-import { COMMANDS, EVENTS, SERVICE } from "../../topics.js";
+import { COMMANDS, CONSUMED_EVENTS, EVENTS, SERVICE } from "../../topics.js";
 import * as repo from "./repo.js";
 import { calculateFeeMinor, generateApplicationNumber } from "./domain.js";
 import { emitMunicipalFeeChallan, emitMunicipalNotification } from "../../shared/cross-events.js";
-import { MUNICIPAL_EVENT_TYPES, FINANCE_PAYMENT_CONFIRMED, parsePaymentConfirmed } from "@civitasone/events";
+import { MUNICIPAL_EVENT_TYPES, parsePaymentConfirmed } from "@civitasone/events";
 
 /**
  * BUG (found live while writing this module's smoke tests): GET
@@ -174,7 +174,7 @@ export function registerApplicationConsumers(rawQueue: Queue): void {
 
   // DEF-02: the ONLY path to fee_paid = true - finance confirms money was
   // received (challan matched to a bank-statement credit).
-  queue.subscribe(FINANCE_PAYMENT_CONFIRMED, async (msg) => {
+  queue.subscribe(CONSUMED_EVENTS.paymentConfirmed, async (msg) => {
     const p = parsePaymentConfirmed(msg.payload);
     // Malformed, wrong-service or cross-tenant payloads are ignored (fail closed).
     if (!p || p.sourceService !== SERVICE || p.tenantId !== msg.tenantId) return;

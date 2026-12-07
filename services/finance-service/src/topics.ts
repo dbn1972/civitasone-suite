@@ -134,6 +134,8 @@ export const EVENTS = {
   /** UAT b10 F93/F94: finance refused a finance.bill.create (code + reason), so the producer is told. */
   billRejected:     "finance.bill.rejected",
   paymentMade:      "finance.payment.made",
+  /** DEF-02: money for a challan was matched to a bank-statement credit; consumed by trade/municipal source services. */
+  paymentConfirmed: "finance.payment.confirmed",
   glPosted:         "finance.gl.posted",
   glRejected:       "finance.gl.rejected",
   ucReconciled:     "finance.uc.reconciled",

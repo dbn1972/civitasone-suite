@@ -4,7 +4,8 @@ import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import * as repo from "./repo.js";
-import { FINANCE_PAYMENT_CONFIRMED, buildPaymentConfirmedPayload } from "@civitasone/events";
+import { buildPaymentConfirmedPayload } from "@civitasone/events";
+import { EVENTS } from "../../topics.js";
 import { autoMatch, type StatementLine, type BookEntry } from "./domain.js";
 
 const log = pino({ name: "finance.bank-recon.consumer" });
@@ -104,7 +105,7 @@ export function registerBankReconConsumers(queue: Queue): void {
         if (conf) {
           const line = creditLines.find((l) => l.id === pair.lineId);
           await enqueue(tx, {
-            topic: FINANCE_PAYMENT_CONFIRMED, eventType: FINANCE_PAYMENT_CONFIRMED,
+            topic: EVENTS.paymentConfirmed, eventType: EVENTS.paymentConfirmed,
             tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
             payload: buildPaymentConfirmedPayload({
               tenantId: msg.tenantId, challanId: conf.id, challanNo: conf.challanNo,
