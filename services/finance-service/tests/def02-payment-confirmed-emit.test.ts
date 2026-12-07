@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MemoryQueue } from "@civitasone/queue";
 import { parsePaymentConfirmed } from "@civitasone/events";
 
-const { enqueued, confirmationMock, markReconciledMock } = vi.hoisted(() => ({
+const { enqueued, confirmationMock, markReconciledMock, matchBasis } = vi.hoisted(() => ({
+  matchBasis: { value: "reference+amount" },
   enqueued: [] as Array<{ topic: string; payload: unknown }>,
   confirmationMock: vi.fn(),
   markReconciledMock: vi.fn(async () => true),
@@ -35,7 +36,7 @@ vi.mock("../src/modules/bank-recon/repo.js", () => ({
 }));
 vi.mock("../src/modules/bank-recon/domain.js", () => ({
   autoMatch: vi.fn((lines: Array<{ direction: string }>) =>
-    lines.some((l) => l.direction === "credit") ? [{ lineId: "L1", bookId: "CH1" }] : []),
+    lines.some((l) => l.direction === "credit") ? [{ lineId: "L1", bookId: "CH1", basis: matchBasis.value }] : []),
 }));
 
 import { registerBankReconConsumers } from "../src/modules/bank-recon/consumer.js";
@@ -57,7 +58,7 @@ async function reconcile() {
 }
 
 describe("DEF-02 finance emits finance.payment.confirmed on bank-matched municipal challans", () => {
-  beforeEach(() => { enqueued.length = 0; confirmationMock.mockReset(); markReconciledMock.mockResolvedValue(true); });
+  beforeEach(() => { markReconciledMock.mockClear(); matchBasis.value = "reference+amount"; enqueued.length = 0; confirmationMock.mockReset(); markReconciledMock.mockResolvedValue(true); });
 
   it("emits a well-formed confirmation carrying the back-link, amount and bank reference", async () => {
     confirmationMock.mockResolvedValue({ id: "CH1", challanNo: "CHLN/1", amountMinor: 250000n, currency: "INR", sourceService: "trade", sourceRef: "app-1" });
@@ -78,6 +79,22 @@ describe("DEF-02 finance emits finance.payment.confirmed on bank-matched municip
     markReconciledMock.mockResolvedValue(false);
     confirmationMock.mockResolvedValue({ id: "CH1", challanNo: "CHLN/1", amountMinor: 250000n, currency: "INR", sourceService: "trade", sourceRef: "app-1" });
     await reconcile();
+    expect(enqueued.some((e) => e.topic === "finance.payment.confirmed")).toBe(false);
+  });
+
+  it("does NOT auto-confirm a back-linked challan on an amount+date-only match (left for manual reconciliation)", async () => {
+    matchBasis.value = "amount+date";
+    confirmationMock.mockResolvedValue({ id: "CH1", challanNo: "CHLN/1", amountMinor: 250000n, currency: "INR", sourceService: "trade", sourceRef: "app-1" });
+    await reconcile();
+    expect(enqueued.some((e) => e.topic === "finance.payment.confirmed")).toBe(false);
+    expect(markReconciledMock).not.toHaveBeenCalled();
+  });
+
+  it("non-back-linked challans keep amount+date auto-matching (no event)", async () => {
+    matchBasis.value = "amount+date";
+    confirmationMock.mockResolvedValue(null);
+    await reconcile();
+    expect(markReconciledMock).toHaveBeenCalled();
     expect(enqueued.some((e) => e.topic === "finance.payment.confirmed")).toBe(false);
   });
 });

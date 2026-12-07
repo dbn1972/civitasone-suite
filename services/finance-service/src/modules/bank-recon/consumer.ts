@@ -91,14 +91,16 @@ export function registerBankReconConsumers(queue: Queue): void {
         matched += 1;
       }
       for (const pair of recPairs) {
+        // DEF-02: a challan with a municipal/vendor back-link is auto-confirmed ONLY
+        // on a reference match. An amount+date-only match could let a DIFFERENT
+        // payer's same-amount credit mark someone else's fee paid, so such a pair
+        // is left unreconciled for manual/officer reconciliation.
+        const conf = await repo.findChallanConfirmationTx(tx, msg.tenantId, pair.bookId);
+        if (conf && pair.basis !== "reference+amount") continue;
         const won = await repo.markChallanReconciled(tx, pair.bookId, pair.lineId);
         if (!won) continue;
         await repo.markLineMatched(tx, pair.lineId, "receipt", pair.bookId);
         matched += 1;
-        // DEF-02: a challan matched to a real bank-statement credit is the proof
-        // that money was received. Tell the originating municipal service so it
-        // (and ONLY this signal) can move the fee to PAID.
-        const conf = await repo.findChallanConfirmationTx(tx, msg.tenantId, pair.bookId);
         if (conf) {
           const line = creditLines.find((l) => l.id === pair.lineId);
           await enqueue(tx, {
