@@ -41,6 +41,7 @@ export function registerFilesConsumers(rawQueue: Queue): void {
         tags: p.tags,
         status: "active",
         version: 1,
+        classification: p.classification ?? "restricted",
         createdBy: msg.actorId,
         updatedBy: msg.actorId,
       });
@@ -65,6 +66,21 @@ export function registerFilesConsumers(rawQueue: Queue): void {
       await repo.updateFolder(tx, msg.tenantId, msg.payload.fileId, msg.payload.folderId, msg.actorId);
       await emit(tx, msg, EVENTS.fileMoved, { fileId: msg.payload.fileId, folderId: msg.payload.folderId }, "move", msg.payload.fileId);
     });
+    await cache.invalidateResource(msg.tenantId, RESOURCE);
+  });
+
+  queue.subscribe<{ fileId: string; classification: string }>(COMMANDS.fileClassify, async (msg) => {
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      if (await repo.updateClassification(tx, msg.tenantId, msg.payload.fileId, msg.payload.classification, msg.actorId)) {
+        // Changing who may read a file is an access-control change: audited like share grants.
+        await enqueue(tx as Parameters<typeof enqueue>[0], {
+          topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC, tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { service: "document", action: "classify", resourceType: "file", resourceId: msg.payload.fileId, outcome: "success", details: { classification: msg.payload.classification } },
+        });
+      }
+    });
+    await cache.invalidate(keyFor(msg.tenantId, msg.payload.fileId));
     await cache.invalidateResource(msg.tenantId, RESOURCE);
   });
 

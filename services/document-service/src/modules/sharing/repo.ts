@@ -27,3 +27,10 @@ export async function revoke(tx: Writer, tenantId: string, id: string, _actorId:
     .returning();
   return rows[0] ?? null;
 }
+
+/** A share by id, tenant-scoped (revoked shares included so a repeat revoke stays idempotent). */
+export async function getById(tenantId: string, id: string): Promise<ShareRow | null> {
+  const rows = await scopedRead((tx) =>
+    tx.select().from(fileShares).where(and(eq(fileShares.tenantId, tenantId), eq(fileShares.id, id))).limit(1));
+  return rows[0] ?? null;
+}

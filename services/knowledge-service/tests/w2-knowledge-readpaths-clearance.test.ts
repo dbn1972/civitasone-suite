@@ -18,6 +18,8 @@ const SECRET = process.env.JWT_SECRET!;
 const TENANT = randomUUID();
 const OTHER_TENANT = randomUUID();
 const ACTOR = randomUUID();
+// DEF-34: the documents are authored by someone else; the reader (ACTOR) owns none of them and is shared on none.
+const AUTHOR = randomUUID();
 const marker = `w2rp-${randomUUID().slice(0, 8)}`;
 
 function tok(roles: string[], tenant = TENANT) {
@@ -63,11 +65,11 @@ beforeAll(async () => {
     await sqlClient.begin(async (sql) => {
       await sql`SELECT set_config('app.tenant_id', ${TENANT}, true)`;
       await sql`INSERT INTO knowledge.documents (id, tenant_id, title, category, status, access_level, created_by, updated_by)
-                VALUES (${id}, ${TENANT}, ${`${marker} ${level}`}, ${marker}, 'approved', ${level}, ${ACTOR}, ${ACTOR})`;
+                VALUES (${id}, ${TENANT}, ${`${marker} ${level}`}, ${marker}, 'approved', ${level}, ${AUTHOR}, ${AUTHOR})`;
       await sql`INSERT INTO knowledge.search_index (id, tenant_id, document_id, title, content, tags)
                 VALUES (${randomUUID()}, ${TENANT}, ${id}, ${`${marker} ${level}`}, ${`${marker} body of ${level}`}, ARRAY[]::text[])`;
       await sql`INSERT INTO knowledge.document_versions (id, tenant_id, document_id, version_no, s3_key, created_by, updated_by)
-                VALUES (${versionId}, ${TENANT}, ${id}, 1, ${`k/${level}`}, ${ACTOR}, ${ACTOR})`;
+                VALUES (${versionId}, ${TENANT}, ${id}, 1, ${`k/${level}`}, ${AUTHOR}, ${AUTHOR})`;
     });
   }
   // an index row in another tenant must never surface
@@ -75,7 +77,7 @@ beforeAll(async () => {
   await sqlClient.begin(async (sql) => {
     await sql`SELECT set_config('app.tenant_id', ${OTHER_TENANT}, true)`;
     await sql`INSERT INTO knowledge.documents (id, tenant_id, title, category, status, access_level, created_by, updated_by)
-              VALUES (${otherDoc}, ${OTHER_TENANT}, ${`${marker} other-tenant`}, ${marker}, 'approved', 'public', ${ACTOR}, ${ACTOR})`;
+              VALUES (${otherDoc}, ${OTHER_TENANT}, ${`${marker} other-tenant`}, ${marker}, 'approved', 'public', ${AUTHOR}, ${AUTHOR})`;
     await sql`INSERT INTO knowledge.search_index (id, tenant_id, document_id, title, content, tags)
               VALUES (${randomUUID()}, ${OTHER_TENANT}, ${otherDoc}, ${`${marker} other-tenant`}, ${marker}, ARRAY[]::text[])`;
   });
@@ -193,8 +195,10 @@ describe("POST /v1/knowledge/ai/search", () => {
         const res = await app.inject({ method: "POST", url: "/v1/knowledge/ai/search", headers: hdr(t), payload: { query: `find ${marker}` } });
         expect(res.statusCode).toBe(200);
       }
-      expect((search.mock.calls[0]![0] as { accessLevels?: string[] }).accessLevels?.slice().sort()).toEqual(["internal", "public"]);
-      expect((search.mock.calls[1]![0] as { accessLevels?: string[] }).accessLevels).toBeUndefined();
+      // DEF-34: an ACL-scoped (non-admin) caller is served by the share-aware SQL retrieval and never reaches the engine
+      // (the engine cannot evaluate per-document share records); a fully-cleared admin sends no level filter.
+      expect(search).toHaveBeenCalledTimes(1);
+      expect((search.mock.calls[0]![0] as { accessLevels?: string[] }).accessLevels).toBeUndefined();
     } finally {
       setEngine(null);
     }

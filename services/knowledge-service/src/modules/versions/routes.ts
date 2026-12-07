@@ -5,7 +5,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { createVersionBody, restoreVersionBody } from "./validators.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
-import { clearedAccessLevels } from "../documents/clearance.js";
+import { clearedScope } from "../documents/clearance.js";
 import { getDocumentById } from "../documents/queries.js";
 import type { RequestContext } from "@civitasone/types";
 
@@ -17,7 +17,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * missing version, before any version row or cached list is read.
  */
 async function assertDocumentVisible(ctx: RequestContext, documentId: string): Promise<void> {
-  const levels = clearedAccessLevels(ctx);
+  const levels = clearedScope(ctx);
   if (!levels) return;
   if (!UUID_RE.test(documentId) || !(await getDocumentById(ctx.tenantId, documentId, levels))) {
     throw new HttpError(404, "NOT_FOUND", "version not found");

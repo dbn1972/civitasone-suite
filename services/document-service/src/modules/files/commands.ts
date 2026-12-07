@@ -28,6 +28,8 @@ export async function uploadFile(ctx: RequestContext, body: UploadFileBody): Pro
     tags:       body.tags,
     status:     "active",
     version:    1,
+    createdBy:  ctx.actorId,
+    classification: body.classification,
     createdAt:  new Date(),
     updatedAt:  new Date(),
   };
@@ -82,6 +84,20 @@ export async function tagFile(ctx: RequestContext, fileId: string, tags: string[
     correlationId: ctx.correlationId,
     schemaVersion: "1.0",
     payload: { fileId, tags },
+  });
+  return { id, status: "accepted", correlationId: ctx.correlationId };
+}
+
+export async function classifyFile(ctx: RequestContext, fileId: string, classification: string): Promise<Accepted> {
+  const id = randomUUID();
+  await queue.publish(COMMANDS.fileClassify, {
+    messageId: id,
+    type: COMMANDS.fileClassify,
+    tenantId: ctx.tenantId,
+    actorId: ctx.actorId,
+    correlationId: ctx.correlationId,
+    schemaVersion: "1.0",
+    payload: { fileId, classification },
   });
   return { id, status: "accepted", correlationId: ctx.correlationId };
 }

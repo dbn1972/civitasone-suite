@@ -168,9 +168,10 @@ describe("#122 file tags are audited", () => {
     });
     await appQueue.drain();
     const missing = randomUUID();
-    for (const id of [fileId, missing]) {
+    // DEF-34: a file the caller cannot read (here: it does not exist) is a 404, never a silent 202.
+    for (const [id, status] of [[fileId, 202], [missing, 404]] as const) {
       const res = await app.inject({ method: "PATCH", url: `/v1/documents/files/${id}/tags`, headers: as(tid, u), payload: { tags: ["urgent"] } });
-      expect(res.statusCode).toBe(202);
+      expect(res.statusCode).toBe(status);
     }
     await appQueue.drain();
     const rows = await auditsOf(tid, "tag");

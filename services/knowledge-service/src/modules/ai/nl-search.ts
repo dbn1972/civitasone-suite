@@ -12,6 +12,7 @@
 
 import { sendPrompt } from "./adapter.js";
 import { clearedSearch } from "../search/repo.js";
+import { hasAcl, levelsOf, type Clearance } from "../documents/repo.js";
 import { createSearchEngine, type SearchEngine, type SearchResponse } from "@civitasone/search";
 
 // ── Types ─────────────────────────────────────────────────────────
@@ -120,7 +121,7 @@ export async function translateAndSearch(
   query: string,
   tenantId: string,
   userModules?: string[],
-  levels?: readonly string[] | null,
+  levels?: Clearance,
 ): Promise<NlSearchResult> {
   // Step 1: Extract intent via Claude
   const rawIntent = await sendPrompt(SYSTEM_PROMPT, query, { maxTokens: 256 });
@@ -139,6 +140,8 @@ export async function translateAndSearch(
   // Step 3: Execute search against @civitasone/search
   let searchResponse: SearchResponse;
   try {
+    // DEF-34: an ACL-scoped caller is served by the share-aware local retrieval, never the engine.
+    if (hasAcl(levels)) throw new Error("acl-scoped: local retrieval");
     searchResponse = await getEngine().search({
       q: searchQuery,
       tenantId,
@@ -146,7 +149,7 @@ export async function translateAndSearch(
       limit: 20,
       offset: 0,
       // Clearance is part of the retrieval query: uncleared documents are never fetched or cited.
-      ...(levels ? { accessLevels: [...levels] } : {}),
+      ...(levels ? { accessLevels: [...levelsOf(levels)] } : {}),
     });
   } catch {
     // Search engine unavailable — fall back to the local index (same as GET /search)

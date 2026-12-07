@@ -17,6 +17,7 @@ const SECRET = process.env.JWT_SECRET!;
 const TENANT = randomUUID();
 const OTHER = randomUUID();
 const ACTOR = randomUUID();
+const AUTHOR = randomUUID();
 const userTok = signToken({ sub: ACTOR, tid: TENANT, roles: ["knowledge_user"], sid: "s" }, SECRET, 3600);
 const adminTok = signToken({ sub: ACTOR, tid: TENANT, roles: ["knowledge_admin"], sid: "s" }, SECRET, 3600);
 const hdr = (t: string) => ({ authorization: `Bearer ${t}`, "x-tenant-id": TENANT });
@@ -33,7 +34,7 @@ beforeAll(async () => { app = await buildApp(); });
 afterAll(async () => { setEngine(null); await app.close(); await sqlClient.end(); });
 
 describe("engine query carries the clearance filter", () => {
-  it("every GET /search by a knowledge_user (any params) sends accessLevels=[internal,public]; an admin sends none", async () => {
+  it("a knowledge_user is never sent to the engine (share-aware SQL retrieval); an admin sends no level filter", async () => {
     const { engine, search } = engineDouble();
     setEngine(engine);
     const urls = [
@@ -45,10 +46,9 @@ describe("engine query carries the clearance filter", () => {
     for (const url of urls) {
       expect((await app.inject({ method: "GET", url, headers: hdr(userTok) })).statusCode).toBe(200);
     }
-    expect(search).toHaveBeenCalledTimes(urls.length);
-    for (const call of search.mock.calls) {
-      expect((call[0] as { accessLevels?: string[] }).accessLevels?.slice().sort()).toEqual(["internal", "public"]);
-    }
+    // DEF-34: a non-admin is served by the share-aware SQL retrieval (the engine cannot evaluate share records), so the
+    // engine is never queried on its behalf; an admin goes to the engine with no level filter.
+    expect(search).toHaveBeenCalledTimes(0);
     search.mockClear();
     await app.inject({ method: "GET", url: urls[0]!, headers: hdr(adminTok) });
     expect((search.mock.calls[0]![0] as { accessLevels?: string[] }).accessLevels).toBeUndefined();
@@ -65,7 +65,7 @@ describe("reindexTenant populates accessLevel", () => {
         const docId = randomUUID(); const idxId = randomUUID();
         expected[idxId] = level;
         await sql`INSERT INTO knowledge.documents (id, tenant_id, title, category, status, access_level, created_by, updated_by)
-                  VALUES (${docId}, ${TENANT}, ${`t ${level}`}, 'c', 'approved', ${level}, ${ACTOR}, ${ACTOR})`;
+                  VALUES (${docId}, ${TENANT}, ${`t ${level}`}, 'c', 'approved', ${level}, ${AUTHOR}, ${AUTHOR})`;
         await sql`INSERT INTO knowledge.search_index (id, tenant_id, document_id, title, content, tags) VALUES (${idxId}, ${TENANT}, ${docId}, ${`t ${level}`}, 'body', ARRAY[]::text[])`;
       }
       const orphan = randomUUID();
