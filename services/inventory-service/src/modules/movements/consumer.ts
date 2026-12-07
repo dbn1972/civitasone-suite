@@ -21,6 +21,7 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed, stableUuid } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED, INTEGRATION, RESOURCE } from "../../topics.js";
 import * as repo from "./repo.js";
+import { readTenantSettings } from "../items/repo.js";
 import type { Tx } from "./repo.js";
 import {
   receiptPayload, issuePayload, transferPayload, adjustmentPayload, grnAcceptedContract,
@@ -177,6 +178,15 @@ export function registerMovementConsumers(queue: Queue): void {
     // Fixed assets are registered by asset-service; a zero-accepted line moves no stock.
     const grnLines = p.items.filter((i) => i.itemType !== "fixed_asset" && i.acceptedQty > 0);
     if (grnLines.length === 0) return;
+    // DEF-09 / GAP-INV-001: stock-service also consumes this event and owns the receipt for tenants whose
+    // ledgerSource is "stock" (the default). Exactly one service may post per tenant, so inventory-service
+    // acks and skips unless the tenant is on the inventory ledger. An unreadable setting throws (retry, then
+    // DLQ) rather than guessing: guessing "inventory" could double-post, guessing "stock" could drop the GRN.
+    const { ledgerSource } = await db.transaction((tx) => readTenantSettings(tx, msg.tenantId));
+    if (ledgerSource !== "inventory") {
+      log.info({ tenantId: msg.tenantId, grnId: p.grnId, ledgerSource }, "GRN receipt left to stock-service (tenant ledgerSource is not inventory)");
+      return;
+    }
     if (!p.storeId) {
       refuseGrn(msg, p.grnId, "GRN_NO_RECEIVING_STORE", "the accepted GRN names no receiving store (storeId), so no stock receipt can be posted");
     }

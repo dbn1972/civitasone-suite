@@ -23,7 +23,7 @@ import { procurementGrnAccepted } from "@civitasone/events/contracts";
 import { db, sqlClient } from "../src/shared/db.js";
 import { registerMovementConsumers } from "../src/modules/movements/consumer.js";
 import { CONSUMED } from "../src/topics.js";
-import { items } from "../src/modules/items/schema.js";
+import { items, tenantSettings } from "../src/modules/items/schema.js";
 import { stores } from "../src/modules/stores/schema.js";
 import { movements, movementLines, stockBalances, stockLedger } from "../src/modules/movements/schema.js";
 import { outboxMessages } from "../src/shared/outbox.js";
@@ -78,6 +78,8 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("procurement offline in this test"); }));
   await runWithTenant(TENANT, () => db.transaction(async (tx) => {
     await tx.insert(items).values({ id: ITEM, tenantId: TENANT, name: "B10 toner", sku: SKU, reorderLevel: 0, reorderQty: 0, createdBy: ACTOR, updatedBy: ACTOR });
+    // DEF-09: inventory-service posts a GRN only for a tenant on the inventory ledger (stock-service owns the default).
+    await tx.insert(tenantSettings).values({ tenantId: TENANT, ledgerSource: "inventory", updatedBy: ACTOR });
     await tx.insert(stores).values({ id: STORE, tenantId: TENANT, name: "B10 main store", code: "B10-S1", createdBy: ACTOR, updatedBy: ACTOR });
   }));
 });
@@ -92,6 +94,7 @@ afterAll(async () => {
     await tx.delete(stockBalances).where(eq(stockBalances.tenantId, TENANT));
     await tx.delete(stores).where(eq(stores.tenantId, TENANT));
     await tx.delete(items).where(eq(items.tenantId, TENANT));
+    await tx.delete(tenantSettings).where(eq(tenantSettings.tenantId, TENANT));
   }));
   await sqlClient.end();
 });
