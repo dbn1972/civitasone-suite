@@ -27,3 +27,10 @@ ALTER TABLE refund.refund_disbursements
   ADD COLUMN IF NOT EXISTS reversed_at     timestamptz,
   ADD COLUMN IF NOT EXISTS reversed_by     uuid,
   ADD COLUMN IF NOT EXISTS reversal_reason text;
+
+-- Backfill for payouts completed before this migration: completed_by is NULL, which would leave the
+-- completer unbarred from reconciling/reversing. For a not-yet-reconciled completed row, updated_by IS the
+-- completer. Already-reconciled rows have updated_by = reconciler, so the completer is unrecoverable; left NULL.
+UPDATE refund.refund_disbursements
+   SET completed_by = updated_by
+ WHERE status = 'completed' AND completed_by IS NULL AND reconciled_at IS NULL;

@@ -160,6 +160,10 @@ export async function reconcile(
       eq(refundDisbursements.id, id),
       eq(refundDisbursements.tenantId, tenantId),
       isNull(refundDisbursements.reconciledAt),
+      // Compare-and-swap on status: reconcile and reverse run on separate topics with no ordering, so a
+      // payout that was reversed (or is otherwise not completed) between the route check and this write
+      // must match zero rows -- a no-op, never a reconciled stamp / event on a clawed-back payout.
+      eq(refundDisbursements.status, "completed"),
     ))
     .returning({ id: refundDisbursements.id });
   return result.length > 0;

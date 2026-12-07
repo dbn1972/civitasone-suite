@@ -105,8 +105,11 @@ export function registerRequestConsumers(rawQueue: Queue): void {
       // DEF-15 backstop: the partial unique index refund_requests_one_live_per_original_txn
       // fired (a race the row lock above did not cover). The whole transaction rolled back, so
       // nothing was written; treat as a duplicate no-op rather than a retryable failure.
-      const code = (err as { code?: string; cause?: { code?: string } }).code ?? (err as { cause?: { code?: string } }).cause?.code;
-      if (code === "23505") {
+      const e = err as { code?: string; constraint_name?: string; constraint?: string; cause?: { code?: string; constraint_name?: string; constraint?: string } };
+      const code = e.code ?? e.cause?.code;
+      const constraint = e.constraint_name ?? e.constraint ?? e.cause?.constraint_name ?? e.cause?.constraint;
+      // Only THIS index means "duplicate live refund"; a request_number/PK collision must still surface.
+      if (code === "23505" && constraint === "refund_requests_one_live_per_original_txn") {
         log.warn({ id: p.id, ref: p.originalTransactionRef }, "refund create rejected by unique index: payment already has a live refund");
         return;
       }

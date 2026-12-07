@@ -401,3 +401,46 @@ describe("DEF-08: separation of duties, distinct roles, reversal", () => {
     expect((await post("/v1/refund/requests", CREATOR, USER, createPayload(ref))).statusCode).toBe(202);
   });
 });
+
+// ------------------------------------------------------------------ F1 race
+describe("DEF-08 race: reconcile vs reverse on one completed, unreconciled payout", () => {
+  const cmd = (type: string, actor: string, id: string, extra: Json = {}) => ({
+    messageId: randomUUID(), type, tenantId: TENANT_A, actorId: actor,
+    correlationId: randomUUID(), schemaVersion: "1.0", payload: { id, tenantId: TENANT_A, ...extra },
+  });
+  const reconciledEvents = async (disbId: string): Promise<number> =>
+    sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      const rows = await tx.unsafe(
+        `SELECT 1 FROM _outbox.messages WHERE event_type = 'refund.reconciliation.reconciled' AND payload->>'disbursementId' = $1`, [disbId]);
+      return rows.length;
+    });
+
+  it("reverse commits first: the later reconcile is a no-op (no reconciled stamp, no reconciled event)", async () => {
+    const id = await approvedRequest();
+    const disbId = await completedDisbursement(id);
+    // Topics have no cross-ordering, so force the losing interleaving: reverse commits, THEN the stale
+    // reconcile (accepted earlier, passed the route's canReconcile) is consumed.
+    await queue.publish(COMMANDS.reverseDisbursement, cmd(COMMANDS.reverseDisbursement, REVERSER, disbId, { reason: "race: reverse first" }));
+    await drainQueue();
+    await queue.publish(COMMANDS.reconcile, cmd(COMMANDS.reconcile, RECONCILER, disbId));
+    await drainQueue();
+    const d = await disb(disbId);
+    expect(d.status).toBe("reversed");
+    expect(d.reconciledAt).toBeNull();
+    expect(await statusOf(id)).toBe("reversed");
+    expect(await reconciledEvents(disbId)).toBe(0);
+  });
+
+  it("both published together (either may win): state is always consistent and reconciled event <=> reconciled stamp", async () => {
+    const id = await approvedRequest();
+    const disbId = await completedDisbursement(id);
+    await queue.publish(COMMANDS.reconcile, cmd(COMMANDS.reconcile, RECONCILER, disbId));
+    await queue.publish(COMMANDS.reverseDisbursement, cmd(COMMANDS.reverseDisbursement, REVERSER, disbId, { reason: "race: concurrent" }));
+    await drainQueue();
+    const d = await disb(disbId);
+    expect(d.status).toBe("reversed");
+    expect(await statusOf(id)).toBe("reversed");
+    expect(await reconciledEvents(disbId)).toBe(d.reconciledAt ? 1 : 0);
+  });
+});
