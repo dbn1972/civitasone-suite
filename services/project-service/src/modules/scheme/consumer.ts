@@ -4,7 +4,7 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { assertFundReleaseWithinAllocation, assertFundReleaseCanDisburse, assertFundReleaseCanDecide, assertFundReleaseApproverDiffersFromCreator } from "./domain.js";
+import { assertFundReleaseWithinAllocation, assertFundReleaseCanDisburse } from "./domain.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -145,12 +145,13 @@ export function registerSchemeConsumers(queue: Queue): void {
         await audit(tx, msg, "approve_rejected", "fund_release", p.rId, "SOD_VIOLATION: approver equals requester");
         return;
       }
-      assertFundReleaseApproverDiffersFromCreator(release.createdBy, msg.actorId);
-      assertFundReleaseCanDecide(release.status ?? "pending");
-      await repo.updateFundReleaseTx(tx, p.rId, {
-        status: "approved", sanctionedBy: msg.actorId, sanctionedAt: new Date(),
-        updatedBy: msg.actorId, version: (release.version ?? 1) + 1,
+      // Atomic: conditional UPDATE ... WHERE status='pending'. If a concurrent approve/return
+      // already decided it (or it was decided before we read), this is an idempotent no-op:
+      // no event, no allocation change.
+      const won = await repo.decidePendingFundReleaseTx(tx, p.rId, p.tenantId, {
+        status: "approved", sanctionedBy: msg.actorId, sanctionedAt: new Date(), updatedBy: msg.actorId,
       });
+      if (!won) return;
       await enqueue(tx, {
         topic: EVENTS.fundReleaseApproved, eventType: EVENTS.fundReleaseApproved,
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
@@ -179,11 +180,11 @@ export function registerSchemeConsumers(queue: Queue): void {
         await audit(tx, msg, "return_rejected", "fund_release", p.rId, "SOD_VIOLATION: returner equals requester");
         return;
       }
-      assertFundReleaseCanDecide(release.status ?? "pending");
-      await repo.updateFundReleaseTx(tx, p.rId, {
-        status: "returned", updatedBy: msg.actorId, version: (release.version ?? 1) + 1,
+      const won = await repo.decidePendingFundReleaseTx(tx, p.rId, p.tenantId, {
+        status: "returned", updatedBy: msg.actorId,
       });
-      // Give back the allocation reserved at creation.
+      if (!won) return; // already decided concurrently: idempotent no-op, allocation untouched
+      // Give back the allocation reserved at creation (runs at most once: only the winner gets here).
       await repo.incrementComponentReleasedTx(tx, release.componentId, -(release.amountMinor ?? 0n));
       await enqueue(tx, {
         topic: EVENTS.fundReleaseReturned, eventType: EVENTS.fundReleaseReturned,

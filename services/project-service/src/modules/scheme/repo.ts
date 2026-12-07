@@ -141,6 +141,22 @@ export async function updateFundReleaseTx(tx: Writer, id: string, patch: Partial
   await tx.update(projectFundReleases).set({ ...patch, updatedAt: new Date() }).where(eq(projectFundReleases.id, id));
 }
 
+/**
+ * DEF-28: atomic maker-checker transition. A CONDITIONAL update (status must still be
+ * 'pending') so exactly one of any set of concurrent approve/return attempts wins.
+ * Returns true only if THIS call changed the row; callers must perform every side
+ * effect (allocation give-back, event) only when it returns true.
+ */
+export async function decidePendingFundReleaseTx(
+  tx: Writer, id: string, tenantId: string, patch: Partial<FundReleaseInsert>,
+): Promise<boolean> {
+  const rows = await tx.update(projectFundReleases)
+    .set({ ...patch, updatedAt: new Date(), version: sql`${projectFundReleases.version} + 1` })
+    .where(and(eq(projectFundReleases.id, id), eq(projectFundReleases.tenantId, tenantId), eq(projectFundReleases.status, "pending")))
+    .returning({ id: projectFundReleases.id });
+  return rows.length === 1;
+}
+
 export async function listFundReleasesByScheme(schemeId: string, tenantId: string, limit = 500): Promise<FundReleaseRow[]> {
   // Wrapped in db.transaction() so wrapWithTenantGuc injects app.tenant_id
   // before this read — a bare db.select() runs with no RLS GUC set.

@@ -24,6 +24,7 @@ const { mockTx, dbTransactionFn, enqueuedMessages, markProcessedMock, publish, r
       lockComponentByIdTx: vi.fn(),
       insertFundRelease: vi.fn(async () => undefined),
       updateFundReleaseTx: vi.fn(async () => undefined),
+      decidePendingFundReleaseTx: vi.fn(async () => true),
       incrementComponentReleasedTx: vi.fn(async () => undefined),
       incrementSchemeReleasedTx: vi.fn(async () => undefined),
     },
@@ -60,6 +61,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   enqueuedMessages.length = 0;
   markProcessedMock.mockResolvedValue(true);
+  repoMock.decidePendingFundReleaseTx.mockResolvedValue(true);
   dbTransactionFn.mockImplementation(async (cb: (tx: unknown) => Promise<void>) => { await cb(mockTx); });
 });
 
@@ -115,7 +117,7 @@ describe("DEF-28 approve / return maker-checker", () => {
     } as never);
     await settle();
     await q.stop();
-    expect(repoMock.updateFundReleaseTx).not.toHaveBeenCalled();
+    expect(repoMock.decidePendingFundReleaseTx).not.toHaveBeenCalled();
     expect(topics()).toContain(EVENTS.fundReleaseSodViolation);
     expect(topics()).not.toContain(EVENTS.fundReleaseApproved);
   });
@@ -130,22 +132,26 @@ describe("DEF-28 approve / return maker-checker", () => {
     } as never);
     await settle();
     await q.stop();
-    expect(repoMock.updateFundReleaseTx).toHaveBeenCalledWith(mockTx, rId, expect.objectContaining({ status: "approved", sanctionedBy: CHECKER }));
+    expect(repoMock.decidePendingFundReleaseTx).toHaveBeenCalledWith(mockTx, rId, TENANT, expect.objectContaining({ status: "approved", sanctionedBy: CHECKER }));
     expect(topics()).toContain(EVENTS.fundReleaseApproved);
   });
 
-  it("consumer: approving a non-pending release is rejected (no approved event)", async () => {
+  it("consumer: lost the conditional update (already decided) -> no-op: no event, no allocation change", async () => {
     const q = new MemoryQueue();
     registerSchemeConsumers(q as never); await q.start();
-    repoMock.findFundReleaseByIdTx.mockResolvedValue({ ...pending, status: "returned" });
-    await q.publish(COMMANDS.fundReleaseApprove, {
-      messageId: randomUUID(), type: COMMANDS.fundReleaseApprove, tenantId: TENANT, actorId: CHECKER, correlationId: "c", schemaVersion: "1.0",
-      payload: { rId, tenantId: TENANT, schemeId },
-    } as never);
-    await settle().catch(() => undefined);
+    repoMock.findFundReleaseByIdTx.mockResolvedValue(pending);
+    repoMock.decidePendingFundReleaseTx.mockResolvedValue(false);
+    for (const [type, extra] of [[COMMANDS.fundReleaseApprove, {}], [COMMANDS.fundReleaseReturn, { reason: "r" }]] as const) {
+      await q.publish(type, {
+        messageId: randomUUID(), type, tenantId: TENANT, actorId: CHECKER, correlationId: "c", schemaVersion: "1.0",
+        payload: { rId, tenantId: TENANT, schemeId, ...extra },
+      } as never);
+    }
+    await settle();
     await q.stop();
-    expect(repoMock.updateFundReleaseTx).not.toHaveBeenCalled();
+    expect(repoMock.incrementComponentReleasedTx).not.toHaveBeenCalled();
     expect(topics()).not.toContain(EVENTS.fundReleaseApproved);
+    expect(topics()).not.toContain(EVENTS.fundReleaseReturned);
   });
 
   it("consumer: distinct checker returns -> returned, reservation released, returned event", async () => {
@@ -158,7 +164,7 @@ describe("DEF-28 approve / return maker-checker", () => {
     } as never);
     await settle();
     await q.stop();
-    expect(repoMock.updateFundReleaseTx).toHaveBeenCalledWith(mockTx, rId, expect.objectContaining({ status: "returned" }));
+    expect(repoMock.decidePendingFundReleaseTx).toHaveBeenCalledWith(mockTx, rId, TENANT, expect.objectContaining({ status: "returned" }));
     expect(repoMock.incrementComponentReleasedTx).toHaveBeenCalledWith(mockTx, pending.componentId, -500n);
     expect(topics()).toContain(EVENTS.fundReleaseReturned);
     expect(topics()).not.toContain(EVENTS.fundReleaseApproved);
