@@ -10,6 +10,7 @@ export const COMMANDS = {
   allocateZone: "vendor.zone.allocate",
   approveRegistration: "vendor.registration.approve",
   rejectRegistration: "vendor.registration.reject",
+  backfillFeeChallans: "vendor.registration.backfill_fee_challans",
 
   // licences
   issueLicence: "vendor.licence.issue",

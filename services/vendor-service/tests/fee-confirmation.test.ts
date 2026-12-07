@@ -9,7 +9,7 @@
  *     NOT the registration fee.
  *  4. Wrong amount / foreign source confirmations are ignored.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -18,6 +18,8 @@ import { buildApp } from "../src/app.js";
 import { db, sqlClient } from "../src/shared/db.js";
 import { queue } from "../src/shared/infra.js";
 import { outboxMessages } from "../src/shared/outbox.js";
+import { vendorRegistrations } from "../src/modules/registrations/schema.js";
+import { vendorLicences } from "../src/modules/licences/schema.js";
 import { calculateLicenceFeeMinor } from "../src/modules/licences/domain.js";
 import { calculateFeeMinor } from "../src/modules/registrations/domain.js";
 import { registerRegistrationConsumers } from "../src/modules/registrations/consumer.js";
@@ -179,5 +181,93 @@ describe("DEF-03 — the challan uses the licence fee schedule, not the registra
     expect(payload.sourceService).toBe("vendor");
     expect(payload.amountMinor).toBe(String(calculateLicenceFeeMinor(category)));
     expect(BigInt(payload.amountMinor)).not.toBe(calculateFeeMinor({ category }));
+  });
+});
+
+async function challansFor(regId: string) {
+  const rows = await runWithTenant(TENANT_A, () =>
+    db.transaction((tx) =>
+      tx.select().from(outboxMessages).where(and(eq(outboxMessages.tenantId, TENANT_A), eq(outboxMessages.topic, "finance.challan.create"))),
+    ),
+  );
+  return rows.filter((r) => (r.payload as { sourceRef?: string }).sourceRef === regId);
+}
+
+describe("DEF-03 review follow-ups", () => {
+  it("fails closed on currency: a confirmation with no currency does not mark the fee paid", async () => {
+    const regId = await approvedUnpaid();
+    await confirmFeePaid(regId, "food", TENANT_A, { currency: undefined });
+    expect((await reg(regId)).feePaid).toBe(false);
+    await confirmFeePaid(regId, "food", TENANT_A, { currency: "USD" });
+    expect((await reg(regId)).feePaid).toBe(false);
+  });
+
+  it("fee-payment on a legacy UNPAID licence queues NO command and never marks it paid (fails on the old code)", async () => {
+    const licId = randomUUID();
+    await runWithTenant(TENANT_A, () =>
+      db.transaction((tx) =>
+        tx.insert(vendorLicences).values({
+          id: licId, tenantId: TENANT_A, licenceNumber: `LEGACY/${licId}`, registrationId: randomUUID(),
+          status: "active", verificationCode: licId.slice(0, 8).toUpperCase(), feePaid: false,
+          createdBy: ACTOR_A, updatedBy: ACTOR_A,
+        }),
+      ),
+    );
+    const spy = vi.spyOn(queue, "publish");
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/vendor/licences/${licId}/fee-payment`,
+      headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
+      payload: { transactionId: "TXN-FORGED" },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe("PAYMENT_NOT_CONFIRMED");
+    await drainQueue();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    const lic = (await app.inject({ method: "GET", url: `/v1/vendor/licences/${licId}`, headers: hdr() })).json().data;
+    expect(lic.feePaid).toBe(false);
+    expect(lic.feeTransactionId ?? null).toBeNull();
+  });
+
+  it("backfill raises the licence-fee challan once for legacy approved+unpaid+unlicensed registrations, skipping paid and licensed ones, and is idempotent", async () => {
+    const legacy = await approvedUnpaid("food");
+    const paid = await approvedUnpaid("service");
+    await confirmFeePaid(paid, "service");
+    const licensed = await approvedUnpaid("food");
+    await confirmFeePaid(licensed, "food");
+    const issued = await app.inject({ method: "POST", url: "/v1/vendor/licences", headers: hdr(), payload: issueBody(licensed) });
+    expect(issued.statusCode).toBe(202);
+    await drainQueue();
+
+    // Simulate pre-fix data: approved before the approval step raised a challan.
+    await runWithTenant(TENANT_A, () =>
+      db.transaction((tx) =>
+        tx.update(vendorRegistrations).set({ feeChallanRaisedAt: null })
+          .where(and(eq(vendorRegistrations.tenantId, TENANT_A), eq(vendorRegistrations.status, "approved"))),
+      ),
+    );
+    expect(await challansFor(legacy)).toHaveLength(1); // the approval-time one
+
+    const run = async () => {
+      const r = await app.inject({ method: "POST", url: "/v1/vendor/licences/fee-challans/backfill", headers: hdr() });
+      expect(r.statusCode).toBe(202);
+      await drainQueue();
+    };
+    await run();
+    const rows = await challansFor(legacy);
+    expect(rows).toHaveLength(2);
+    expect((rows[1]!.payload as { amountMinor: string }).amountMinor).toBe(String(calculateLicenceFeeMinor("food")));
+    expect(await challansFor(paid)).toHaveLength(1);
+    expect(await challansFor(licensed)).toHaveLength(1);
+
+    await run(); // idempotent
+    expect(await challansFor(legacy)).toHaveLength(2);
+
+    const vendorOnly = await app.inject({
+      method: "POST", url: "/v1/vendor/licences/fee-challans/backfill",
+      headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
+    });
+    expect(vendorOnly.statusCode).toBe(403);
   });
 });

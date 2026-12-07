@@ -8,4 +8,9 @@
 SET lock_timeout = '5s';
 
 ALTER TABLE vendor.vendor_registrations
-  ADD COLUMN IF NOT EXISTS fee_transaction_id varchar(128);
+  ADD COLUMN IF NOT EXISTS fee_transaction_id varchar(128),
+  ADD COLUMN IF NOT EXISTS fee_challan_raised_at timestamptz;
+
+-- Registrations already challaned by the new approval path are the only ones
+-- marked; pre-existing approved registrations stay NULL so the idempotent
+-- backfill command can raise their licence-fee challan exactly once.

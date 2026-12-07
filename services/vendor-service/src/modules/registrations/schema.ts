@@ -20,6 +20,7 @@ export const vendorRegistrations = vendorSchema.table("vendor_registrations", {
   feeCurrency: varchar("fee_currency", { length: 3 }).notNull().default("INR"),
   feePaid: boolean("fee_paid").notNull().default(false),
   feeTransactionId: varchar("fee_transaction_id", { length: 128 }),
+  feeChallanRaisedAt: timestamp("fee_challan_raised_at", { withTimezone: true }),
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

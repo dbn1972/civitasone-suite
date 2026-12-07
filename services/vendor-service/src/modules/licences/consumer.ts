@@ -214,7 +214,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       paid = null;
     }
     const expected = calculateLicenceFeeMinor(reg.category);
-    if (paid === null || paid !== expected || (p.currency ?? "INR") !== "INR") {
+    if (paid === null || paid !== expected || p.currency !== "INR") {
       log.error(
         { registrationId: reg.id, expected: String(expected), got: String(p.amountMinor), currency: p.currency },
         "challan.paid amount/currency does not match the licence fee; NOT marking fee paid",

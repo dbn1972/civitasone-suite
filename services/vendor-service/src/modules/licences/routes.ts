@@ -55,6 +55,14 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     );
   });
 
+  // DEF-03: idempotent backfill of licence-fee challans for registrations
+  // approved before the challan moved to the approval step.
+  app.post("/v1/vendor/licences/fee-challans/backfill", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ADMIN_ROLES);
+    return reply.code(202).send(await commands.backfillFeeChallans(ctx));
+  });
+
   app.get("/v1/vendor/licences", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);

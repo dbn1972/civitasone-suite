@@ -177,6 +177,8 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
         // gated on finance confirming this challan paid. sourceRef is the
         // registration id so finance.challan.paid maps straight back to it.
         const licenceFeeMinor = calculateLicenceFeeMinor(reg.category);
+        // Claim first so the backfill command can never double-emit for this registration.
+        await regRepo.markChallanRaised(tx, p.registrationId, msg.tenantId);
         await emitMunicipalFeeChallan(tx, ctxOf(msg), {
           sourceRef: p.registrationId,
           depositor: reg.vendorName,
@@ -198,6 +200,41 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
     });
     if (applied) await cache.invalidate(cache.makeKey(msg.tenantId, "registration", p.registrationId));
     if (applied) log.info({ registrationId: p.registrationId }, "registration approved");
+  });
+
+  // DEF-03 backfill: registrations approved BEFORE the approval step started
+  // raising the licence-fee challan would otherwise stay blocked at licence
+  // issue forever. Idempotent: markChallanRaised claims each registration
+  // exactly once; paid / already-licensed / already-challaned ones are skipped.
+  queue.subscribe(COMMANDS.backfillFeeChallans, async (msg) => {
+    const candidates = await regRepo.listNeedingFeeChallan(msg.tenantId);
+    let raised = 0;
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      for (const reg of candidates) {
+        if (!(await regRepo.markChallanRaised(tx, reg.id, msg.tenantId))) continue;
+        const feeMinor = calculateLicenceFeeMinor(reg.category);
+        await emitMunicipalFeeChallan(tx, ctxOf(msg), {
+          sourceRef: reg.id,
+          depositor: reg.vendorName,
+          amountMinor: feeMinor,
+          currency: "INR",
+        });
+        await emitMunicipalNotification(tx, ctxOf(msg), {
+          eventType: MUNICIPAL_EVENT_TYPES.feeDue,
+          recipient: reg.vendorName,
+          recipientId: reg.id,
+          variables: { registrationId: reg.id, amountMinor: String(feeMinor), currency: "INR" },
+        });
+        raised += 1;
+      }
+      await writeAudit(tx, ctxOf(msg), {
+        action: "registration.backfill_fee_challans",
+        resourceType: "vendor_registration",
+        resourceId: msg.messageId,
+      });
+    });
+    log.info({ raised, candidates: candidates.length }, "licence-fee challan backfill done");
   });
 
   queue.subscribe(COMMANDS.rejectRegistration, async (msg) => {

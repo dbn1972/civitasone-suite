@@ -4,8 +4,8 @@ doc_type: frs
 status: draft
 owner: Vendor-licensing domain
 segments: [govt_dept]   # ⚠ ASSUMPTION — verify: this is an urban-local-body (municipal) service; no segment-specific code exists (services/vendor-service/src/)
-version: 0.1
-last_updated: 2026-12-01
+version: 0.1.0
+last_updated: 2026-12-07
 grounded_in:
   - services/vendor-service/src/app.ts
   - services/vendor-service/src/topics.ts
