@@ -19,7 +19,7 @@ import { registerRegistrationConsumers } from "../src/modules/registrations/cons
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
 import { registerLifecycleConsumers } from "../src/modules/lifecycle/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A, ACTOR_A } from "./support.js";
+import { hdr, drainQueue, waitFor, TENANT_A, ACTOR_A, confirmFeePaid } from "./support.js";
 
 let app: FastifyInstance;
 
@@ -56,6 +56,7 @@ async function activeLicence(): Promise<string> {
   await drainQueue();
   await app.inject({ method: "POST", url: "/v1/vendor/committee/decide", headers: hdr(), payload: { registrationId: regId, decision: "approved" } });
   await drainQueue();
+  await confirmFeePaid(regId, "food", TENANT_A);
 
   const issue = await app.inject({
     method: "POST",

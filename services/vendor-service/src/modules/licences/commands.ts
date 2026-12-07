@@ -31,7 +31,3 @@ export async function suspendLicence(ctx: RequestContext, id: string, reason: st
 export async function cancelLicence(ctx: RequestContext, id: string, reason: string): Promise<Accepted> {
   return publishCommand(ctx, COMMANDS.cancelLicence, id, { id, reason });
 }
-
-export async function recordLicenceFee(ctx: RequestContext, id: string, transactionId: string): Promise<Accepted> {
-  return publishCommand(ctx, COMMANDS.recordLicenceFee, id, { id, transactionId });
-}

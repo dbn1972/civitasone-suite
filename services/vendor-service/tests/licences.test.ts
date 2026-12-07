@@ -26,7 +26,7 @@ import { queue } from "../src/shared/infra.js";
 import { registerRegistrationConsumers } from "../src/modules/registrations/consumer.js";
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A, ACTOR_A } from "./support.js";
+import { hdr, drainQueue, waitFor, confirmFeePaid, TENANT_A, ACTOR_A } from "./support.js";
 
 let app: FastifyInstance;
 
@@ -45,7 +45,7 @@ afterAll(async () => {
 });
 
 /** Drives a registration all the way to "approved" via the real pipeline. */
-async function approvedRegistration(): Promise<string> {
+async function approvedRegistration(confirm = true): Promise<string> {
   const create = await app.inject({
     method: "POST",
     url: "/v1/vendor/registrations",
@@ -84,6 +84,7 @@ async function approvedRegistration(): Promise<string> {
     payload: { registrationId: regId, decision: "approved" },
   });
   await drainQueue();
+  if (confirm) await confirmFeePaid(regId, "service", TENANT_A);
   return regId;
 }
 
@@ -158,40 +159,29 @@ describe("licences — pre-accept existence/state check on issue", () => {
     expect(lic.status).toBe("active");
     expect(lic.registrationId).toBe(regId);
     expect(lic.licenceNumber).toMatch(/^VLIC\/ULB\/\d{4}\/\d{6}$/);
-    expect(lic.feePaid).toBe(false);
+    expect(lic.feePaid).toBe(true); // DEF-03: issue is gated on confirmed payment
   });
 });
 
-describe("licences — fee-payment idempotency", () => {
-  it("first payment succeeds and persists feePaid + the transaction id; a second attempt is rejected 409", async () => {
+describe("licences — DEF-03 fee payment is confirmation-gated", () => {
+  it("a licence issued after confirmed payment carries feePaid + the finance reference; typed transaction ids are refused", async () => {
     const regId = await approvedRegistration();
     const licId = await issueLicence(regId);
+    const lic = (await app.inject({ method: "GET", url: `/v1/vendor/licences/${licId}`, headers: hdr() })).json().data;
+    expect(lic.feePaid).toBe(true);
+    expect(lic.feeTransactionId).toBe(`CHLN/TEST/${regId.slice(0, 8)}`);
 
-    const firstPay = await app.inject({
+    const pay = await app.inject({
       method: "POST",
       url: `/v1/vendor/licences/${licId}/fee-payment`,
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { transactionId: "TXN-0001" },
+      payload: { transactionId: "TXN-TYPED-BY-CALLER" },
     });
-    expect(firstPay.statusCode).toBe(202);
+    expect(pay.statusCode).toBe(409);
+    expect(pay.json().code).toBe("FEE_ALREADY_PAID");
     await drainQueue();
-
-    const afterFirst = (await app.inject({ method: "GET", url: `/v1/vendor/licences/${licId}`, headers: hdr() })).json().data;
-    expect(afterFirst.feePaid).toBe(true);
-    expect(afterFirst.feeTransactionId).toBe("TXN-0001");
-
-    const secondPay = await app.inject({
-      method: "POST",
-      url: `/v1/vendor/licences/${licId}/fee-payment`,
-      headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { transactionId: "TXN-0002-RETRY" },
-    });
-    expect(secondPay.statusCode).toBe(409);
-    expect(secondPay.json().code).toBe("FEE_ALREADY_PAID");
-
-    // Duplicate attempt must not have overwritten the original transaction id.
-    const afterSecond = (await app.inject({ method: "GET", url: `/v1/vendor/licences/${licId}`, headers: hdr() })).json().data;
-    expect(afterSecond.feeTransactionId).toBe("TXN-0001");
+    const after = (await app.inject({ method: "GET", url: `/v1/vendor/licences/${licId}`, headers: hdr() })).json().data;
+    expect(after.feeTransactionId).toBe(`CHLN/TEST/${regId.slice(0, 8)}`);
   });
 
   it("404s fee-payment for a licence that does not exist", async () => {

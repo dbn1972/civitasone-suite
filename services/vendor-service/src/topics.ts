@@ -15,7 +15,6 @@ export const COMMANDS = {
   issueLicence: "vendor.licence.issue",
   suspendLicence: "vendor.licence.suspend",
   cancelLicence: "vendor.licence.cancel",
-  recordLicenceFee: "vendor.licence.record_fee",
 
   // lifecycle
   requestRenewal: "vendor.renewal.request",
@@ -52,7 +51,15 @@ export const EVENTS = {
   lifecycleRequestDecided: "vendor.lifecycle.decided",
 } as const;
 
-export const CONSUMED_EVENTS = {} as const;
+/**
+ * DEF-03: events this service consumes. `challanPaid` is finance-service's
+ * confirmation that a challan raised by this service (sourceService="vendor")
+ * has actually been paid. It is the ONLY thing that may set
+ * registration.fee_paid -- never a caller-typed transaction id.
+ */
+export const CONSUMED_EVENTS = {
+  challanPaid: "finance.challan.paid",
+} as const;
 
 export const SERVICE = "vendor";
 export const RESOURCE = "registration";

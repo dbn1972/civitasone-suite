@@ -6,6 +6,7 @@ import { writeAudit } from "../../shared/audit.js";
 import { cache } from "../../shared/infra.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import {
+  emitMunicipalFeeChallan,
   emitMunicipalNotification,
   municipalDecisionNotificationEventType,
   MUNICIPAL_EVENT_TYPES,
@@ -13,6 +14,7 @@ import {
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as regRepo from "../registrations/repo.js";
+import { calculateLicenceFeeMinor } from "../licences/domain.js";
 
 const log = pino({ name: "vendor.committee.consumer" });
 
@@ -169,6 +171,23 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
           recipient: reg.vendorName,
           recipientId: p.registrationId,
           variables: { registrationId: p.registrationId, registrationNumber: reg.registrationNumber, decision: "approved" },
+        });
+        // DEF-03: the LICENCE fee (calculateLicenceFeeMinor schedule, not the
+        // registration fee) becomes payable on approval, and licence issue is
+        // gated on finance confirming this challan paid. sourceRef is the
+        // registration id so finance.challan.paid maps straight back to it.
+        const licenceFeeMinor = calculateLicenceFeeMinor(reg.category);
+        await emitMunicipalFeeChallan(tx, ctxOf(msg), {
+          sourceRef: p.registrationId,
+          depositor: reg.vendorName,
+          amountMinor: licenceFeeMinor,
+          currency: "INR",
+        });
+        await emitMunicipalNotification(tx, ctxOf(msg), {
+          eventType: MUNICIPAL_EVENT_TYPES.feeDue,
+          recipient: reg.vendorName,
+          recipientId: p.registrationId,
+          variables: { registrationId: p.registrationId, amountMinor: String(licenceFeeMinor), currency: "INR" },
         });
       }
       await writeAudit(tx, ctxOf(msg), {

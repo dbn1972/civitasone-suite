@@ -152,8 +152,8 @@ Caveats:
 
 ### FR-VEND-010: Record a licence fee payment
 
-- **Trigger / precondition:** Vendor-side role posts a transaction id.
-- **Main flow:** `POST /v1/vendor/licences/:id/fee-payment`. The worker stores `fee_paid = true` and the transaction id, emits `vendor.licence.fee_recorded` and sends a notification.
+- **Trigger / precondition:** DEF-03: finance emits `finance.challan.paid` for the licence-fee challan raised at registration approval (sourceService `vendor`, sourceRef = registration id, amount = `calculateLicenceFeeMinor(category)`). A caller-typed transaction id is NOT accepted.
+- **Main flow:** The worker consumes `finance.challan.paid`, verifies amount/currency, sets registration `fee_paid = true` + `fee_transaction_id`, emits `vendor.licence.fee_recorded` and notifies. Licence issue is refused (422 `FEE_NOT_CONFIRMED`) until then; the licence is created `fee_paid = true`. `POST .../fee-payment` is now read-only (409 if paid, else 422 `PAYMENT_NOT_CONFIRMED`).
 - **Alternate / error flows:** 409 `FEE_ALREADY_PAID` on a repeat.
 - **Postcondition:** Licence has `fee_paid = true`.
 - **Source (path):** `.../licences/routes.ts:104-118`, `.../licences/consumer.ts:198-253`, `migrations/0003_licence_fee_paid.sql`
@@ -213,7 +213,7 @@ Database `civitas_vendor`, schema `vendor` with forced row-level security on eve
 | `finance.challan.create` (emitted) | depositor, amountMinor, sourceService `vendor`, sourceRef = licence id | Raised once, at licence issuance, for the registration fee. | `src/shared/cross-events.ts:53-90`, `.../licences/consumer.ts:96-102` |
 | `notification.send` (emitted) | permit issued, fee due, status changed, application submitted, decision | Recipient is the vendor name. | `src/shared/cross-events.ts:93-109` |
 | `audit.event.record` (emitted) | action, resource type, resource id | Written in the same transaction as each state change. | `src/shared/audit.ts` |
-| Consumed events | None. `CONSUMED_EVENTS` is empty. | The service never receives a payment confirmation from finance. | `src/topics.ts:57` |
+| Consumed events | `finance.challan.paid` (DEF-03). | Sets registration `fee_paid`; finance-side producer of this event is tracked separately. | `src/topics.ts` |
 
 ## API surface
 
@@ -293,9 +293,7 @@ Existing automated coverage: `services/vendor-service/tests/` has 12 `*.test.ts`
 | Certificate of vending as a document (printable certificate, QR) and a public verification route using `verification_code` | partial: code is generated and stored, but no route reads it and no certificate is rendered | `.../licences/domain.ts:16-18`, `.../licences/routes.ts` |
 | Renewal does not extend the licence: deciding a request stores `new_valid_until` on the request only; nothing updates `vendor_licences` (validity, zone, spot or status on cancellation/surrender approval) | partial / not applied | `docs/ORPHAN-EVENTS-FOLLOWUP.md:46`, `.../lifecycle/consumer.ts:236-293` |
 | Licence expiry: status `expired` exists but nothing sets it, and there is no scheduler or renewal reminder | missing | `.../licences/domain.ts:2` |
-| Licence fee: `calculateLicenceFeeMinor` (Rs 2,000 / 1,500 / 1,000) is never called; the challan uses the registration fee instead | stub / dead code | `.../licences/domain.ts:22-26`, `.../licences/consumer.ts:96-102` |
 | Renewal and zone-transfer fees are stored but no challan is raised for them | missing | `.../lifecycle/consumer.ts` (no `emitMunicipalFeeChallan` call; comment at lines ~48-52 says so) |
-| Payment confirmation: `fee-payment` accepts any caller-typed transaction id; registration `fee_paid` is never set; no consumer of a finance payment event; `vendor.licence.fee_recorded` has no consumer | partial | `.../licences/routes.ts:104-118`, `src/topics.ts:57`, `docs/ORPHAN-EVENTS-FOLLOWUP.md:47` |
 | Grievance / complaint handling by or against vendors; eviction, relocation, confiscation | missing | no module; grievance is not part of this service |
 | Committee recommendation is not binding: completing a review changes nothing on the registration; `deferred` status never set; no check that a review exists or is completed before allocate or decide; no quorum, voting or member record | partial | `.../committee/consumer.ts:70-95`, `.../committee/routes.ts:74-107` |
 | Own-record access: vendor roles can list and read every registration and licence in the tenant; no owner link between the token user and the registration | gap (access control) | `.../registrations/routes.ts:34-53`, `.../licences/routes.ts:54-73` |

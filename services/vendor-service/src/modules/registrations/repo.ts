@@ -94,6 +94,35 @@ export async function allocateZone(
 }
 
 /**
+ * DEF-03: persist a CONFIRMED fee payment. Only ever called from the
+ * finance `finance.challan.paid` consumer. Guarded `fee_paid = false` so a
+ * redelivered/duplicate confirmation is a no-op (returns false).
+ */
+export async function markFeePaid(
+  tx: ScopedTx,
+  id: string,
+  tenantId: string,
+  transactionId: string,
+  updatedBy: string,
+): Promise<boolean> {
+  const result = await tx.update(vendorRegistrations)
+    .set({
+      feePaid: true,
+      feeTransactionId: transactionId,
+      updatedBy,
+      updatedAt: new Date(),
+      version: sql`${vendorRegistrations.version} + 1`,
+    })
+    .where(and(
+      eq(vendorRegistrations.id, id),
+      eq(vendorRegistrations.tenantId, tenantId),
+      eq(vendorRegistrations.feePaid, false),
+    ))
+    .returning({ id: vendorRegistrations.id });
+  return result.length > 0;
+}
+
+/**
  * Replaces `Date.now() % 999999` (see registrations/consumer.ts's
  * createRegistration handler) with a real Postgres SEQUENCE reserved
  * inside the same transaction as the insert. Same fix shape as
