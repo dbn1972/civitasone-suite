@@ -77,7 +77,7 @@ export function registerBankReconConsumers(queue: Queue): void {
         .map((l) => ({ id: l.id, amountMinor: l.amountMinor, direction: "credit" as const, date: l.lineDate, reference: l.reference }));
 
       const paymentBooks: BookEntry[] = payments.map((pp) => ({ id: pp.id, amountMinor: pp.amountMinor, date: pp.date, reference: pp.reference }));
-      const challanBooks: BookEntry[] = challans.map((c) => ({ id: c.id, amountMinor: c.amountMinor, date: c.date, reference: c.reference }));
+      const challanBooks: BookEntry[] = challans.map((c) => ({ id: c.id, amountMinor: c.amountMinor, date: c.date, reference: c.reference, strictRef: Boolean(c.backLinked) }));
 
       const nearDays = p.nearDays ?? 3;
       const payPairs = autoMatch(debitLines, paymentBooks, nearDays);

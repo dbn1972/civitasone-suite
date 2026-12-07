@@ -104,6 +104,7 @@ function unreconciledChallansQuery(tx: typeof db, tenantId: string, bankAccountI
     amountMinor: financeChallans.amountMinor,
     date: sql<string>`to_char(${financeChallans.createdAt}, 'YYYY-MM-DD')`,
     reference: financeChallans.challanNo,
+    backLinked: sql<boolean>`(${financeChallans.sourceService} IS NOT NULL AND ${financeChallans.sourceRef} IS NOT NULL)`,
   }).from(financeChallans)
     .where(and(
       eq(financeChallans.tenantId, tenantId),

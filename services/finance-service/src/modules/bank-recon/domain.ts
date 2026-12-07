@@ -7,7 +7,15 @@ export interface BookEntry {
   date: string;
   /** UTR / cheque / instrument reference, may be null */
   reference: string | null;
+  /**
+   * DEF-02: true for a challan back-linked to a municipal/vendor record. Its fee is marked
+   * PAID from a match, so it only auto-matches on a STRICT reference (see autoMatch).
+   */
+  strictRef?: boolean;
 }
+
+/** Minimum normalised length of a back-linked challan number for a reference match. */
+export const MIN_STRICT_REF_LEN = 8;
 
 export interface StatementLine {
   id: string;
@@ -54,16 +62,26 @@ export function autoMatch(
   const pairs: MatchPair[] = [];
 
   // Pass 1: reference + amount (strongest signal)
+  const refMatches = (b: BookEntry, lref: string): boolean => {
+    const bref = normRef(b.reference);
+    if (bref.length === 0) return false;
+    if (b.strictRef) {
+      // DEF-02 back-linked challan: the payer-controlled line reference must CONTAIN the FULL
+      // challan number (one direction only) and the number must be long enough to be specific.
+      return bref.length >= MIN_STRICT_REF_LEN && lref.includes(bref);
+    }
+    return bref.includes(lref) || lref.includes(bref);
+  };
   for (const line of lines) {
     const lref = normRef(line.reference);
     if (!lref) continue;
-    const hit = books.find(
-      (b) =>
-        !usedBooks.has(b.id) &&
-        b.amountMinor === line.amountMinor &&
-        normRef(b.reference).length > 0 &&
-        (normRef(b.reference).includes(lref) || lref.includes(normRef(b.reference))),
+    const candidates = books.filter(
+      (b) => !usedBooks.has(b.id) && b.amountMinor === line.amountMinor && refMatches(b, lref),
     );
+    // DEF-02 uniqueness: when a back-linked challan is among several candidates the match is
+    // ambiguous - confirm NONE (manual reconcile), never silently pick the first.
+    if (candidates.some((c) => c.strictRef) && candidates.length > 1) continue;
+    const hit = candidates[0];
     if (hit) {
       usedBooks.add(hit.id);
       pairs.push({ lineId: line.id, bookId: hit.id, basis: "reference+amount" });
