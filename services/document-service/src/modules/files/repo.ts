@@ -1,5 +1,6 @@
 import { eq, desc, isNull, ilike, and } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
+import { readableCond, type AclScope } from "./access.js";
 import { files, type FileRow, type FileInsert, type FileView } from "./schema.js";
 
 export function toView(r: FileRow): FileView {
@@ -14,25 +15,28 @@ export function toView(r: FileRow): FileView {
     tags:       r.tags ?? [],
     status:     r.status,
     version:    r.version,
+    createdBy:  r.createdBy,
+    classification: r.classification,
     createdAt:  r.createdAt,
     updatedAt:  r.updatedAt,
   };
 }
 
-export async function listByTenant(tenantId: string, limit: number, offset: number): Promise<FileView[]> {
+export async function listByTenant(acl: AclScope, limit: number, offset: number): Promise<FileView[]> {
   const rows = await scopedRead((tx) =>
     tx.select().from(files)
-      .where(and(eq(files.tenantId, tenantId), isNull(files.deletedAt)))
+      .where(and(eq(files.tenantId, acl.tenantId), isNull(files.deletedAt), readableCond(acl)))
       .orderBy(desc(files.updatedAt))
       .limit(limit).offset(offset)
   );
   return rows.map(toView);
 }
 
-export async function listByFolder(tenantId: string, folderId: string | null, limit: number, offset: number): Promise<FileView[]> {
+export async function listByFolder(acl: AclScope, folderId: string | null, limit: number, offset: number): Promise<FileView[]> {
+  const tenantId = acl.tenantId;
   const cond = folderId
-    ? and(eq(files.tenantId, tenantId), eq(files.folderId, folderId), isNull(files.deletedAt))
-    : and(eq(files.tenantId, tenantId), isNull(files.folderId), isNull(files.deletedAt));
+    ? and(eq(files.tenantId, tenantId), eq(files.folderId, folderId), isNull(files.deletedAt), readableCond(acl))
+    : and(eq(files.tenantId, tenantId), isNull(files.folderId), isNull(files.deletedAt), readableCond(acl));
   const rows = await scopedRead((tx) =>
     tx.select().from(files).where(cond).orderBy(desc(files.updatedAt)).limit(limit).offset(offset)
   );
@@ -46,10 +50,10 @@ export async function getById(tenantId: string, id: string): Promise<FileView | 
   return rows[0] ? toView(rows[0]) : null;
 }
 
-export async function searchByTenant(tenantId: string, query: string, limit: number): Promise<FileView[]> {
+export async function searchByTenant(acl: AclScope, query: string, limit: number): Promise<FileView[]> {
   const rows = await scopedRead((tx) =>
     tx.select().from(files)
-      .where(and(eq(files.tenantId, tenantId), ilike(files.name, `%${query}%`), isNull(files.deletedAt)))
+      .where(and(eq(files.tenantId, acl.tenantId), ilike(files.name, `%${query}%`), isNull(files.deletedAt), readableCond(acl)))
       .orderBy(desc(files.updatedAt))
       .limit(limit)
   );
@@ -80,4 +84,12 @@ export async function updateFolder(tx: Writer, tenantId: string, id: string, fol
   await tx.update(files)
     .set({ folderId, updatedBy: actorId, updatedAt: new Date() })
     .where(and(eq(files.tenantId, tenantId), eq(files.id, id)));
+}
+
+export async function updateClassification(tx: Writer, tenantId: string, id: string, classification: string, actorId: string): Promise<boolean> {
+  const rows = await tx.update(files)
+    .set({ classification, updatedBy: actorId, updatedAt: new Date() })
+    .where(and(eq(files.tenantId, tenantId), eq(files.id, id)))
+    .returning({ id: files.id });
+  return rows.length > 0;
 }

@@ -25,11 +25,17 @@ export const uploadFileBody = z.object({
   // Object key returned by the presign flow (admin-service `uploads/<tenant>/document/<actor>/<uuid>.<ext>`);
   // ownership is verified against the caller in commands.uploadFile.
   storageKey: z.string().min(1).max(1000).optional(),
+  // DEF-34 classification; default-deny `restricted` (owner + shares + document admins).
+  classification: z.enum(["open", "restricted", "confidential"]).default("restricted"),
 });
 export type UploadFileBody = z.infer<typeof uploadFileBody>;
 
 export const updateFileTagsBody = z.object({
   tags: z.array(z.string().max(64)).max(20),
+});
+
+export const classifyFileBody = z.object({
+  classification: z.enum(["open", "restricted", "confidential"]),
 });
 
 export const moveFileBody = z.object({

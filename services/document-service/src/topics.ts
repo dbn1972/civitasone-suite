@@ -4,6 +4,7 @@ export const COMMANDS = {
   fileDelete:    "document.file.delete",
   fileMove:      "document.file.move",
   fileTag:       "document.file.tag",
+  fileClassify:  "document.file.classify",
 
   // Folders
   folderCreate:  "document.folder.create",

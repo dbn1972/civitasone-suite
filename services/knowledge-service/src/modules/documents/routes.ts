@@ -14,7 +14,7 @@ import {
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
 import * as repo from "./repo.js";
-import { clearedAccessLevels, canSetAccessLevel } from "./clearance.js";
+import { clearedAccessLevels, clearedScope, canSetAccessLevel } from "./clearance.js";
 
 const ROLES = ["knowledge_user", "knowledge_admin", "super_admin"];
 // Publishing makes a document authoritative: approver roles only, the same set
@@ -43,7 +43,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const existing = await repo.findLiveByTitle(ctx.tenantId, body.title);
     if (existing) {
       const levels = clearedAccessLevels(ctx);
-      const visible = levels === null || levels.includes(existing.accessLevel);
+      const visible = levels === null || levels.includes(existing.accessLevel) || existing.createdBy === ctx.actorId;
       return reply.code(409).send({
         code: "DUPLICATE_TITLE",
         message: "A document with this title already exists.",
@@ -61,7 +61,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
     const q = listQuerySchema.parse(req.query);
-    const result = await queries.listDocuments(ctx.tenantId, q.limit, q.offset, clearedAccessLevels(ctx));
+    const result = await queries.listDocuments(ctx.tenantId, q.limit, q.offset, clearedScope(ctx));
     sendValidated(reply, KnowledgeDocSummaryListSchema, result.data.map((doc) => ({
       id: doc.id,
       title: doc.title,
@@ -88,7 +88,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/knowledge/documents/summary", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
-    const summary = await queries.summarizeDocuments(ctx.tenantId, clearedAccessLevels(ctx));
+    const summary = await queries.summarizeDocuments(ctx.tenantId, clearedScope(ctx));
     return reply.send(summary);
   });
 
@@ -100,7 +100,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     // to each document's category, so disposalDueDate / retentionPeriod /
     // department are real (the review/weeding KPIs were structurally always 0
     // before, since these fields were never emitted).
-    const records = await queries.listRecords(ctx.tenantId, q.limit, q.offset, clearedAccessLevels(ctx));
+    const records = await queries.listRecords(ctx.tenantId, q.limit, q.offset, clearedScope(ctx));
     sendValidated(reply, KnowledgeRecordListSchema, records.map((rec) => ({
       id: rec.id,
       recordNo: rec.id.slice(0, 8).toUpperCase(),
@@ -118,7 +118,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
     const q = listQuerySchema.parse(req.query);
-    const result = await queries.listDocuments(ctx.tenantId, q.limit, q.offset, clearedAccessLevels(ctx));
+    const result = await queries.listDocuments(ctx.tenantId, q.limit, q.offset, clearedScope(ctx));
     return reply.send({
       data: result.data,
       meta: { page: Math.floor(q.offset / q.limit) + 1, pageSize: q.limit, total: result.data.length },
@@ -129,7 +129,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
     const body = searchBody.parse(req.body);
-    const result = await queries.searchDocuments(ctx.tenantId, body.query, body.category, body.limit, clearedAccessLevels(ctx));
+    const result = await queries.searchDocuments(ctx.tenantId, body.query, body.category, body.limit, clearedScope(ctx));
     sendValidated(reply, KnowledgeSearchResultListSchema, result.map((doc) => ({
       id: doc.id,
       title: doc.title,
@@ -148,7 +148,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
     const id = pathUuid(req.params);
-    const doc = await queries.getDocumentById(ctx.tenantId, id, clearedAccessLevels(ctx));
+    const doc = await queries.getDocumentById(ctx.tenantId, id, clearedScope(ctx));
     if (!doc) throw new HttpError(404, "NOT_FOUND", "article not found");
     return reply.send(doc);
   });
@@ -163,7 +163,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     const body = z.object({ published: z.boolean() }).parse(req.body);
     const status = body.published ? "approved" : "draft";
     // An uncleared caller must not be able to change (or probe) a document they cannot read.
-    const levels = clearedAccessLevels(ctx);
+    const levels = clearedScope(ctx);
     if (levels && !(await queries.getDocumentById(ctx.tenantId, id, levels))) {
       throw new HttpError(404, "NOT_FOUND", "article not found");
     }
@@ -183,7 +183,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, APPROVER_ROLES);
     const id = pathUuid(req.params);
     const body = archiveDocumentBody.parse(req.body ?? {});
-    const levels = clearedAccessLevels(ctx);
+    const levels = clearedScope(ctx);
     if (levels && !(await queries.getDocumentById(ctx.tenantId, id, levels))) {
       throw new HttpError(404, "NOT_FOUND", "article not found");
     }
@@ -199,7 +199,7 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, ROLES);
     const id = pathUuid(req.params);
     const q = listQuerySchema.parse(req.query);
-    const docs = await queries.listDocumentsByCategory(ctx.tenantId, id, q.limit, q.offset, clearedAccessLevels(ctx));
+    const docs = await queries.listDocumentsByCategory(ctx.tenantId, id, q.limit, q.offset, clearedScope(ctx));
     return reply.send({ data: docs, meta: { pageSize: q.limit, total: docs.length } });
   });
 

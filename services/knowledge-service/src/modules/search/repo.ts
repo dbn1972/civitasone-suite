@@ -1,7 +1,7 @@
 import { eq, and, sql } from "drizzle-orm";
 import { createSearchEngine, type SearchEngine, type SearchResult as EngineResult } from "@civitasone/search";
 import { db, scopedRead } from "../../shared/db.js";
-import { clearanceSql, type Clearance } from "../documents/repo.js";
+import { clearanceSql, hasAcl, levelsOf, type Clearance } from "../documents/repo.js";
 import { documents } from "../documents/schema.js";
 import { searchIndex, type SearchIndexRow, type SearchIndexView } from "./schema.js";
 
@@ -64,6 +64,9 @@ export async function search(
   offset: number,
   levels?: Clearance,
 ): Promise<SearchResult[]> {
+  // DEF-34: the external engine cannot evaluate per-document share records. A caller carrying an ACL scope is
+  // therefore served by the share-aware SQL retrieval (clearedSearch) only; the engine path is for fully-cleared callers.
+  if (hasAcl(levels)) return clearedSearch(tenantId, query, category, tags, limit, offset, levels);
   try {
     const response = await getEngine().search({
       q: query,
@@ -73,7 +76,7 @@ export async function search(
       limit,
       offset,
       // Clearance is part of the engine query itself, not a filter over its hits.
-      ...(levels ? { accessLevels: [...levels] } : {}),
+      ...(levels ? { accessLevels: [...levelsOf(levels)] } : {}),
     });
 
     return response.hits.map((h: EngineResult) => ({
@@ -136,7 +139,7 @@ export async function clearedSearch(
       WHERE s.tenant_id = ${tenantId}
         AND (strpos(lower(s.title), lower(${query})) > 0 OR strpos(lower(s.content), lower(${query})) > 0)
         ${category ? sql`AND d.category = ${category}` : sql``}
-        ${tags && tags.length ? sql`AND s.tags && ${tags}::text[]` : sql``}
+        ${tags && tags.length ? sql`AND s.tags && ARRAY[${sql.join(tags.map((t) => sql`${t}`), sql`, `)}]::text[]` : sql``}
         ${clearanceSql(levels)}
       ORDER BY s.indexed_at DESC
       LIMIT ${limit} OFFSET ${offset}

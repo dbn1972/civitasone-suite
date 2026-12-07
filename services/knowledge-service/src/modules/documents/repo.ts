@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { tenantTransaction } from "@civitasone/db";
 import { db, scopedRead } from "../../shared/db.js";
 import { enqueue, type DrizzleTx } from "../../shared/outbox.js";
+import type { ClearanceScope } from "./clearance.js";
 import { documents, type DocumentRow, type DocumentInsert, type DocumentView } from "./schema.js";
 
 export function toView(r: DocumentRow): DocumentView {
@@ -28,16 +29,41 @@ export function toView(r: DocumentRow): DocumentView {
  * everything"; otherwise only documents whose access_level is in `levels` are
  * returned. Applied inside the query so uncleared rows never leave the DB.
  */
-export type Clearance = readonly string[] | null | undefined;
+export type Clearance = readonly string[] | ClearanceScope | null | undefined;
 
-function clearanceCond(levels: Clearance): SQL[] {
-  return levels ? [inArray(documents.accessLevel, [...levels])] : [];
+/** DEF-34: a ClearanceScope adds the ACL branch - owner OR an active (unexpired) share record naming the caller. */
+const isScope = (c: Clearance): c is ClearanceScope => !!c && !Array.isArray(c);
+export const levelsOf = (c: ClearanceScope | readonly string[]): readonly string[] => (isScope(c) ? c.levels : (c as readonly string[]));
+/** True when the caller's read set depends on per-document ACL (owner/share), which the external search engine cannot evaluate. */
+export const hasAcl = (c: Clearance): c is ClearanceScope => isScope(c) && c.actorId !== null;
+
+export function clearanceCond(c: Clearance): SQL[] {
+  if (!c) return [];
+  if (!isScope(c) || c.actorId === null) return [inArray(documents.accessLevel, [...levelsOf(c)])];
+  return [sql`(${inArray(documents.accessLevel, [...c.levels])}
+    OR ${documents.createdBy} = ${c.actorId}
+    OR EXISTS (SELECT 1 FROM knowledge.document_shares s
+                WHERE s.tenant_id = ${documents.tenantId} AND s.document_id = ${documents.id}
+                  AND s.shared_with = ${c.actorId} AND (s.expires_at IS NULL OR s.expires_at > now())))`];
 }
 
-export function clearanceSql(levels: Clearance): SQL {
-  return levels
-    ? sql`AND d.access_level IN (${sql.join(levels.map((l) => sql`${l}`), sql`, `)})`
-    : sql``;
+export function clearanceSql(c: Clearance): SQL {
+  if (!c) return sql``;
+  const lv = sql.join(levelsOf(c).map((l) => sql`${l}`), sql`, `);
+  if (!isScope(c) || c.actorId === null) return sql`AND d.access_level IN (${lv})`;
+  return sql`AND (d.access_level IN (${lv})
+    OR d.created_by = ${c.actorId}
+    OR EXISTS (SELECT 1 FROM knowledge.document_shares s
+                WHERE s.tenant_id = d.tenant_id AND s.document_id = d.id
+                  AND s.shared_with = ${c.actorId} AND (s.expires_at IS NULL OR s.expires_at > now())))`;
+}
+
+/** Owner of a document (tenant-scoped), for share-management checks. null = no such document. */
+export async function getOwner(tenantId: string, id: string): Promise<string | null> {
+  const rows = await scopedRead((tx) =>
+    tx.select({ createdBy: documents.createdBy }).from(documents)
+      .where(and(eq(documents.tenantId, tenantId), eq(documents.id, id))).limit(1));
+  return rows[0]?.createdBy ?? null;
 }
 
 export async function listByTenant(tenantId: string, limit: number, offset: number, levels?: Clearance): Promise<DocumentView[]> {
@@ -243,9 +269,9 @@ export async function insertUnlessDuplicateTitle(tx: Writer, row: DocumentInsert
 export async function findLiveByTitle(
   tenantId: string,
   title: string,
-): Promise<{ id: string; accessLevel: string } | null> {
+): Promise<{ id: string; accessLevel: string; createdBy: string } | null> {
   const rows = await tenantTransaction(db, tenantId, (tx) =>
-    (tx as Writer).select({ id: documents.id, accessLevel: documents.accessLevel }).from(documents)
+    (tx as Writer).select({ id: documents.id, accessLevel: documents.accessLevel, createdBy: documents.createdBy }).from(documents)
       .where(and(
         eq(documents.tenantId, tenantId),
         sql`lower(btrim(${documents.title})) = lower(btrim(${title}))`,
@@ -254,7 +280,7 @@ export async function findLiveByTitle(
       .orderBy(documents.createdAt)
       .limit(1)
   );
-  return rows[0] ? { id: rows[0].id, accessLevel: rows[0].accessLevel ?? "internal" } : null;
+  return rows[0] ? { id: rows[0].id, accessLevel: rows[0].accessLevel ?? "internal", createdBy: rows[0].createdBy } : null;
 }
 
 export async function getById(tenantId: string, id: string, levels?: Clearance): Promise<DocumentView | null> {

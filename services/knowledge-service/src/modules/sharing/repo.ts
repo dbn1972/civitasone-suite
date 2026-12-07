@@ -1,4 +1,4 @@
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, or } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { documentShares, type DocumentShareRow, type DocumentShareInsert, type DocumentShareView } from "./schema.js";
@@ -32,6 +32,16 @@ export async function listByTenant(tenantId: string, limit: number, offset: numb
     );
     return rows.map(toView);
   });
+}
+
+/** DEF-34: shares visible to a non-admin caller (ones they created or received), filtered in the query itself. */
+export async function listForActor(tenantId: string, actorId: string, limit: number, offset: number): Promise<DocumentShareView[]> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorId)) return [];
+  const rows = await scopedRead((tx) =>
+    tx.select().from(documentShares)
+      .where(and(eq(documentShares.tenantId, tenantId), or(eq(documentShares.createdBy, actorId), eq(documentShares.sharedWith, actorId))))
+      .orderBy(desc(documentShares.createdAt)).limit(limit).offset(offset));
+  return rows.map(toView);
 }
 
 export async function listByDocument(tenantId: string, documentId: string): Promise<DocumentShareView[]> {

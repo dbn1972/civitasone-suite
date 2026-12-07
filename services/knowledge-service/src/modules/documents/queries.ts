@@ -1,6 +1,7 @@
 import { cache } from "../../shared/infra.js";
 import { RESOURCE } from "../../topics.js";
 import * as repo from "./repo.js";
+import { hasAcl, levelsOf } from "./repo.js";
 import { clearanceScope } from "./clearance.js";
 import type { DocumentView } from "./schema.js";
 
@@ -21,9 +22,7 @@ export async function listDocuments(
   offset: number,
   levels: repo.Clearance = null,
 ): Promise<{ data: DocumentView[]; pagination: { hasMore: boolean; pageSize: number; cursor?: string } }> {
-  // The clearance scope is part of the cache key: a list cached for an
-  // admin (all levels) must never be served to an uncleared user.
-  return cache.listOrLoad(tenantId, RESOURCE, `list:${limit}:${offset}:${clearanceScope(levels ?? null)}`, async () => {
+  const load = async () => {
     const rows = await repo.listByTenant(tenantId, limit, offset, levels);
     return {
       data: rows,
@@ -33,7 +32,13 @@ export async function listDocuments(
         ...(rows.length ? { cursor: String(offset + rows.length) } : {}),
       },
     };
-  });
+  };
+  // DEF-34: a per-caller scope (owner/share ACL) is NEVER cached: share grants/revokes must take effect at once and
+  // a list cached for one caller must not be served to another.
+  if (hasAcl(levels)) return load();
+  // The clearance scope is part of the cache key: a list cached for an
+  // admin (all levels) must never be served to an uncleared user.
+  return cache.listOrLoad(tenantId, RESOURCE, `list:${limit}:${offset}:${clearanceScope(levels ? [...levelsOf(levels)] : null)}`, load);
 }
 
 export async function getDocumentById(tenantId: string, id: string, levels?: repo.Clearance): Promise<DocumentView | null> {

@@ -22,6 +22,21 @@ export function clearedAccessLevels(ctx: RequestContext): readonly string[] | nu
   return hasAnyRole(ctx, [...CLEARANCE_ALL_ROLES]) ? null : STANDARD_ACCESS_LEVELS;
 }
 
+/**
+ * DEF-34: a limited caller's read scope = the access levels they are cleared for PLUS what the document ACL gives
+ * them: documents they own (created_by) and documents with an active (unexpired) share record naming them. `null` =
+ * cleared for everything (knowledge_admin / super_admin). Always tenant-scoped by the query, never cross-tenant.
+ */
+export type ClearanceScope = { readonly levels: readonly string[]; readonly actorId: string | null };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function clearedScope(ctx: RequestContext): ClearanceScope | null {
+  const levels = clearedAccessLevels(ctx);
+  // A non-uuid actor (service/anonymous principal) owns nothing and holds no share: level-only scope.
+  return levels === null ? null : { levels, actorId: UUID_RE.test(ctx.actorId) ? ctx.actorId : null };
+}
+
 /** Stable cache-key segment for a clearance scope. */
 export function clearanceScope(levels: readonly string[] | null): string {
   return levels === null ? "all" : [...levels].sort().join("+");

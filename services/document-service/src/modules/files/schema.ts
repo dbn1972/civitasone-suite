@@ -13,6 +13,8 @@ export const files = domainSchema.table("files", {
   tags:        text("tags").array().notNull().default([]),
   status:      varchar("status", { length: 32 }).notNull().default("active"),
   version:     integer("version").notNull().default(1),
+  /** open | restricted | confidential (migration 0010). Default-deny: restricted. */
+  classification: varchar("classification", { length: 16 }).notNull().default("restricted"),
   deletedAt:   timestamp("deleted_at", { withTimezone: true }),
   createdBy:   uuid("created_by").notNull(),
   updatedBy:   uuid("updated_by").notNull(),
@@ -48,6 +50,9 @@ export type FileView = {
   tags:       string[];
   status:     string;
   version:    number;
+  /** Owner (uploader); always may read. */
+  createdBy:  string;
+  classification: string;
   createdAt:  Date;
   updatedAt:  Date;
 };
