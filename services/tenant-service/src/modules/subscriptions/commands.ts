@@ -124,6 +124,9 @@ export async function subscriptionUpgradeInitiate(
   if (!target || target.tenantId !== ctx.tenantId) throw new HttpError(404, "PLAN_NOT_FOUND", "the target plan does not exist");
   if (target.id === sub.planId) throw new HttpError(409, "SAME_PLAN", "you are already on this plan");
   if (current && !(target.priceMinor > current.priceMinor)) throw new HttpError(409, "NOT_AN_UPGRADE", "the target plan is not dearer than the current plan; use the downgrade request instead");
+  if (sub.status === "cancelled") throw new HttpError(409, "SUBSCRIPTION_CANCELLED", "a cancelled subscription cannot be upgraded");
+  // TODO(DEF-07 fast-follow, tracked): abandoned pending_payment rows never expire and hold the one-pending unique
+  // slot, so this 409 can persist forever. A later ticket adds expiry/release or returns the existing order id here.
   if (await repo.findPendingUpgrade(ctx.tenantId)) throw new HttpError(409, "UPGRADE_ALREADY_PENDING", "an upgrade is already awaiting payment");
 
   // Charge the list-price difference (full target price when the current plan is unknown).

@@ -13,7 +13,7 @@ import { buildApp } from "../src/app.js";
 import { queue as infraQueue } from "../src/shared/infra.js";
 import { db } from "../src/shared/db.js";
 import { plans } from "../src/modules/plans/schema.js";
-import { subscriptions, planUpgrades } from "../src/modules/subscriptions/schema.js";
+import { subscriptions, planUpgrades, upgradeOrphanPayments } from "../src/modules/subscriptions/schema.js";
 import { registerSubscriptionConsumers } from "../src/modules/subscriptions/consumer.js";
 import { outboxMessages } from "../src/shared/outbox.js";
 
@@ -53,6 +53,7 @@ const outboxTopics = async () => (await runWithTenant(T, () => db.transaction((t
 async function wipe() {
   await runWithTenant(T, () => db.transaction(async (tx) => {
     await tx.delete(planUpgrades).where(eq(planUpgrades.tenantId, T));
+    await tx.delete(upgradeOrphanPayments).where(eq(upgradeOrphanPayments.tenantId, T));
     await tx.delete(subscriptions).where(eq(subscriptions.tenantId, T));
     await tx.delete(plans).where(eq(plans.tenantId, T));
     await tx.delete(outboxMessages).where(eq(outboxMessages.tenantId, T));
@@ -176,5 +177,49 @@ describe("DEF-07 plan upgrade requires a confirmed payment", () => {
     const same = await app.inject({ method: "POST", url: "/v1/tenant/subscription/upgrade", headers: { authorization: `Bearer ${tok()}` }, payload: { targetPlanId: SMALL, paymentMethod: "razorpay" } });
     expect(same.statusCode).toBe(409);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  const tokFor = (roles: string[]) => signToken({ sub: ADMIN, tid: T, roles, sid: "s1" }, SECRET);
+  it("the legacy no-payment upgrade route is platform-only: tenant_admin gets 403 and the plan is untouched", async () => {
+    const r = await app.inject({ method: "POST", url: `/v1/subscriptions/${SUB}/upgrade`, headers: { authorization: `Bearer ${tokFor(["tenant_admin"])}` }, payload: { newPlanId: BIG } });
+    expect(r.statusCode).toBe(403);
+    await infraQueue.drain();
+    expect((await sub()).planId).toBe(SMALL);
+    const ok = await app.inject({ method: "POST", url: `/v1/subscriptions/${SUB}/upgrade`, headers: { authorization: `Bearer ${tokFor(["platform_admin"])}` }, payload: { newPlanId: BIG } });
+    expect(ok.statusCode).toBe(202);
+  });
+
+  it("a cancelled subscription cannot start an upgrade (409), so it cannot pay into paid_unapplied", async () => {
+    await runWithTenant(T, () => db.transaction((tx) => tx.update(subscriptions).set({ status: "cancelled" }).where(eq(subscriptions.id, SUB))));
+    const r = await initiate();
+    expect(r.statusCode).toBe(409);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("subscription cancelled AFTER initiate: payment is recorded paid_unapplied with its own event, plan unchanged", async () => {
+    await startUpgrade();
+    await runWithTenant(T, () => db.transaction((tx) => tx.update(subscriptions).set({ status: "cancelled" }).where(eq(subscriptions.id, SUB))));
+    const raw = webhookBody();
+    expect((await postWebhook(raw, sign(raw))).statusCode).toBe(200);
+    await infraQueue.drain();
+    expect((await upgrades())[0]).toMatchObject({ status: "paid_unapplied", gatewayPaymentId: PAY_ID });
+    expect((await sub()).planId).toBe(SMALL);
+    const topics = await outboxTopics();
+    expect(topics).toContain("tenant.subscription.upgrade_paid_unapplied");
+    expect(topics).not.toContain("tenant.subscription.upgraded");
+  });
+
+  it("a captured payment for an order with no upgrade row is recorded as an orphan (durable row + event), not retried", async () => {
+    const raw = webhookBody({ orderId: "order_orphan_" + randomUUID().slice(0, 8) });
+    expect((await postWebhook(raw, sign(raw))).statusCode).toBe(200);
+    await infraQueue.drain();
+    const orphans = await runWithTenant(T, () => db.transaction((tx) => tx.select().from(upgradeOrphanPayments).where(eq(upgradeOrphanPayments.tenantId, T))));
+    expect(orphans).toHaveLength(1);
+    expect(orphans[0]).toMatchObject({ gatewayPaymentId: PAY_ID, amountMinor: 4_000_000n, status: "open" });
+    expect(await outboxTopics()).toContain("tenant.subscription.upgrade_orphan_payment");
+    expect((await sub()).planId).toBe(SMALL);
+    expect((await postWebhook(raw, sign(raw))).statusCode).toBe(200); // replay: still one row
+    await infraQueue.drain();
+    expect(await runWithTenant(T, () => db.transaction((tx) => tx.select().from(upgradeOrphanPayments).where(eq(upgradeOrphanPayments.tenantId, T))))).toHaveLength(1);
   });
 });

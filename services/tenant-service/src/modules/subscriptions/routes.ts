@@ -67,10 +67,11 @@ export async function subscriptionRoutes(app: FastifyInstance): Promise<void> {
     return reply.send(view);
   });
 
-  // UPGRADE subscription
+  // UPGRADE subscription -- DEF-07: this applies a plan with NO payment, so it is a deliberate platform-operator
+  // comp/override only. A tenant_admin must go through POST /v1/tenant/subscription/upgrade (pay -> webhook -> confirm).
   app.post("/v1/subscriptions/:subscriptionId/upgrade", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, PLATFORM_ADMIN);
     const { subscriptionId } = subscriptionIdParam.parse(req.params);
     const body = upgradeSubscriptionBody.parse(req.body);
     return sendAccepted(reply, acceptedResponseSchema, await commands.subscriptionUpgrade(ctx, subscriptionId, body));

@@ -70,6 +70,12 @@ export const TELEPHONY_WEBHOOK_PREFIX = "/api/v1/telephony/webhooks";
  * an HMAC-SHA256 `x-bbps-signature` over the raw body, failing closed. Passed through RAW.
  */
 export const BBPS_CALLBACK_PATH = "/api/v1/revenue/bbps/callback";
+/**
+ * DEF-07: Razorpay's server-to-server payment confirmation for a tenant plan upgrade. EXACT path only (not the
+ * `/api/v1/tenant` prefix): tenant-service marks just this route config:{public:true} and authenticates it with an
+ * HMAC-SHA256 `x-razorpay-signature` over the raw body, failing closed. Passed through RAW.
+ */
+export const TENANT_RAZORPAY_WEBHOOK_PATH = "/api/v1/tenant/webhooks/razorpay";
 export const PUBLIC_PREFIXES = [
   "/api/identity",
   "/api/v1/install",
@@ -117,6 +123,8 @@ export const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: string }> = [
   { method: "POST", path: "/api/v1/meetings/minutes/verify" },
   // DEF-02: BBPS gateway payment callback; revenue-service verifies the HMAC signature (fails closed).
   { method: "POST", path: BBPS_CALLBACK_PATH },
+  // DEF-07: tenant plan-upgrade payment confirmation; tenant-service verifies the Razorpay HMAC (fails closed).
+  { method: "POST", path: TENANT_RAZORPAY_WEBHOOK_PATH },
 ];
 
 /** Exact (method, canonical path) match against PUBLIC_ROUTES — no prefix matching, no wildcards. */

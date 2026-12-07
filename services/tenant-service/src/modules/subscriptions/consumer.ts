@@ -187,8 +187,20 @@ export function registerSubscriptionConsumers(queue: Queue): void {
         if (!(await markProcessed(tx, msg.messageId))) return;
         const p = msg.payload;
         const up = await repo.findUpgradeByOrderTx(tx as unknown as repo.Writer, msg.tenantId, p.orderId);
-        // Unknown order: the initiate command may not have landed yet -> let the queue retry.
-        if (!up) throw new Error(`no pending upgrade for order ${p.orderId}`);
+        // Unknown order: recorded as an orphan payment below (the initiate command is published before the client can pay).
+        if (!up) {
+          // Money was captured for an order we hold no row for (dropped initiate, concurrent-request conflict). Retrying
+          // forever would only dead-letter it silently: persist it durably, raise an event + error log, and commit.
+          const recorded = await repo.insertOrphanPayment(tx as unknown as repo.Writer, {
+            tenantId: msg.tenantId, gateway: "razorpay", gatewayOrderId: p.orderId, gatewayPaymentId: p.paymentId,
+            amountMinor: BigInt(p.amountMinor), currency: p.currency,
+          });
+          if (recorded) {
+            console.error(JSON.stringify({ level: "error", event: "tenant_upgrade_orphan_payment", tenantId: msg.tenantId, orderId: p.orderId, paymentId: p.paymentId, amountMinor: p.amountMinor, action: "manual refund required" }));
+            await emit(tx, msg, EVENTS.subscriptionUpgradeOrphanPayment, { razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId, amountMinor: p.amountMinor, currency: p.currency }, "upgrade_orphan_payment", p.orderId);
+          }
+          return;
+        }
         if (up.status !== "pending_payment") return; // already applied (replay / second event for the same payment)
         if (BigInt(p.amountMinor) !== up.amountMinor || p.currency !== up.currency) {
           throw new NonRetryableError(`UPGRADE_PAYMENT_MISMATCH: order ${p.orderId} expected ${up.amountMinor} ${up.currency}, got ${p.amountMinor} ${p.currency}`);
@@ -199,7 +211,7 @@ export function registerSubscriptionConsumers(queue: Queue): void {
         const moved = await repo.transitionPendingUpgrade(tx as unknown as repo.Writer, up.id, applicable ? "activated" : "paid_unapplied", p.paymentId);
         if (!moved) return;
         if (!applicable || !sub) {
-          await emit(tx, msg, EVENTS.subscriptionUpgradeInitiated, { subscriptionId: up.subscriptionId, razorpayOrderId: p.orderId, status: "paid_unapplied" }, "upgrade_paid_unapplied", up.subscriptionId);
+          await emit(tx, msg, EVENTS.subscriptionUpgradePaidUnapplied, { subscriptionId: up.subscriptionId, targetPlanId: up.targetPlanId, razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId, amountMinor: p.amountMinor }, "upgrade_paid_unapplied", up.subscriptionId);
           return;
         }
         await repo.update(tx as unknown as repo.Writer, sub.id, {

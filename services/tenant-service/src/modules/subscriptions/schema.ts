@@ -89,4 +89,17 @@ export const planUpgrades = subscriptionsSchema.table("plan_upgrades", {
   version: integer("version").notNull().default(1),
 });
 export type PlanUpgradeRow = typeof planUpgrades.$inferSelect;
-export const schema = { subscriptions, downgradeRequests, planUpgrades };
+/** DEF-07: a captured plan_upgrade payment with no matching upgrade row. Mirrors migration 0038; for manual refund. */
+export const upgradeOrphanPayments = subscriptionsSchema.table("upgrade_orphan_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  gateway: varchar("gateway", { length: 16 }).notNull().default("razorpay"),
+  gatewayOrderId: varchar("gateway_order_id", { length: 64 }).notNull(),
+  gatewayPaymentId: varchar("gateway_payment_id", { length: 64 }).notNull(),
+  amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  status: varchar("status", { length: 16 }).notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const schema = { subscriptions, downgradeRequests, planUpgrades, upgradeOrphanPayments };

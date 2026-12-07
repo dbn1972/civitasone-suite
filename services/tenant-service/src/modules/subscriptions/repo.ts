@@ -4,7 +4,7 @@
 import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 import { db } from "../../shared/db.js";
-import { subscriptions, downgradeRequests, planUpgrades, type SubscriptionRow, type SubscriptionInsert, type DowngradeRequestRow, type PlanUpgradeRow } from "./schema.js";
+import { subscriptions, downgradeRequests, planUpgrades, upgradeOrphanPayments, type SubscriptionRow, type SubscriptionInsert, type DowngradeRequestRow, type PlanUpgradeRow } from "./schema.js";
 
 export type SubscriptionStatus = "trial" | "active" | "past_due" | "suspended" | "cancelled";
 
@@ -179,5 +179,11 @@ export async function transitionPendingUpgrade(tx: Writer, id: string, next: "ac
     .set({ status: next, gatewayPaymentId: paymentId, paidAt: now, activatedAt: next === "activated" ? now : null, updatedAt: now })
     .where(and(eq(planUpgrades.id, id), eq(planUpgrades.status, "pending_payment")))
     .returning({ id: planUpgrades.id });
+  return r.length > 0;
+}
+
+/** Durable record of money received with no upgrade row. Idempotent per payment; returns false for a replay. */
+export async function insertOrphanPayment(tx: Writer, row: typeof upgradeOrphanPayments.$inferInsert): Promise<boolean> {
+  const r = await tx.insert(upgradeOrphanPayments).values(row).onConflictDoNothing().returning({ id: upgradeOrphanPayments.id });
   return r.length > 0;
 }
