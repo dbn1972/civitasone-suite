@@ -7,7 +7,7 @@ import {
   createContractBody, amendContractBody, approveContractBody, activateContractBody,
   closeContractBody, terminateContractBody, idParam,
   markMilestoneLateBody, completeMilestoneBody, milestoneIdParam,
-  registerBondBody, transitionBondBody, bondIdParam,
+  registerBondBody, transitionBondBody, bondIdParam, amendmentIdParam, amendmentDecisionBody,
 } from "./validators.js";
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
@@ -71,6 +71,23 @@ export async function contractRoutes(app: FastifyInstance): Promise<void> {
     const { id } = idParam.parse(req.params);
     const body = amendContractBody.parse(req.body);
     return sendAccepted(reply, acceptedResponseSchema, await commands.amendContract(ctx, id, body));
+  });
+
+  // DEF-36: second-approver step for an amendment (SoD + approval-matrix level on the cumulative value).
+  app.post("/v1/contract/contracts/:id/amendments/:amendmentId/approve", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, CONTRACT_ROLES);
+    const { id, amendmentId } = amendmentIdParam.parse(req.params);
+    const body = amendmentDecisionBody.parse(req.body ?? {});
+    return sendAccepted(reply, acceptedResponseSchema, await commands.approveAmendment(ctx, id, amendmentId, body));
+  });
+
+  app.post("/v1/contract/contracts/:id/amendments/:amendmentId/reject", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, CONTRACT_ROLES);
+    const { id, amendmentId } = amendmentIdParam.parse(req.params);
+    const body = amendmentDecisionBody.parse(req.body ?? {});
+    return sendAccepted(reply, acceptedResponseSchema, await commands.rejectAmendment(ctx, id, amendmentId, body));
   });
 
   app.post("/v1/contract/contracts/:id/submit-approval", async (req, reply) => {

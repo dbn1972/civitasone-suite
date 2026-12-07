@@ -5,7 +5,9 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { assertCanAmend, assertTransitionAllowed, assertDistinctMakerChecker, computeMilestonePenalty, assertBondTransition, DomainError, FINISHED_CONTRACT_STATUSES } from "./domain.js";
+import { assertCanAmend, assertAmendmentApproverDistinct, assertTransitionAllowed, assertDistinctMakerChecker, computeMilestonePenalty, assertBondTransition, DomainError, FINISHED_CONTRACT_STATUSES } from "./domain.js";
+import { assertActorMeetsLevel, cumulativeAmendmentBasis } from "../approvals/domain.js";
+import { loadMatrix } from "./commands.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 
 /** Postgres unique_violation (23505), as raised directly or wrapped in `cause`. */
@@ -49,6 +51,16 @@ export function rejectBusinessRulesPermanently(queue: Queue): Queue {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+}
+
+/**
+ * DEF-36: authoritative matrix re-check under the contract row lock. The command layer stamps the actor's
+ * roles on the payload (the queue carries only actorId); a payload without roles (legacy / system-driven)
+ * is not level-checked here -- the HTTP command layer is the gate for every user-initiated path.
+ */
+async function recheckLevel(roles: string[] | undefined, value: bigint, tenantId: string, action: string): Promise<void> {
+  if (!roles) return;
+  assertActorMeetsLevel(roles, value, await loadMatrix(tenantId), action);
 }
 
 export function registerContractConsumers(rawQueue: Queue): void {
@@ -108,6 +120,7 @@ export function registerContractConsumers(rawQueue: Queue): void {
       if (!contract) throw new NonRetryableError(`CONTRACT_NOT_FOUND: ${p.id}`);
       assertDistinctMakerChecker(contract.createdBy, msg.actorId); // defense-in-depth
       assertTransitionAllowed(contract.status ?? "draft", "approved");
+      await recheckLevel((msg.payload as { actorRoles?: string[] }).actorRoles, contract.valueMinor, msg.tenantId, "approve"); // DEF-36
       await repo.updateContract(tx, p.id, {
         status: "approved", updatedBy: msg.actorId, version: (contract.version ?? 1) + 1,
       });
@@ -129,6 +142,8 @@ export function registerContractConsumers(rawQueue: Queue): void {
       const contract = await repo.findContractByIdForUpdateTx(tx, p.id); // B9: serialise lifecycle transitions
       if (!contract) throw new NonRetryableError(`CONTRACT_NOT_FOUND: ${p.id}`);
       assertTransitionAllowed(contract.status ?? "draft", "active");
+      assertDistinctMakerChecker(contract.createdBy, msg.actorId); // DEF-36: activation is a second sign-off
+      await recheckLevel((msg.payload as { actorRoles?: string[] }).actorRoles, contract.valueMinor, msg.tenantId, "activate"); // DEF-36
       await repo.updateContract(tx, p.id, {
         status: "active", updatedBy: msg.actorId, version: (contract.version ?? 1) + 1,
       });
@@ -185,35 +200,79 @@ export function registerContractConsumers(rawQueue: Queue): void {
     await cache.invalidateResource(msg.tenantId, "contract");
   });
 
-  // ── amend: value/expiry variation (only when active) ─────────────────────
+  // ── amend: REQUEST a value/expiry variation (only when active) ───────────
+  // DEF-36: records a PENDING amendment only. The contract is untouched until a distinct approver
+  // holding the matrix level for the cumulative value approves it (contractAmendApprove below).
   queue.subscribe(COMMANDS.contractAmend, async (msg) => {
-    const p = msg.payload as { id: string; tenantId: string; reason: string; valueDelta: number; newExpiry?: string };
+    const p = msg.payload as { amendmentId?: string; id: string; tenantId: string; reason: string; valueDelta: number; newExpiry?: string };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const contract = await repo.findContractByIdForUpdateTx(tx, p.id); // F74: serialise concurrent amends
       if (!contract) throw new NonRetryableError(`CONTRACT_NOT_FOUND: ${p.id}`);
       assertCanAmend(contract.status ?? "draft");
+      if (await repo.hasPendingAmendmentTx(tx, p.id, p.tenantId)) {
+        throw new DomainError("AMENDMENT_PENDING", "another amendment on this contract is awaiting approval");
+      }
       const amendmentNo = (await repo.countAmendments(tx, p.id)) + 1;
       await repo.insertAmendment(tx, {
-        id: randomUUID(), contractId: p.id, tenantId: p.tenantId,
+        id: p.amendmentId ?? randomUUID(), contractId: p.id, tenantId: p.tenantId,
         amendmentNo, reason: p.reason, valueDelta: BigInt(p.valueDelta),
-        newExpiry: p.newExpiry ?? null, approvedBy: msg.actorId,
+        newExpiry: p.newExpiry ?? null, approvedBy: null, status: "pending",
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
+      await audit(tx, msg, "amend_request", "contract", p.id);
+    });
+  });
+
+  // ── amend approve: second approver applies a pending amendment ───────────
+  queue.subscribe(COMMANDS.contractAmendApprove, async (msg) => {
+    const p = msg.payload as { id: string; amendmentId: string; tenantId: string; actorRoles?: string[] };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const contract = await repo.findContractByIdForUpdateTx(tx, p.id);
+      if (!contract) throw new NonRetryableError(`CONTRACT_NOT_FOUND: ${p.id}`);
+      assertCanAmend(contract.status ?? "draft");
+      const amendment = await repo.findAmendmentForUpdateTx(tx, p.amendmentId, p.id, p.tenantId);
+      if (!amendment) throw new NonRetryableError(`AMENDMENT_NOT_FOUND: ${p.amendmentId}`);
+      if (amendment.status !== "pending") throw new DomainError("AMENDMENT_NOT_PENDING", `amendment is already ${amendment.status}`);
+      assertAmendmentApproverDistinct(amendment.createdBy, msg.actorId); // SoD
+      const basis = cumulativeAmendmentBasis(contract.valueMinor, await repo.appliedAmendmentDeltasTx(tx, p.id, p.tenantId), amendment.valueDelta);
+      await recheckLevel(p.actorRoles, basis, p.tenantId, "approve amendment"); // matrix on the cumulative cap
+      await repo.updateAmendment(tx, amendment.id, {
+        status: "approved", approvedBy: msg.actorId, updatedBy: msg.actorId, updatedAt: new Date(),
+        version: (amendment.version ?? 1) + 1,
+      });
       const patch: Record<string, unknown> = {
-        valueMinor: contract.valueMinor + BigInt(p.valueDelta),
+        valueMinor: contract.valueMinor + amendment.valueDelta,
         updatedBy: msg.actorId, version: (contract.version ?? 1) + 1,
       };
-      if (p.newExpiry) patch["expiry"] = p.newExpiry;
+      if (amendment.newExpiry) patch["expiry"] = amendment.newExpiry;
       await repo.updateContract(tx, p.id, patch as any);
       await enqueue(tx, {
         topic: EVENTS.contractAmended, eventType: EVENTS.contractAmended,
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-        payload: { contractId: p.id, amendmentNo, valueDelta: p.valueDelta },
+        payload: { contractId: p.id, amendmentNo: amendment.amendmentNo, valueDelta: Number(amendment.valueDelta) },
       });
       await audit(tx, msg, "amend", "contract", p.id);
     });
     await cache.invalidateResource(msg.tenantId, "contract");
+  });
+
+  // ── amend reject / withdraw ──────────────────────────────────────────────
+  queue.subscribe(COMMANDS.contractAmendReject, async (msg) => {
+    const p = msg.payload as { id: string; amendmentId: string; tenantId: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const contract = await repo.findContractByIdForUpdateTx(tx, p.id);
+      if (!contract) throw new NonRetryableError(`CONTRACT_NOT_FOUND: ${p.id}`);
+      const amendment = await repo.findAmendmentForUpdateTx(tx, p.amendmentId, p.id, p.tenantId);
+      if (!amendment) throw new NonRetryableError(`AMENDMENT_NOT_FOUND: ${p.amendmentId}`);
+      if (amendment.status !== "pending") throw new DomainError("AMENDMENT_NOT_PENDING", `amendment is already ${amendment.status}`);
+      await repo.updateAmendment(tx, amendment.id, {
+        status: "rejected", updatedBy: msg.actorId, updatedAt: new Date(), version: (amendment.version ?? 1) + 1,
+      });
+      await audit(tx, msg, "amend_reject", "contract", p.id);
+    });
   });
 
   // ── submit for eOffice award approval: draft → pending_approval ──────────

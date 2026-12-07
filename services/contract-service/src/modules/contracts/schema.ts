@@ -50,6 +50,8 @@ export const contractAmendments = contractsSchema.table("contract_amendments", {
   valueDelta:   bigint("value_delta", { mode: "bigint" }).notNull().default(0n),
   newExpiry:    date("new_expiry"),
   approvedBy:   uuid("approved_by"),
+  /** DEF-36 (migration 0025): pending -> approved | rejected. Only `approved` rows have changed the contract. */
+  status:       varchar("status", { length: 16 }).notNull().default("approved"),
   createdAt:    timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:    timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:    uuid("created_by").notNull(),

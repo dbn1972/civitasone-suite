@@ -150,11 +150,18 @@ describe("contract lifecycle (integration)", () => {
     await pub(q, COMMANDS.contractApprove,  CHECKER, { id, tenantId: TENANT }); await settle();
     await pub(q, COMMANDS.contractActivate, CHECKER, { id, tenantId: TENANT }); await settle();
 
+    // DEF-36: an amendment is REQUESTED (pending, contract untouched) then APPROVED by a distinct actor.
     // +2,500,000 paise variation
-    await pub(q, COMMANDS.contractAmend, CHECKER, { id, tenantId: TENANT, reason: "scope increase", valueDelta: 2500000 });
+    const am1 = randomUUID();
+    await pub(q, COMMANDS.contractAmend, MAKER, { amendmentId: am1, id, tenantId: TENANT, reason: "scope increase", valueDelta: 2500000 }, am1);
+    await settle();
+    await pub(q, COMMANDS.contractAmendApprove, CHECKER, { id, amendmentId: am1, tenantId: TENANT });
     await settle();
     // -500,000 paise variation
-    await pub(q, COMMANDS.contractAmend, CHECKER, { id, tenantId: TENANT, reason: "descope item", valueDelta: -500000 });
+    const am2 = randomUUID();
+    await pub(q, COMMANDS.contractAmend, MAKER, { amendmentId: am2, id, tenantId: TENANT, reason: "descope item", valueDelta: -500000 }, am2);
+    await settle();
+    await pub(q, COMMANDS.contractAmendApprove, CHECKER, { id, amendmentId: am2, tenantId: TENANT });
     await settle();
     await q.stop();
 
