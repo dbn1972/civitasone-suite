@@ -41,3 +41,7 @@ export async function failDisbursement(ctx: RequestContext, id: string, reason: 
 export async function reconcile(ctx: RequestContext, id: string): Promise<Accepted> {
   return publishCommand(ctx, COMMANDS.reconcile, id, { id });
 }
+
+export async function reverseDisbursement(ctx: RequestContext, id: string, reason: string): Promise<Accepted> {
+  return publishCommand(ctx, COMMANDS.reverseDisbursement, id, { id, reason });
+}

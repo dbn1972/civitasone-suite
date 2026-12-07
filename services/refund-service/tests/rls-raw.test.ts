@@ -42,7 +42,7 @@ import { queue } from "../src/shared/infra.js";
 import { registerRequestConsumers } from "../src/modules/requests/consumer.js";
 import { registerProcessingConsumers } from "../src/modules/processing/consumer.js";
 import { registerReconciliationConsumers } from "../src/modules/reconciliation/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A, TENANT_B } from "./support.js";
+import { hdr, drainQueue, waitFor, TENANT_A, TENANT_B, uniqRef, seedPayment } from "./support.js";
 
 // GAP2-REFUND-APPROVAL-01 (segregation of duties): the request creator (the
 // default hdr() sub, ACTOR_A) may not approve, and no single officer may
@@ -79,6 +79,8 @@ async function rawSelectAsTenant(table: string, tenantId: string): Promise<Array
 
 describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)", () => {
   it("refund_requests: tenant B's raw unfiltered SELECT never returns tenant A's row", async () => {
+    const rlsRef1 = uniqRef("TXN-RLS-1");
+    await seedPayment(TENANT_A, rlsRef1, "10000");
     const create = await app.inject({
       method: "POST",
       url: "/v1/refund/requests",
@@ -87,7 +89,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
         applicantName: "RLS Raw Test",
         applicantPhone: "9876588881",
         originalServiceType: "trade_licence",
-        originalTransactionRef: "TXN-RLS-1",
+        originalTransactionRef: rlsRef1,
         originalAmountMinor: "10000",
         refundAmountMinor: "10000",
         refundReason: "overpayment",
@@ -104,6 +106,8 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
   });
 
   it("refund_approvals: tenant B's raw unfiltered SELECT never returns tenant A's approval row", async () => {
+    const rlsRef2 = uniqRef("TXN-RLS-2");
+    await seedPayment(TENANT_A, rlsRef2, "10000");
     const create = await app.inject({
       method: "POST",
       url: "/v1/refund/requests",
@@ -112,7 +116,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
         applicantName: "RLS Raw Approval Test",
         applicantPhone: "9876588882",
         originalServiceType: "trade_licence",
-        originalTransactionRef: "TXN-RLS-2",
+        originalTransactionRef: rlsRef2,
         originalAmountMinor: "10000",
         refundAmountMinor: "10000",
         refundReason: "overpayment",
@@ -142,6 +146,8 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
   });
 
   it("refund_disbursements: tenant B's raw unfiltered SELECT never returns tenant A's disbursement row", async () => {
+    const rlsRef3 = uniqRef("TXN-RLS-3");
+    await seedPayment(TENANT_A, rlsRef3, "50000");
     const create = await app.inject({
       method: "POST",
       url: "/v1/refund/requests",
@@ -150,7 +156,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
         applicantName: "RLS Raw Disbursement Test",
         applicantPhone: "9876588883",
         originalServiceType: "trade_licence",
-        originalTransactionRef: "TXN-RLS-3",
+        originalTransactionRef: rlsRef3,
         originalAmountMinor: "50000",
         refundAmountMinor: "50000",
         refundReason: "overpayment",
@@ -174,7 +180,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
     const initiate = await app.inject({
       method: "POST",
       url: "/v1/refund/disbursements",
-      headers: hdr(undefined, TENANT_A),
+      headers: hdr("e5000001-0000-4000-8000-00000000d001", TENANT_A, ["refund_admin"]),
       payload: {
         requestId,
         bankAccountDetails: { accountNumber: "999", ifscCode: "SBIN0009999", accountHolderName: "RLS Raw" },

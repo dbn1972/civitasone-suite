@@ -1,13 +1,16 @@
 import { pino } from "pino";
 import type { Queue } from "@civitasone/queue";
 import { db, lockForStatusChange } from "../../shared/db.js";
+import { sealPii } from "../../shared/pii-crypto.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { writeAudit } from "../../shared/audit.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { invalidateCacheSafely } from "../../shared/infra.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { generateRequestNumber } from "./domain.js";
+import * as payments from "./payments.js";
+import { registerPaymentConsumer } from "./payment-consumer.js";
+import { generateRequestNumber, validateRefundAmount } from "./domain.js";
 
 const log = pino({ name: "refund.requests.consumer" });
 
@@ -17,6 +20,7 @@ function ctxOf(msg: { tenantId: string; actorId: string; correlationId: string }
 
 export function registerRequestConsumers(rawQueue: Queue): void {
   const queue = tenantScoped(rawQueue);
+  registerPaymentConsumer(queue);
 
   queue.subscribe(COMMANDS.createRequest, async (msg) => {
     const p = msg.payload as {
@@ -26,58 +30,91 @@ export function registerRequestConsumers(rawQueue: Queue): void {
       applicantPhone: string;
       originalServiceType: string;
       originalTransactionRef: string;
-      originalAmountMinor: string;
+      originalAmountMinor?: string;
       refundAmountMinor: string;
       refundReason: string;
       description?: string;
       documents?: Array<{ docType: string; fileId: string; uploadedAt: string }>;
     };
     let requestNumber = "";
-    await db.transaction(async (tx) => {
-      if (!(await markProcessed(tx, msg.messageId))) return;
-      // V4-C-05: DB sequence drawn inside the txn (was Date.now() % 999999 -> global-UNIQUE collisions).
-      requestNumber = generateRequestNumber("ULB", await repo.nextRequestSeq(tx));
-      await repo.insertRequest(tx, {
-        id: p.id,
-        tenantId: msg.tenantId,
-        requestNumber,
-        status: "requested",
-        applicantName: p.applicantName,
-        applicantPhone: p.applicantPhone,
-        originalServiceType: p.originalServiceType,
-        originalTransactionRef: p.originalTransactionRef,
-        originalAmountMinor: BigInt(p.originalAmountMinor),
-        refundAmountMinor: BigInt(p.refundAmountMinor),
-        refundReason: p.refundReason,
-        description: p.description ?? null,
-        documents: p.documents ?? [],
-        currency: "INR",
-        createdBy: msg.actorId,
-        updatedBy: msg.actorId,
-      });
-      await enqueue(tx, {
-        topic: EVENTS.requestCreated,
-        eventType: EVENTS.requestCreated,
-        tenantId: msg.tenantId,
-        actorId: msg.actorId,
-        correlationId: msg.correlationId,
-        payload: {
-          requestId: p.id,
+    try {
+      await db.transaction(async (tx) => {
+        if (!(await markProcessed(tx, msg.messageId))) return;
+        // DEF-15 (authoritative, race-free): lock the original payment row so two concurrent
+        // creates for one payment serialise, then re-verify payment/amount/duplicate. The route
+        // already gives the caller a synchronous 4xx; this re-check is the real guard.
+        const payment = await payments.lockPaymentTx(tx, msg.tenantId, p.originalTransactionRef);
+        if (!payment) {
+          log.warn({ id: p.id, ref: p.originalTransactionRef }, "refund create ignored: original payment not found");
+          return;
+        }
+        if (!validateRefundAmount(BigInt(p.refundAmountMinor), payment.amountMinor)) {
+          log.warn({ id: p.id }, "refund create ignored: refund amount exceeds the original payment");
+          return;
+        }
+        if (await repo.findLiveByOriginalRef(tx, msg.tenantId, p.originalTransactionRef)) {
+          log.warn({ id: p.id, ref: p.originalTransactionRef }, "refund create ignored: payment already has a live refund");
+          return;
+        }
+        // V4-C-05: DB sequence drawn inside the txn (was Date.now() % 999999 -> global-UNIQUE collisions).
+        requestNumber = generateRequestNumber("ULB", await repo.nextRequestSeq(tx));
+        await repo.insertRequest(tx, {
+          id: p.id,
+          tenantId: msg.tenantId,
           requestNumber,
-          refundAmountMinor: p.refundAmountMinor,
+          status: "requested",
+          // DEF-12: commands.ts already sealed these; sealPii is idempotent and fail-closed.
+          applicantName: sealPii(p.applicantName),
+          applicantPhone: sealPii(p.applicantPhone),
+          originalServiceType: p.originalServiceType,
+          originalTransactionRef: p.originalTransactionRef,
+          // DEF-15: the original amount is the captured payment's, never the caller's.
+          originalAmountMinor: payment.amountMinor,
+          refundAmountMinor: BigInt(p.refundAmountMinor),
+          refundReason: p.refundReason,
+          description: p.description ?? null,
+          documents: p.documents ?? [],
           currency: "INR",
-        },
+          createdBy: msg.actorId,
+          updatedBy: msg.actorId,
+        });
+        await enqueue(tx, {
+          topic: EVENTS.requestCreated,
+          eventType: EVENTS.requestCreated,
+          tenantId: msg.tenantId,
+          actorId: msg.actorId,
+          correlationId: msg.correlationId,
+          payload: {
+            requestId: p.id,
+            requestNumber,
+            refundAmountMinor: p.refundAmountMinor,
+            currency: "INR",
+          },
+        });
+        await writeAudit(tx, ctxOf(msg), {
+          action: "request.create",
+          resourceType: "refund_request",
+          resourceId: p.id,
+        });
+        // No cache invalidation needed here: `id` is a freshly-minted UUID that
+        // could never already be cached (GET /:id on a not-yet-created id 404s,
+        // and a 404 is never cached by getOrLoad — see cache.getOrLoad's
+        // `fresh !== null` guard before it writes to the store).
       });
-      await writeAudit(tx, ctxOf(msg), {
-        action: "request.create",
-        resourceType: "refund_request",
-        resourceId: p.id,
-      });
-      // No cache invalidation needed here: `id` is a freshly-minted UUID that
-      // could never already be cached (GET /:id on a not-yet-created id 404s,
-      // and a 404 is never cached by getOrLoad — see cache.getOrLoad's
-      // `fresh !== null` guard before it writes to the store).
-    });
+    } catch (err) {
+      // DEF-15 backstop: the partial unique index refund_requests_one_live_per_original_txn
+      // fired (a race the row lock above did not cover). The whole transaction rolled back, so
+      // nothing was written; treat as a duplicate no-op rather than a retryable failure.
+      const e = err as { code?: string; constraint_name?: string; constraint?: string; cause?: { code?: string; constraint_name?: string; constraint?: string } };
+      const code = e.code ?? e.cause?.code;
+      const constraint = e.constraint_name ?? e.constraint ?? e.cause?.constraint_name ?? e.cause?.constraint;
+      // Only THIS index means "duplicate live refund"; a request_number/PK collision must still surface.
+      if (code === "23505" && constraint === "refund_requests_one_live_per_original_txn") {
+        log.warn({ id: p.id, ref: p.originalTransactionRef }, "refund create rejected by unique index: payment already has a live refund");
+        return;
+      }
+      throw err;
+    }
     log.info({ id: p.id, requestNumber }, "refund request created");
   });
 

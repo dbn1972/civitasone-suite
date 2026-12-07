@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { publishCommand, type Accepted } from "../../shared/publish.js";
 import { COMMANDS } from "../../topics.js";
+import { sealPii } from "../../shared/pii-crypto.js";
 
 export type { Accepted };
 
@@ -10,7 +11,7 @@ export interface CreateRequestInput {
   applicantPhone: string;
   originalServiceType: string;
   originalTransactionRef: string;
-  originalAmountMinor: string;
+  originalAmountMinor?: string | undefined;
   refundAmountMinor: string;
   refundReason: string;
   description?: string | undefined;
@@ -19,7 +20,14 @@ export interface CreateRequestInput {
 
 export async function createRequest(ctx: RequestContext, body: CreateRequestInput): Promise<Accepted> {
   const id = randomUUID();
-  return publishCommand(ctx, COMMANDS.createRequest, id, { id, ...body });
+  // DEF-12: seal applicant name/phone BEFORE publishing so neither the queue payload nor
+  // refund_requests ever holds them in cleartext (same pattern as the bank account number).
+  return publishCommand(ctx, COMMANDS.createRequest, id, {
+    id,
+    ...body,
+    applicantName: sealPii(body.applicantName),
+    applicantPhone: sealPii(body.applicantPhone),
+  });
 }
 
 export async function submitRequest(ctx: RequestContext, id: string): Promise<Accepted> {

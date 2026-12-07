@@ -89,7 +89,7 @@ describe("#6 initiate disbursement never publishes or stores the account number 
       await requestsRepo.insertRequest(tx, {
         id, tenantId: TENANT_A, requestNumber: `TEST/G3/${id.slice(0, 8)}`, status: "approved",
         applicantName: "UATTEST g3", applicantPhone: "9000000000",
-        originalServiceType: "test", originalTransactionRef: "G3-TEST",
+        originalServiceType: "test", originalTransactionRef: `G3-TEST-${randomUUID()}`,
         originalAmountMinor: 100n, refundAmountMinor: 100n, refundReason: "other",
         description: null, documents: [], currency: "INR", createdBy: actor, updatedBy: actor,
       });

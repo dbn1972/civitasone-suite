@@ -52,7 +52,7 @@ describe("requests/repo updateStatus compare-and-swap (RACE-1 regression)", () =
         id, tenantId: TENANT_ID, requestNumber: `TEST/RACE1/${id.slice(0, 8)}`,
         status: "rejected", // already terminal
         applicantName: "RACE-1 test", applicantPhone: "9000000000",
-        originalServiceType: "test", originalTransactionRef: "RACE1-TEST",
+        originalServiceType: "test", originalTransactionRef: `RACE1-TEST-${randomUUID()}`,
         originalAmountMinor: 100n, refundAmountMinor: 100n, refundReason: "other",
         description: null, documents: [], currency: "INR",
         createdBy: actorId, updatedBy: actorId,
@@ -74,7 +74,7 @@ describe("requests/repo updateStatus compare-and-swap (RACE-1 regression)", () =
         id, tenantId: TENANT_ID, requestNumber: `TEST/RACE1/${id.slice(0, 8)}`,
         status: "under_review",
         applicantName: "RACE-1 test", applicantPhone: "9000000000",
-        originalServiceType: "test", originalTransactionRef: "RACE1-TEST-2",
+        originalServiceType: "test", originalTransactionRef: `RACE1-TEST-2-${randomUUID()}`,
         originalAmountMinor: 100n, refundAmountMinor: 100n, refundReason: "other",
         description: null, documents: [], currency: "INR",
         createdBy: actorId, updatedBy: actorId,

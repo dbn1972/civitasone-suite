@@ -128,3 +128,18 @@ export async function supersedeApprovals(
       eq(refundApprovals.decision, "approved"),
     ));
 }
+
+/**
+ * DEF-08: ids of every officer with a CURRENT-round "approved" decision on this request
+ * (superseded rounds excluded, same as hasActorAlreadyApproved). Used to bar approvers
+ * from the disburse / reconcile / reverse stages.
+ */
+export async function approverIdsTx(tx: ScopedTx, requestId: string, tenantId: string): Promise<string[]> {
+  const rows = await tx.select({ approverId: refundApprovals.approverId }).from(refundApprovals)
+    .where(and(
+      eq(refundApprovals.tenantId, tenantId),
+      eq(refundApprovals.requestId, requestId),
+      eq(refundApprovals.decision, "approved"),
+    ));
+  return rows.map((r) => r.approverId);
+}

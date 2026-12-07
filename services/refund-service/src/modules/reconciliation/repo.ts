@@ -93,7 +93,7 @@ export async function updateStatus(
       ...(extra.disbursementRef !== undefined ? { disbursementRef: extra.disbursementRef } : {}),
       updatedBy,
       updatedAt: new Date(),
-      ...(status === "completed" ? { disbursedAt: new Date() } : {}),
+      ...(status === "completed" ? { disbursedAt: new Date(), completedBy: updatedBy } : {}),
       version: sql`${refundDisbursements.version} + 1`,
     })
     .where(and(
@@ -160,6 +160,41 @@ export async function reconcile(
       eq(refundDisbursements.id, id),
       eq(refundDisbursements.tenantId, tenantId),
       isNull(refundDisbursements.reconciledAt),
+      // Compare-and-swap on status: reconcile and reverse run on separate topics with no ordering, so a
+      // payout that was reversed (or is otherwise not completed) between the route check and this write
+      // must match zero rows -- a no-op, never a reconciled stamp / event on a clawed-back payout.
+      eq(refundDisbursements.status, "completed"),
+    ))
+    .returning({ id: refundDisbursements.id });
+  return result.length > 0;
+}
+
+/**
+ * DEF-08: completed -> reversed, as a compare-and-swap on the disbursement's status (only a
+ * "completed", not-yet-reversed payout can be reversed; a concurrent second reverse matches
+ * zero rows). Records who/when/why for the audit trail.
+ */
+export async function markReversed(
+  tx: ScopedTx,
+  id: string,
+  tenantId: string,
+  reversedBy: string,
+  reason: string,
+): Promise<boolean> {
+  const result = await tx.update(refundDisbursements)
+    .set({
+      status: "reversed",
+      reversedAt: new Date(),
+      reversedBy,
+      reversalReason: reason,
+      updatedBy: reversedBy,
+      updatedAt: new Date(),
+      version: sql`${refundDisbursements.version} + 1`,
+    })
+    .where(and(
+      eq(refundDisbursements.id, id),
+      eq(refundDisbursements.tenantId, tenantId),
+      eq(refundDisbursements.status, "completed"),
     ))
     .returning({ id: refundDisbursements.id });
   return result.length > 0;

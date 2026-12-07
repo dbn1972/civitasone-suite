@@ -2,6 +2,7 @@ import { pino } from "pino";
 import type { Queue } from "@civitasone/queue";
 import { db, type ScopedTx, lockForStatusChange, RaceLost, transactionOrRaceLost } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
+import { maskName } from "../../shared/pii-crypto.js";
 import { writeAudit } from "../../shared/audit.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { invalidateCacheSafely } from "../../shared/infra.js";
@@ -215,7 +216,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "approved"),
-            recipient: request.applicantName,
+            recipient: maskName(request.applicantName),
             recipientId: p.requestId,
             variables: {
               requestId: p.requestId,
@@ -302,7 +303,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
       if (request) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "rejected"),
-          recipient: request.applicantName,
+          recipient: maskName(request.applicantName),
           recipientId: p.requestId,
           variables: {
             requestId: p.requestId,
@@ -383,7 +384,7 @@ export function registerProcessingConsumers(rawQueue: Queue): void {
       if (request) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "returned"),
-          recipient: request.applicantName,
+          recipient: maskName(request.applicantName),
           recipientId: p.requestId,
           variables: {
             requestId: p.requestId,

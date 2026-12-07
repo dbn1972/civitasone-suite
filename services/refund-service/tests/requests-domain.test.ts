@@ -25,11 +25,12 @@ describe("canTransition", () => {
     expect(canTransition("failed", "processing")).toBe(true);
   });
 
-  it("treats rejected, refunded, and withdrawn as terminal", () => {
+  it("treats rejected, withdrawn and reversed as terminal; refunded may only be reversed (DEF-08)", () => {
     for (const to of REQUEST_STATUSES) {
       expect(canTransition("rejected", to)).toBe(false);
-      expect(canTransition("refunded", to)).toBe(false);
       expect(canTransition("withdrawn", to)).toBe(false);
+      expect(canTransition("reversed", to)).toBe(false);
+      expect(canTransition("refunded", to)).toBe(to === "reversed");
     }
   });
 

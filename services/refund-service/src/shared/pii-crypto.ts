@@ -112,3 +112,37 @@ export function maskAccountNumber(stored: string): string {
   const tail = plain.slice(-4);
   return `${"*".repeat(Math.max(plain.length - 4, 4))}${tail}`;
 }
+
+/** Encrypt unless the value is already an enc:v2 envelope (idempotent seal). */
+export function sealPii(value: string): string {
+  return isEncrypted(value) ? value : encryptPii(value);
+}
+
+function decryptOrNull(stored: string): string | null {
+  try {
+    return decryptPii(stored);
+  } catch {
+    return null;
+  }
+}
+
+/** Display mask for a phone number: last 4 digits only (ciphertext or legacy plaintext). */
+export function maskPhone(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return `${"*".repeat(Math.max(plain.length - 4, 4))}${plain.slice(-4)}`;
+}
+
+/**
+ * Display mask for an applicant name: first letter of each word, the rest
+ * starred ("Ramesh Kumar" -> "R*** K***"). Undecryptable values are fully masked.
+ */
+export function maskName(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return plain
+    .trim()
+    .split(/\s+/)
+    .map((w) => `${w.charAt(0)}***`)
+    .join(" ");
+}

@@ -1,14 +1,32 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
+import { DISBURSER_ROLES, STAFF_READ_ROLES } from "../../shared/roles.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as reqRepo from "../requests/repo.js";
 import { isPiiKeyConfigured, maskAccountNumber } from "../../shared/pii-crypto.js";
 import type { DisbursementRow } from "./schema.js";
-import { canComplete, canFail, canReconcile } from "./domain.js";
+import { canComplete, canFail, canReconcile, canReverse } from "./domain.js";
+import { loadActors, sodViolation, type Stage } from "./sod.js";
+import type { RefundRequestRow } from "../requests/schema.js";
 
-const ADMIN_ROLES = ["refund_admin", "refund_approver", "super_admin"];
+/** DEF-08: 409 when the caller already held an earlier stage of this refund. */
+async function assertSeparationOfDuties(
+  stage: Stage,
+  actorId: string,
+  request: RefundRequestRow,
+  disb?: DisbursementRow | null,
+): Promise<void> {
+  const why = sodViolation(stage, actorId, await loadActors(request, disb));
+  if (why) {
+    throw new HttpError(
+      409,
+      "SEPARATION_OF_DUTIES",
+      `Segregation of duties: this step cannot be performed by ${why}`,
+    );
+  }
+}
 
 // See requests/routes.ts MINOR_AMOUNT: same shape, same reasoning (Zod-layer
 // numeric validation so a malformed value 400s at the route instead of
@@ -32,6 +50,7 @@ const initiateBody = z.object({
 
 const completeBody = z.object({ disbursementRef: z.string().min(1) });
 const failBody = z.object({ reason: z.string().min(1) });
+const reverseBody = z.object({ reason: z.string().trim().min(5).max(1000) });
 
 /** Never return the bank account number: callers get the last 4 digits only. */
 function redactDisbursement(row: DisbursementRow): DisbursementRow {
@@ -43,10 +62,17 @@ function redactDisbursement(row: DisbursementRow): DisbursementRow {
 
 const idParam = z.object({ id: z.string().uuid() });
 
+/** complete/fail are part of the DISBURSE stage: same bar as initiating one. */
+async function assertDisbursementActorAllowed(actorId: string, tenantId: string, disb: DisbursementRow): Promise<void> {
+  const request = await reqRepo.findById(disb.requestId, tenantId);
+  if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
+  await assertSeparationOfDuties("disburse", actorId, request);
+}
+
 export async function reconciliationRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/refund/disbursements", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, DISBURSER_ROLES);
     const body = initiateBody.parse(req.body);
     const request = await reqRepo.findById(body.requestId, ctx.tenantId);
     if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
@@ -57,6 +83,8 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (request.status !== "approved" && request.status !== "failed") {
       throw new HttpError(422, "INVALID_STATUS", `Cannot disburse for request in status '${request.status}'`);
     }
+    // DEF-08: whoever created or approved the refund cannot also pay it out.
+    await assertSeparationOfDuties("disburse", ctx.actorId, request);
 
     // FIN-3 / double-disbursement guard: refuse a second disbursement while
     // one is already active (initiated/processing/completed) for this
@@ -101,7 +129,7 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
 
   app.get("/v1/refund/disbursements/:id", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, STAFF_READ_ROLES);
     const { id } = idParam.parse(req.params);
     const row = await repo.findById(id, ctx.tenantId);
     if (!row) throw new HttpError(404, "DISBURSEMENT_NOT_FOUND", "Disbursement not found");
@@ -110,7 +138,7 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
 
   app.post("/v1/refund/disbursements/:id/complete", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, DISBURSER_ROLES);
     const { id } = idParam.parse(req.params);
     const body = completeBody.parse(req.body);
     const existing = await repo.findById(id, ctx.tenantId);
@@ -118,12 +146,13 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (!canComplete(existing.status)) {
       throw new HttpError(422, "INVALID_STATUS", `Cannot complete disbursement in status '${existing.status}'`);
     }
+    await assertDisbursementActorAllowed(ctx.actorId, ctx.tenantId, existing);
     return reply.code(202).send(await commands.completeDisbursement(ctx, id, body.disbursementRef));
   });
 
   app.post("/v1/refund/disbursements/:id/fail", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, DISBURSER_ROLES);
     const { id } = idParam.parse(req.params);
     const body = failBody.parse(req.body);
     const existing = await repo.findById(id, ctx.tenantId);
@@ -131,12 +160,13 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
     if (!canFail(existing.status)) {
       throw new HttpError(422, "INVALID_STATUS", `Cannot fail disbursement in status '${existing.status}'`);
     }
+    await assertDisbursementActorAllowed(ctx.actorId, ctx.tenantId, existing);
     return reply.code(202).send(await commands.failDisbursement(ctx, id, body.reason));
   });
 
   app.post("/v1/refund/disbursements/:id/reconcile", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, DISBURSER_ROLES);
     const { id } = idParam.parse(req.params);
     const existing = await repo.findById(id, ctx.tenantId);
     if (!existing) throw new HttpError(404, "DISBURSEMENT_NOT_FOUND", "Disbursement not found");
@@ -154,6 +184,34 @@ export async function reconciliationRoutes(app: FastifyInstance): Promise<void> 
         `Disbursement was already reconciled at ${existing.reconciledAt.toISOString()}`,
       );
     }
+    const request = await reqRepo.findById(existing.requestId, ctx.tenantId);
+    if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
+    // DEF-08: reconciliation is the independent check on the payout -- not the approver,
+    // the request creator, nor whoever initiated/completed the disbursement.
+    await assertSeparationOfDuties("reconcile", ctx.actorId, request, existing);
     return reply.code(202).send(await commands.reconcile(ctx, id));
+  });
+
+  // DEF-08: reversal of a completed payout (e.g. paid to the wrong account / clawed back).
+  // completed -> reversed on the disbursement and refunded -> reversed on the request; the
+  // payment becomes refundable again (migration 0006 excludes "reversed" from the one-live-
+  // refund-per-payment index). Maker-checker: the reverser must have held no earlier stage.
+  app.post("/v1/refund/disbursements/:id/reverse", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, DISBURSER_ROLES);
+    const { id } = idParam.parse(req.params);
+    const body = reverseBody.parse(req.body);
+    const existing = await repo.findById(id, ctx.tenantId);
+    if (!existing) throw new HttpError(404, "DISBURSEMENT_NOT_FOUND", "Disbursement not found");
+    if (!canReverse(existing.status)) {
+      throw new HttpError(422, "INVALID_STATUS", `Cannot reverse disbursement in status '${existing.status}'`);
+    }
+    const request = await reqRepo.findById(existing.requestId, ctx.tenantId);
+    if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
+    if (request.status !== "refunded") {
+      throw new HttpError(422, "INVALID_STATUS", `Cannot reverse a refund in status '${request.status}'`);
+    }
+    await assertSeparationOfDuties("reverse", ctx.actorId, request, existing);
+    return reply.code(202).send(await commands.reverseDisbursement(ctx, id, body.reason));
   });
 }

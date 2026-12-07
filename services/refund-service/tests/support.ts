@@ -9,6 +9,7 @@
  * queue. Tests register the real consumers (mirroring src/worker.ts) and
  * drain the in-memory queue before asserting persisted state.
  */
+import { randomUUID } from "node:crypto";
 import type { MemoryQueue } from "@civitasone/queue";
 import { signToken } from "@civitasone/auth";
 import { queue } from "../src/shared/infra.js";
@@ -48,4 +49,27 @@ export async function waitFor(fn: () => Promise<boolean>, ms = 3000): Promise<vo
     await new Promise<void>((r) => setTimeout(r, 25));
   }
   throw new Error("waitFor timeout");
+}
+
+/** Unique original-transaction ref per call (the DB enforces one live refund per ref, and the test DB persists). */
+export function uniqRef(prefix = "TXN"): string {
+  return `${prefix}-${randomUUID()}`;
+}
+
+/**
+ * DEF-15: capture an original payment the way production does -- by delivering revenue-service's
+ * `revenue.receipt.captured` event to refund-service's real payment consumer -- so a refund request
+ * can be validated against it. Requires registerRequestConsumers(queue) to have run.
+ */
+export async function seedPayment(tenantId: string, ref: string, amountMinor: string | bigint): Promise<void> {
+  await queue.publish("revenue.receipt.captured", {
+    messageId: randomUUID(),
+    type: "revenue.receipt.captured",
+    tenantId,
+    actorId: ACTOR_A,
+    correlationId: randomUUID(),
+    schemaVersion: "1.0",
+    payload: { receiptId: ref, assesseeId: randomUUID(), amountMinor: amountMinor.toString(), channel: "counter", tenantId },
+  });
+  await drainQueue();
 }
