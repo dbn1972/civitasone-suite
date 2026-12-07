@@ -17,6 +17,8 @@ function nc(purpose: string): string {
 }
 
 export const NO_CONSUMER_BY_DESIGN: Record<string, string> = {
+  "tenant.subscription.upgrade_orphan_payment": nc("subscription upgrade orphan payment audit record (DEF-07): payment captured with no upgrade row; subscriptions.upgrade_orphan_payments is the manual-refund worklist"),
+  "tenant.subscription.upgrade_paid_unapplied": nc("subscription upgrade paid unapplied audit record (DEF-07): payment confirmed but subscription cancelled; plan_upgrades.status is the manual-refund worklist"),
   "admin.tenant.reactivated": nc("tenant reactivated audit/status fact in the admin lifecycle history"),
   "advertisement.application.created": nc("application created audit/status fact in the advertisement lifecycle history"),
   "advertisement.application.decided": nc("application decided audit/status fact in the advertisement lifecycle history"),

@@ -4,7 +4,7 @@
 import { eq, and, desc, sql, isNull } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 import { db } from "../../shared/db.js";
-import { subscriptions, downgradeRequests, type SubscriptionRow, type SubscriptionInsert, type DowngradeRequestRow } from "./schema.js";
+import { subscriptions, downgradeRequests, planUpgrades, upgradeOrphanPayments, type SubscriptionRow, type SubscriptionInsert, type DowngradeRequestRow, type PlanUpgradeRow } from "./schema.js";
 
 export type SubscriptionStatus = "trial" | "active" | "past_due" | "suspended" | "cancelled";
 
@@ -150,4 +150,40 @@ export async function findByIdTx(tx: Writer, id: string): Promise<SubscriptionVi
 export async function findByTenantIdTx(tx: Writer, tenantId: string): Promise<SubscriptionView | null> {
   const rows = await tx.select().from(subscriptions).where(eq(subscriptions.tenantId, tenantId)).limit(1).for("update");
   return rows[0] ? toView(rows[0]) : null;
+}
+
+// ── plan upgrades (DEF-07) ───────────────────────────────────────────
+export async function findPendingUpgrade(tenantId: string): Promise<PlanUpgradeRow | null> {
+  const rows = await runWithTenant(tenantId, () => db.transaction((tx) => tx.select().from(planUpgrades)
+    .where(and(eq(planUpgrades.tenantId, tenantId), eq(planUpgrades.status, "pending_payment"))).limit(1)));
+  return rows[0] ?? null;
+}
+
+/** Insert the PENDING upgrade. A duplicate order id or a second open upgrade is a silent no-op (returns false). */
+export async function insertPendingUpgrade(tx: Writer, row: typeof planUpgrades.$inferInsert): Promise<boolean> {
+  const r = await tx.insert(planUpgrades).values({ ...row, status: "pending_payment" }).onConflictDoNothing().returning({ id: planUpgrades.id });
+  return r.length > 0;
+}
+
+/** Row-locked read of the upgrade for an order (consumer tx, tenant GUC set by the caller). */
+export async function findUpgradeByOrderTx(tx: Writer, tenantId: string, orderId: string): Promise<PlanUpgradeRow | null> {
+  const rows = await tx.select().from(planUpgrades)
+    .where(and(eq(planUpgrades.tenantId, tenantId), eq(planUpgrades.gateway, "razorpay"), eq(planUpgrades.gatewayOrderId, orderId))).limit(1).for("update");
+  return rows[0] ?? null;
+}
+
+/** Guarded transition pending_payment -> next. Returns false when another delivery already moved it (replay / race). */
+export async function transitionPendingUpgrade(tx: Writer, id: string, next: "activated" | "paid_unapplied", paymentId: string): Promise<boolean> {
+  const now = new Date();
+  const r = await tx.update(planUpgrades)
+    .set({ status: next, gatewayPaymentId: paymentId, paidAt: now, activatedAt: next === "activated" ? now : null, updatedAt: now })
+    .where(and(eq(planUpgrades.id, id), eq(planUpgrades.status, "pending_payment")))
+    .returning({ id: planUpgrades.id });
+  return r.length > 0;
+}
+
+/** Durable record of money received with no upgrade row. Idempotent per payment; returns false for a replay. */
+export async function insertOrphanPayment(tx: Writer, row: typeof upgradeOrphanPayments.$inferInsert): Promise<boolean> {
+  const r = await tx.insert(upgradeOrphanPayments).values(row).onConflictDoNothing().returning({ id: upgradeOrphanPayments.id });
+  return r.length > 0;
 }

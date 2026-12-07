@@ -2,6 +2,7 @@
  * Subscriptions consumer — the ONLY code that writes Postgres for subscriptions.
  * idempotency-check → apply write + outbox → refresh cache.
  */
+import { pino } from "pino";
 import { NonRetryableError, type Queue } from "@civitasone/queue";
 import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
@@ -15,6 +16,7 @@ import * as plansRepo from "../plans/repo.js";
 import * as quotasRepo from "../quotas/repo.js";
 import { exceededLimits } from "./downgrade.js";
 
+const log = pino({ name: "subscription-consumer" });
 const AUDIT_TOPIC = "audit.event.record";
 const RESOURCE = "subscription";
 
@@ -155,20 +157,77 @@ export function registerSubscriptionConsumers(queue: Queue): void {
 
   // ── Self-service subscription management ───────────────────────────────
 
-  queue.subscribe<{ targetPlanId: string; paymentMethod: string; razorpayOrderId: string }>(
+  // DEF-07: record the upgrade as PENDING_PAYMENT against the REAL gateway order. The plan does NOT change here.
+  queue.subscribe<{ id: string; subscriptionId: string; fromPlanId: string; targetPlanId: string; razorpayOrderId: string; amountMinor: string; currency: string }>(
     COMMANDS.subscriptionUpgradeInitiate,
     async (msg) => {
       await db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;
-        // Find the tenant's active subscription
+        const p = msg.payload;
         const sub = await repo.findByTenantIdTx(tx as unknown as repo.Writer, msg.tenantId);
-        if (!sub) throw new Error(`no active subscription for tenant ${msg.tenantId}`);
-        // Record the upgrade intent (actual activation happens on payment confirmation)
+        if (!sub) throw new NonRetryableError(`no subscription for tenant ${msg.tenantId}`);
+        const inserted = await repo.insertPendingUpgrade(tx as unknown as repo.Writer, {
+          id: p.id, tenantId: msg.tenantId, subscriptionId: sub.id, fromPlanId: sub.planId, targetPlanId: p.targetPlanId,
+          amountMinor: BigInt(p.amountMinor), currency: p.currency, gateway: "razorpay", gatewayOrderId: p.razorpayOrderId, requestedBy: msg.actorId,
+        });
+        if (!inserted) return; // duplicate order / another upgrade already open: nothing to record
         await emit(tx, msg, EVENTS.subscriptionUpgradeInitiated, {
-          subscriptionId: sub.id, targetPlanId: msg.payload.targetPlanId,
-          razorpayOrderId: msg.payload.razorpayOrderId,
+          subscriptionId: sub.id, targetPlanId: p.targetPlanId, razorpayOrderId: p.razorpayOrderId, status: "pending_payment",
         }, "upgrade_initiate", sub.id);
       });
+    },
+  );
+
+  // DEF-07 ACTIVATION: the ONLY code path that applies a paid upgrade. Reached solely from the signature-verified
+  // gateway webhook. Fail closed on any mismatch; guarded by `WHERE status = 'pending_payment'` so a replay or a race
+  // (payment.captured + order.paid, retried delivery) can never activate twice.
+  queue.subscribe<{ orderId: string; paymentId: string; amountMinor: string; currency: string }>(
+    COMMANDS.subscriptionUpgradeConfirm,
+    async (msg) => {
+      let activatedSubId: string | null = null;
+      await db.transaction(async (tx) => {
+        if (!(await markProcessed(tx, msg.messageId))) return;
+        const p = msg.payload;
+        const up = await repo.findUpgradeByOrderTx(tx as unknown as repo.Writer, msg.tenantId, p.orderId);
+        // Unknown order: recorded as an orphan payment below (the initiate command is published before the client can pay).
+        if (!up) {
+          // Money was captured for an order we hold no row for (dropped initiate, concurrent-request conflict). Retrying
+          // forever would only dead-letter it silently: persist it durably, raise an event + error log, and commit.
+          const recorded = await repo.insertOrphanPayment(tx as unknown as repo.Writer, {
+            tenantId: msg.tenantId, gateway: "razorpay", gatewayOrderId: p.orderId, gatewayPaymentId: p.paymentId,
+            amountMinor: BigInt(p.amountMinor), currency: p.currency,
+          });
+          if (recorded) {
+            log.error({ event: "tenant_upgrade_orphan_payment", tenantId: msg.tenantId, orderId: p.orderId, paymentId: p.paymentId, amountMinor: p.amountMinor, action: "manual refund required" }, "orphan upgrade payment: manual refund required");
+            await emit(tx, msg, EVENTS.subscriptionUpgradeOrphanPayment, { razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId, amountMinor: p.amountMinor, currency: p.currency }, "upgrade_orphan_payment", p.orderId);
+          }
+          return;
+        }
+        if (up.status !== "pending_payment") return; // already applied (replay / second event for the same payment)
+        if (BigInt(p.amountMinor) !== up.amountMinor || p.currency !== up.currency) {
+          throw new NonRetryableError(`UPGRADE_PAYMENT_MISMATCH: order ${p.orderId} expected ${up.amountMinor} ${up.currency}, got ${p.amountMinor} ${p.currency}`);
+        }
+        const sub = await repo.findByIdTx(tx as unknown as repo.Writer, up.subscriptionId);
+        const applicable = !!sub && sub.status !== "cancelled";
+        // Money is confirmed either way; the conditional update is the double-activation guard.
+        const moved = await repo.transitionPendingUpgrade(tx as unknown as repo.Writer, up.id, applicable ? "activated" : "paid_unapplied", p.paymentId);
+        if (!moved) return;
+        if (!applicable || !sub) {
+          await emit(tx, msg, EVENTS.subscriptionUpgradePaidUnapplied, { subscriptionId: up.subscriptionId, targetPlanId: up.targetPlanId, razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId, amountMinor: p.amountMinor }, "upgrade_paid_unapplied", up.subscriptionId);
+          return;
+        }
+        await repo.update(tx as unknown as repo.Writer, sub.id, {
+          planId: up.targetPlanId,
+          status: sub.status === "trial" ? "active" : sub.status,
+          updatedBy: msg.actorId,
+          version: sub.version + 1,
+        });
+        activatedSubId = sub.id;
+        await emit(tx, msg, EVENTS.subscriptionUpgraded, {
+          subscriptionId: sub.id, oldPlanId: sub.planId, newPlanId: up.targetPlanId, razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId,
+        }, "upgrade", sub.id);
+      });
+      if (activatedSubId) await cache.invalidate(keyFor(msg.tenantId, activatedSubId));
     },
   );
 

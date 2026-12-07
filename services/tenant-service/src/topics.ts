@@ -19,6 +19,8 @@ export const COMMANDS = {
   subscriptionSuspend: "tenant.subscription.suspend",
   // ── self-service subscription ──────────────────────────────────────────
   subscriptionUpgradeInitiate: "tenant.subscription.upgrade_initiate",
+  /** DEF-07: a signature-verified gateway payment confirmation for a pending upgrade order; the ONLY path that activates an upgrade. */
+  subscriptionUpgradeConfirm: "tenant.subscription.upgrade_confirm",
   subscriptionDowngrade: "tenant.subscription.downgrade",
   /** Owner decision #24: the tenant ASKS for a downgrade; platform billing decides. */
   subscriptionDowngradeRequest: "tenant.subscription.downgrade_request",
@@ -56,6 +58,10 @@ export const EVENTS = {
   subscriptionSuspended: "tenant.subscription.suspended",
   // ── self-service subscription ──────────────────────────────────────────
   subscriptionUpgradeInitiated: "tenant.subscription.upgrade_initiated",
+  /** DEF-07: payment confirmed but the subscription could not take the plan (cancelled) -- needs a manual refund/review. */
+  subscriptionUpgradePaidUnapplied: "tenant.subscription.upgrade_paid_unapplied",
+  /** DEF-07: a captured plan_upgrade payment with NO matching upgrade row -- money received without service; manual refund. */
+  subscriptionUpgradeOrphanPayment: "tenant.subscription.upgrade_orphan_payment",
   subscriptionDowngraded: "tenant.subscription.downgraded",
   subscriptionDowngradeRequested: "tenant.subscription.downgrade_requested",
   subscriptionDowngradeRejected: "tenant.subscription.downgrade_rejected",

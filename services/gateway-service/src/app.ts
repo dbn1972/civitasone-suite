@@ -35,6 +35,7 @@ import {
   BILLING_WEBHOOK_PREFIX,
   TELEPHONY_WEBHOOK_PREFIX,
   BBPS_CALLBACK_PATH,
+  TENANT_RAZORPAY_WEBHOOK_PATH,
   PUBLIC_PREFIXES,
   isPublicRoute,
 } from "./public-prefixes.js";
@@ -385,6 +386,15 @@ async function proxyHandler(
       delete (headers as Record<string, string | undefined>)[h];
     }
   }
+  // DEF-07: Razorpay plan-upgrade confirmation. Raw body forwarded unmodified (HMAC covers the exact bytes),
+  // signature header forwarded, identity headers dropped so an anonymous caller cannot present a tenant.
+  if (pathname === TENANT_RAZORPAY_WEBHOOK_PATH) {
+    const sig = req.headers["x-razorpay-signature"];
+    if (typeof sig === "string") headers["x-razorpay-signature"] = sig;
+    for (const h of ["authorization", "x-tenant-id", "x-actor-id", "x-idempotency-key"]) {
+      delete (headers as Record<string, string | undefined>)[h];
+    }
+  }
   // UAT W6-G: the exact anonymous verify routes carry no identity upstream, whatever the client sent
   // (also covers GATEWAY_JWT_EDGE_VERIFY=off, where jwtEdgeVerify returns before dropping them).
   if (isPublicExactRoute) {
@@ -471,7 +481,7 @@ async function proxyHandler(
   // holds the boundary); everything else is re-serialised JSON.
   let body: string | Buffer | null = null;
   if (hasBody) {
-    if ((isBillingWebhook || isTelephonyWebhook || pathname === BBPS_CALLBACK_PATH) && typeof req.body === "string") {
+    if ((isBillingWebhook || isTelephonyWebhook || pathname === BBPS_CALLBACK_PATH || pathname === TENANT_RAZORPAY_WEBHOOK_PATH) && typeof req.body === "string") {
       body = req.body;
     } else if (Buffer.isBuffer(req.body)) {
       body = req.body;
@@ -979,6 +989,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     webhookScope.route({
       method: "POST",
       url: BBPS_CALLBACK_PATH,
+      config: { rateLimit: {} },
+      handler: proxyHandler,
+    });
+    // DEF-07: tenant plan-upgrade payment confirmation (exact path) shares this raw-string scope.
+    webhookScope.route({
+      method: "POST",
+      url: TENANT_RAZORPAY_WEBHOOK_PATH,
       config: { rateLimit: {} },
       handler: proxyHandler,
     });

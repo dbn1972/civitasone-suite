@@ -14,6 +14,10 @@ import type {
   SuspendSubscriptionBody,
 } from "./validators.js";
 import type { SubscriptionView } from "./repo.js";
+import * as repo from "./repo.js";
+import * as plansRepo from "../plans/repo.js";
+import * as razorpay from "../../shared/razorpay.js";
+import { HttpError } from "../../shared/context.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
 
@@ -104,9 +108,33 @@ export async function subscriptionSuspend(ctx: RequestContext, subscriptionId: s
 
 // ── Self-service plan upgrade commands ─────────────────────────────────
 
-export async function subscriptionUpgradeInitiate(ctx: RequestContext, body: { targetPlanId: string; paymentMethod: string }): Promise<Accepted & { razorpayOrderId?: string }> {
+/**
+ * DEF-07: create a REAL gateway order for the upgrade (no locally fabricated id), then hand the PENDING upgrade
+ * to the consumer. The plan is NOT changed here; only a verified payment confirmation activates it.
+ */
+export async function subscriptionUpgradeInitiate(
+  ctx: RequestContext,
+  body: { targetPlanId: string; paymentMethod: string },
+): Promise<Accepted & { razorpayOrderId: string; razorpayKeyId: string; amountMinor: string; currency: string }> {
+  // Fail closed: only the gateway path can ever be confirmed, so nothing else may create an upgrade.
+  if (body.paymentMethod !== "razorpay") throw new HttpError(422, "PAYMENT_METHOD_UNSUPPORTED", "only online (razorpay) payment can activate a plan upgrade");
+  const sub = await repo.findByTenantIdScoped(ctx.tenantId);
+  if (!sub) throw new HttpError(404, "NOT_FOUND", "no active subscription");
+  const [current, target] = await Promise.all([plansRepo.findByIdScoped(ctx.tenantId, sub.planId), plansRepo.findByIdScoped(ctx.tenantId, body.targetPlanId)]);
+  if (!target || target.tenantId !== ctx.tenantId) throw new HttpError(404, "PLAN_NOT_FOUND", "the target plan does not exist");
+  if (target.id === sub.planId) throw new HttpError(409, "SAME_PLAN", "you are already on this plan");
+  if (current && !(target.priceMinor > current.priceMinor)) throw new HttpError(409, "NOT_AN_UPGRADE", "the target plan is not dearer than the current plan; use the downgrade request instead");
+  if (sub.status === "cancelled") throw new HttpError(409, "SUBSCRIPTION_CANCELLED", "a cancelled subscription cannot be upgraded");
+  // TODO(DEF-07 fast-follow, tracked): abandoned pending_payment rows never expire and hold the one-pending unique
+  // slot, so this 409 can persist forever. A later ticket adds expiry/release or returns the existing order id here.
+  if (await repo.findPendingUpgrade(ctx.tenantId)) throw new HttpError(409, "UPGRADE_ALREADY_PENDING", "an upgrade is already awaiting payment");
+
+  // Charge the list-price difference (full target price when the current plan is unknown).
+  const amount = current ? target.priceMinor - current.priceMinor : target.priceMinor;
   const id = randomUUID();
-  const razorpayOrderId = `order_${randomUUID().replace(/-/g, "").slice(0, 14)}`;
+  const order = await razorpay.createOrder(amount, "INR", `upg-${id}`, {
+    tenantId: ctx.tenantId, upgradeId: id, subscriptionId: sub.id, targetPlanId: target.id, purpose: "plan_upgrade",
+  });
   await queue.publish(COMMANDS.subscriptionUpgradeInitiate, {
     messageId: id,
     type: COMMANDS.subscriptionUpgradeInitiate,
@@ -114,9 +142,15 @@ export async function subscriptionUpgradeInitiate(ctx: RequestContext, body: { t
     actorId: ctx.actorId,
     correlationId: ctx.correlationId,
     schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, targetPlanId: body.targetPlanId, paymentMethod: body.paymentMethod, razorpayOrderId },
+    payload: {
+      id, tenantId: ctx.tenantId, subscriptionId: sub.id, fromPlanId: sub.planId, targetPlanId: target.id,
+      paymentMethod: body.paymentMethod, razorpayOrderId: order.id, amountMinor: amount.toString(), currency: "INR",
+    },
   });
-  return { id, status: "accepted", correlationId: ctx.correlationId, razorpayOrderId };
+  return {
+    id, status: "accepted", correlationId: ctx.correlationId,
+    razorpayOrderId: order.id, razorpayKeyId: process.env.RAZORPAY_KEY_ID ?? "", amountMinor: amount.toString(), currency: "INR",
+  };
 }
 
 /** Owner decision #24: record a downgrade REQUEST (usage was checked by the route; the consumer re-checks nothing it cannot own). */

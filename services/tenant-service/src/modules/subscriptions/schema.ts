@@ -2,7 +2,7 @@
  * subscriptions module — Drizzle schema. Lives in its OWN Postgres schema `subscriptions`.
  * L2 rule: this module's repo queries ONLY `subscriptions.*`.
  */
-import { pgSchema, uuid, varchar, integer, timestamp, text, jsonb } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, varchar, integer, bigint, timestamp, text, jsonb } from "drizzle-orm/pg-core";
 
 export const subscriptionsSchema = pgSchema("subscriptions");
 
@@ -62,4 +62,44 @@ export const downgradeRequests = subscriptionsSchema.table("downgrade_requests",
 });
 export type DowngradeRequestRow = typeof downgradeRequests.$inferSelect;
 
-export const schema = { subscriptions, downgradeRequests };
+
+
+/**
+ * DEF-07: a paid plan upgrade. Starts `pending_payment` with the REAL gateway order id; only a verified payment
+ * confirmation moves it to `activated` (and changes the subscription plan). Mirrors migration 0037.
+ * `paid_unapplied` = money confirmed but the subscription could not take the plan (e.g. cancelled): needs a manual refund/review.
+ */
+export const planUpgrades = subscriptionsSchema.table("plan_upgrades", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  subscriptionId: uuid("subscription_id").notNull(),
+  fromPlanId: uuid("from_plan_id").notNull(),
+  targetPlanId: uuid("target_plan_id").notNull(),
+  amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"),
+  gateway: varchar("gateway", { length: 16 }).notNull().default("razorpay"),
+  gatewayOrderId: varchar("gateway_order_id", { length: 64 }).notNull(),
+  gatewayPaymentId: varchar("gateway_payment_id", { length: 64 }),
+  status: varchar("status", { length: 24 }).$type<"pending_payment" | "activated" | "paid_unapplied">().notNull().default("pending_payment"),
+  requestedBy: uuid("requested_by").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  version: integer("version").notNull().default(1),
+});
+export type PlanUpgradeRow = typeof planUpgrades.$inferSelect;
+/** DEF-07: a captured plan_upgrade payment with no matching upgrade row. Mirrors migration 0038; for manual refund. */
+export const upgradeOrphanPayments = subscriptionsSchema.table("upgrade_orphan_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  gateway: varchar("gateway", { length: 16 }).notNull().default("razorpay"),
+  gatewayOrderId: varchar("gateway_order_id", { length: 64 }).notNull(),
+  gatewayPaymentId: varchar("gateway_payment_id", { length: 64 }).notNull(),
+  amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  status: varchar("status", { length: 16 }).notNull().default("open"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const schema = { subscriptions, downgradeRequests, planUpgrades, upgradeOrphanPayments };
