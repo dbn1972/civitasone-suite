@@ -26,6 +26,7 @@
  * _Requirements: SVC-134_
  */
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { DomainError } from "../rate-engine/domain.js";
 
 export { DomainError };
@@ -109,4 +110,21 @@ function formatRupees(paise: bigint): string {
   const rupees = paise / 100n;
   const paiseRem = paise % 100n;
   return `${rupees.toString()}.${paiseRem.toString().padStart(2, "0")}`;
+}
+
+/**
+ * DEF-02: verify the BBPS gateway callback signature - HMAC-SHA256 (hex) over the
+ * EXACT raw request body, keyed with BBPS_CALLBACK_SECRET. Fails closed: an unset
+ * secret, a missing/ill-formed signature or a mismatch all return false. The
+ * comparison is constant-time.
+ */
+export function verifyBbpsCallbackSignature(
+  rawBody: string,
+  signature: string | undefined,
+  secret: string | undefined = process.env.BBPS_CALLBACK_SECRET,
+): boolean {
+  if (!secret || !signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest();
+  const given = Buffer.from(signature, "hex");
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }

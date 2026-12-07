@@ -23,7 +23,8 @@ export type Accepted = { id: string; status: string; correlationId: string };
 export interface DpdpErasureRequestInput {
   erasureId: string;
   visitorRef?: string | undefined;
-  visitorPhone?: string | undefined;
+  /** Blind index of the visitor phone (phoneLookup()). Never the cleartext number. */
+  visitorPhoneLookup?: string | undefined;
 }
 
 export async function dpdpErasureRequest(ctx: RequestContext, input: DpdpErasureRequestInput): Promise<Accepted> {
@@ -38,7 +39,7 @@ export async function dpdpErasureRequest(ctx: RequestContext, input: DpdpErasure
       erasureId: input.erasureId,
       tenantId: ctx.tenantId,
       visitorRef: input.visitorRef ?? null,
-      visitorPhone: input.visitorPhone ?? null,
+      visitorPhoneLookup: input.visitorPhoneLookup ?? null,
     },
   });
   return { id: input.erasureId, status: "accepted", correlationId: ctx.correlationId };

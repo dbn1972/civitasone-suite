@@ -5,11 +5,11 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { writeAudit } from "../../shared/audit.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { cache } from "../../shared/infra.js";
-import { COMMANDS, EVENTS } from "../../topics.js";
+import { COMMANDS, CONSUMED_EVENTS, EVENTS, SERVICE } from "../../topics.js";
 import * as repo from "./repo.js";
 import { calculateFeeMinor, generateApplicationNumber } from "./domain.js";
 import { emitMunicipalFeeChallan, emitMunicipalNotification } from "../../shared/cross-events.js";
-import { MUNICIPAL_EVENT_TYPES } from "@civitasone/events";
+import { MUNICIPAL_EVENT_TYPES, parsePaymentConfirmed } from "@civitasone/events";
 
 /**
  * BUG (found live while writing this module's smoke tests): GET
@@ -155,19 +155,45 @@ export function registerApplicationConsumers(rawQueue: Queue): void {
     });
   });
 
+  // DEF-02: a typed reference is only a CLAIM. It moves the fee to
+  // `pending_confirmation`; it never marks it paid.
   queue.subscribe(COMMANDS.recordFeePayment, async (msg) => {
     const p = msg.payload as { id: string; tenantId: string; transactionId: string };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
-      const ok = await repo.updateFeePayment(tx, p.id, msg.tenantId, p.transactionId, msg.actorId);
+      const ok = await repo.claimFeePayment(tx, p.id, msg.tenantId, p.transactionId, msg.actorId);
       if (!ok) return;
       await repo.insertEvent(tx, {
-        tenantId: msg.tenantId, applicationId: p.id, action: "fee_payment",
-        fromStatus: null, toStatus: "fee_paid", note: `txn:${p.transactionId}`, actorId: msg.actorId,
+        tenantId: msg.tenantId, applicationId: p.id, action: "fee_payment_claimed",
+        fromStatus: null, toStatus: "fee_pending_confirmation", note: `claimed-ref:${p.transactionId}`, actorId: msg.actorId,
       });
       await cache.invalidateResourceAfterCommit(tx, msg.tenantId, "application");
-      await enqueue(tx, { topic: EVENTS.feePaymentRecorded, eventType: EVENTS.feePaymentRecorded, tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { applicationId: p.id, transactionId: p.transactionId } });
-      await writeAudit(tx, ctxOf(msg), { action: "application.fee_payment", resourceType: "trade_application", resourceId: p.id });
+      await writeAudit(tx, ctxOf(msg), { action: "application.fee_payment_claimed", resourceType: "trade_application", resourceId: p.id });
+    });
+  });
+
+  // DEF-02: the ONLY path to fee_paid = true - finance confirms money was
+  // received (challan matched to a bank-statement credit).
+  queue.subscribe(CONSUMED_EVENTS.paymentConfirmed, async (msg) => {
+    const p = parsePaymentConfirmed(msg.payload);
+    // Malformed, wrong-service or cross-tenant payloads are ignored (fail closed).
+    if (!p || p.sourceService !== SERVICE || p.tenantId !== msg.tenantId) return;
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const confirmedRef = p.bankReference || p.challanNo || p.challanId;
+      const result = await repo.confirmFeePayment(tx, p.sourceRef, msg.tenantId, BigInt(p.amountMinor), confirmedRef, msg.actorId);
+      if (result === "amount_mismatch") {
+        await writeAudit(tx, ctxOf(msg), { action: "application.fee_confirmation_amount_mismatch", resourceType: "trade_application", resourceId: p.sourceRef });
+        return;
+      }
+      if (result !== "confirmed") return;
+      await repo.insertEvent(tx, {
+        tenantId: msg.tenantId, applicationId: p.sourceRef, action: "fee_payment",
+        fromStatus: null, toStatus: "fee_paid", note: `confirmed:${confirmedRef}`, actorId: msg.actorId,
+      });
+      await cache.invalidateResourceAfterCommit(tx, msg.tenantId, "application");
+      await enqueue(tx, { topic: EVENTS.feePaymentRecorded, eventType: EVENTS.feePaymentRecorded, tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { applicationId: p.sourceRef, transactionId: confirmedRef, challanId: p.challanId } });
+      await writeAudit(tx, ctxOf(msg), { action: "application.fee_payment", resourceType: "trade_application", resourceId: p.sourceRef });
     });
   });
 }

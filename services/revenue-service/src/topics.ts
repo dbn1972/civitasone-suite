@@ -95,6 +95,11 @@ export const COMMANDS = {
   bbpsFetchBill: "revenue.bbps.fetch_bill",
   /** payload: { assesseeIdentifier, amountMinor (bigint string), bbpsTxnId, channel } */
   bbpsPayBill: "revenue.bbps.pay_bill",
+  /**
+   * DEF-02: published ONLY by the signature-verified BBPS gateway callback.
+   * payload: { bbpsTxnId, gatewayRef, amountMinor (bigint string), outcome: "success" | "failed" }
+   */
+  bbpsConfirmPayment: "revenue.bbps.confirm_payment",
 } as const;
 
 export const EVENTS = {

@@ -14,3 +14,12 @@ export const payBillBody = z.object({
   bbpsTxnId: z.string().min(1).max(50),
   channel: z.string().min(1).max(30),
 });
+
+/** DEF-02: body of the signed gateway callback. tenantId is covered by the signature. */
+export const bbpsCallbackBody = z.object({
+  tenantId: z.string().uuid(),
+  bbpsTxnId: z.string().min(1).max(50),
+  gatewayRef: z.string().min(1).max(64),
+  amountMinor: z.string().regex(/^[0-9]+$/, "amountMinor must be a digit string"),
+  outcome: z.enum(["success", "failed"]),
+});

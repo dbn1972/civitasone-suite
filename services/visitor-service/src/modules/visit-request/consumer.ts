@@ -43,6 +43,7 @@ import { db, scopedRead } from "../../shared/db.js";
 import { enqueue, markProcessed, versionedUpdate } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED_EVENTS } from "../../topics.js";
 import { visitRequests } from "./schema.js";
+import { phoneLookup } from "./phone-lookup.js";
 import { areas } from "../location/schema.js";
 import {
   assertTransitionAllowed,
@@ -355,6 +356,7 @@ export function registerVisitRequestConsumers(rawQueue: Queue): void {
         source: p.source,
         visitorName: p.visitorName,
         visitorPhone: p.visitorPhone,
+        visitorPhoneLookup: phoneLookup(p.visitorPhone),
         visitorEmail: p.visitorEmail,
         identityDocType: p.identityDocType,
         identityDocRef: p.identityDocRef,

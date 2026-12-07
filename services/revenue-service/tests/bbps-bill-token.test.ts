@@ -114,25 +114,25 @@ describe("pay-bill consumer consumes the token exactly once (owner decision #7)"
     return findRequestByMessageId(TENANT, messageId);
   };
 
-  it("pays once with a valid token and marks it consumed", async () => {
+  it("initiates once with a valid token and marks it consumed (DEF-02: pending, not paid)", async () => {
     const q = await start();
     const bill = (await fetchBill(q))!;
     const paid = await pay(q, bill.billToken!);
-    expect(paid!.status).toBe("success");
+    expect(paid!.status).toBe("pending");
     const fetchRow = (await txns()).find((t) => t.id === bill.id)!;
     expect(fetchRow.billConsumedAt).toBeInstanceOf(Date);
     await q.stop();
   });
 
-  it("refuses a second payment with the same token (replay) — one receipt only", async () => {
+  it("refuses a second payment with the same token (replay) — and books NO receipt without gateway confirmation", async () => {
     const q = await start();
     const bill = (await fetchBill(q))!;
-    expect((await pay(q, bill.billToken!))!.status).toBe("success");
+    expect((await pay(q, bill.billToken!))!.status).toBe("pending");
     const second = await pay(q, bill.billToken!, "1000");
     expect(second!.status).toBe("failed");
     expect(second!.failureReason).toMatch(/token/i);
     const rc = await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(receipts).where(eq(receipts.tenantId, TENANT))));
-    expect(rc).toHaveLength(1);
+    expect(rc).toHaveLength(0);
     await q.stop();
   });
 

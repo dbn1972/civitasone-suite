@@ -2,10 +2,14 @@ import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { uuidParam, paginationQuery } from "../../shared/validators.js";
-import { isBbpsEnabled, isBbpsManualPayBillEnabled } from "./domain.js";
+import { createHash, randomUUID } from "node:crypto";
+import { SYSTEM_ACTOR_ID } from "@civitasone/outbox";
+import { queue } from "../../shared/infra.js";
+import { COMMANDS } from "../../topics.js";
+import { isBbpsEnabled, isBbpsManualPayBillEnabled, verifyBbpsCallbackSignature } from "./domain.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
-import { fetchBillBody, payBillBody } from "./validators.js";
+import { fetchBillBody, payBillBody, bbpsCallbackBody } from "./validators.js";
 
 // Matches collection/routes.ts — BBPS is another revenue collection channel
 // and is gated the same way as every other collection-writing endpoint.
@@ -130,6 +134,48 @@ export async function bbpsRoutes(app: FastifyInstance): Promise<void> {
       billToken: body.billToken,
     });
     return reply.code(202).send({ data: result });
+  });
+
+  // ── POST /v1/revenue/bbps/callback ────────────────────────────────────────
+  //
+  // DEF-02: the ONLY way a BBPS payment becomes a receipt. PUBLIC route (the
+  // gateway has no CivitasOne token); authenticated solely by an HMAC-SHA256
+  // signature (`x-bbps-signature`, hex) over the EXACT raw request body, keyed
+  // with BBPS_CALLBACK_SECRET. Fails closed: no secret configured -> 503; no or
+  // bad signature -> 401. A verified callback only publishes the confirm command;
+  // the consumer books money solely against a matching pending pay row.
+  // The raw body is captured with a scoped string parser (not JSON.stringify of
+  // an already-parsed body).
+  await app.register(async (cb) => {
+    cb.removeContentTypeParser("application/json");
+    cb.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => done(null, body));
+    cb.post("/v1/revenue/bbps/callback", { config: { public: true } }, async (req, reply) => {
+      if (!isBbpsEnabled()) throw new HttpError(403, "BBPS_DISABLED", "BBPS not enabled");
+      if (!process.env.BBPS_CALLBACK_SECRET) {
+        throw new HttpError(503, "BBPS_CALLBACK_NOT_CONFIGURED", "BBPS callback verification is not configured");
+      }
+      const raw = typeof req.body === "string" ? req.body : "";
+      const sig = req.headers["x-bbps-signature"];
+      if (!verifyBbpsCallbackSignature(raw, typeof sig === "string" ? sig : undefined)) {
+        throw new HttpError(401, "INVALID_SIGNATURE", "invalid or missing signature");
+      }
+      let parsed: unknown;
+      try { parsed = JSON.parse(raw); } catch { throw new HttpError(400, "VALIDATION_FAILED", "malformed JSON body"); }
+      const body = bbpsCallbackBody.parse(parsed);
+      // Deterministic messageId: a redelivered callback is de-duplicated by the inbox.
+      const digest = createHash("sha256").update(`${body.tenantId}|${body.bbpsTxnId}|${body.gatewayRef}|${body.outcome}`).digest("hex");
+      const messageId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+      await queue.publish(COMMANDS.bbpsConfirmPayment, {
+        messageId,
+        type: COMMANDS.bbpsConfirmPayment,
+        tenantId: body.tenantId,
+        actorId: SYSTEM_ACTOR_ID,
+        correlationId: randomUUID(),
+        schemaVersion: "1.0",
+        payload: { bbpsTxnId: body.bbpsTxnId, gatewayRef: body.gatewayRef, amountMinor: body.amountMinor, outcome: body.outcome },
+      });
+      return reply.code(202).send({ status: "accepted" });
+    });
   });
 
   // ── GET /v1/revenue/bbps/requests/:id ─────────────────────────────────────
