@@ -376,6 +376,14 @@ function grnPayload(grnId: string, line: { itemCode: string; itemName: string; a
 }
 
 describe("GAP-INVENTORY-RECEIPTS-03 / CYCLE-COUNTS-DETAIL-05: GRN references and movement detail", () => {
+  // DEF-09: inventory-service posts a GRN only for a tenant on the inventory ledger (stock-service owns the default).
+  beforeAll(async () => {
+    await runWithTenant(T1, () => db.transaction((tx) => tx.insert(tenantSettings).values({ tenantId: T1, ledgerSource: "inventory", updatedBy: MAKER })
+      .onConflictDoUpdate({ target: tenantSettings.tenantId, set: { ledgerSource: "inventory" } })));
+  });
+  afterAll(async () => {
+    await runWithTenant(T1, () => db.transaction((tx) => tx.delete(tenantSettings).where(eq(tenantSettings.tenantId, T1))));
+  });
   it("a receipt posted from an accepted GRN carries GRN no / PO / supplier on its ledger rows and movement detail", async () => {
     const grnId = randomUUID();
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => {
