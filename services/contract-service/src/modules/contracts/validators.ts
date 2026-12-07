@@ -88,3 +88,13 @@ export const bondIdParam = z.object({
   id: z.string().uuid(),
   bondId: z.string().uuid(),
 });
+
+export const amendmentIdParam = z.object({
+  id: z.string().uuid(),
+  amendmentId: z.string().uuid(),
+});
+
+export const amendmentDecisionBody = z.object({
+  note: z.string().max(500).optional(),
+});
+export type AmendmentDecisionBody = z.infer<typeof amendmentDecisionBody>;

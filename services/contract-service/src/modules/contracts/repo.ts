@@ -134,6 +134,68 @@ export async function listAmendments(contractId: string, tenantId: string, limit
     .limit(limit));
 }
 
+export type AmendmentRow = typeof contractAmendments.$inferSelect;
+
+/** DEF-36: amendment under FOR UPDATE (approve / reject must not race). */
+export async function findAmendmentForUpdateTx(tx: Writer, amendmentId: string, contractId: string, tenantId: string): Promise<AmendmentRow | null> {
+  const rows = await (tx as typeof db).select().from(contractAmendments).where(and(
+    eq(contractAmendments.id, amendmentId),
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+  )).limit(1).for("update");
+  return rows[0] ?? null;
+}
+
+export async function findAmendmentById(amendmentId: string, contractId: string, tenantId: string): Promise<AmendmentRow | null> {
+  const rows = await scopedRead((tx) => tx.select().from(contractAmendments).where(and(
+    eq(contractAmendments.id, amendmentId),
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+  )).limit(1));
+  return rows[0] ?? null;
+}
+
+/** Deltas of the amendments that actually changed the contract (status approved), for the cumulative cap. */
+export async function appliedAmendmentDeltas(contractId: string, tenantId: string): Promise<bigint[]> {
+  const rows = await scopedRead((tx) => tx.select({ d: contractAmendments.valueDelta }).from(contractAmendments).where(and(
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+    eq(contractAmendments.status, "approved"),
+  )));
+  return rows.map((r) => r.d);
+}
+
+export async function appliedAmendmentDeltasTx(tx: Writer, contractId: string, tenantId: string): Promise<bigint[]> {
+  const rows = await (tx as typeof db).select({ d: contractAmendments.valueDelta }).from(contractAmendments).where(and(
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+    eq(contractAmendments.status, "approved"),
+  ));
+  return rows.map((r) => r.d);
+}
+
+export async function hasPendingAmendment(contractId: string, tenantId: string): Promise<boolean> {
+  const rows = await scopedRead((tx) => tx.select({ id: contractAmendments.id }).from(contractAmendments).where(and(
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+    eq(contractAmendments.status, "pending"),
+  )).limit(1));
+  return rows.length > 0;
+}
+
+export async function hasPendingAmendmentTx(tx: Writer, contractId: string, tenantId: string): Promise<boolean> {
+  const rows = await (tx as typeof db).select({ id: contractAmendments.id }).from(contractAmendments).where(and(
+    eq(contractAmendments.contractId, contractId),
+    eq(contractAmendments.tenantId, tenantId),
+    eq(contractAmendments.status, "pending"),
+  )).limit(1);
+  return rows.length > 0;
+}
+
+export async function updateAmendment(tx: Writer, amendmentId: string, patch: Partial<typeof contractAmendments.$inferInsert>): Promise<void> {
+  await tx.update(contractAmendments).set(patch).where(eq(contractAmendments.id, amendmentId));
+}
+
 export async function countAmendments(tx: Writer, contractId: string): Promise<number> {
   const rows = await (tx as typeof db).select().from(contractAmendments).where(eq(contractAmendments.contractId, contractId)).limit(500);
   return rows.length;

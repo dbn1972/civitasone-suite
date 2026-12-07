@@ -5,6 +5,9 @@ export const COMMANDS = {
   contractClose:          "contract.contract.close",
   contractTerminate:      "contract.contract.terminate",
   contractAmend:          "contract.contract.amend",
+  // DEF-36: second-approver step of an amendment (request = contractAmend, decision = approve/reject).
+  contractAmendApprove:   "contract.contract.amend_approve",
+  contractAmendReject:    "contract.contract.amend_reject",
   contractSubmitApproval: "contract.contract.submit_approval",
   // Decision #42: emitted by the daily expiry sweeper, consumed in modules/expiry.
   contractExpiryCheck:    "contract.expiry.check",

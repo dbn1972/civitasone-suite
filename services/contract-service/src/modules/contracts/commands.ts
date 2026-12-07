@@ -5,12 +5,30 @@ import { COMMANDS } from "../../topics.js";
 import { HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import { resolvePoRef, ProcurementUnavailableError } from "../../shared/procurement-client.js";
-import { assertDistinctMakerChecker, assertCanAmend, assertTransitionAllowed, DomainError, FINISHED_CONTRACT_STATUSES, type ContractStatus } from "./domain.js";
+import { assertDistinctMakerChecker, assertAmendmentApproverDistinct, assertCanAmend, assertTransitionAllowed, DomainError, FINISHED_CONTRACT_STATUSES, type ContractStatus } from "./domain.js";
+import { listApprovalLevels } from "../approvals/repo.js";
+import { MAX_APPROVAL_LEVELS, assertActorMeetsLevel, cumulativeAmendmentBasis, type ApprovalLevel } from "../approvals/domain.js";
 import type {
   CreateContractBody, AmendContractBody, ApproveContractBody,
   ActivateContractBody, CloseContractBody, TerminateContractBody,
-  CompleteMilestoneBody, MarkMilestoneLateBody, RegisterBondBody, TransitionBondBody,
+  CompleteMilestoneBody, MarkMilestoneLateBody, AmendmentDecisionBody, RegisterBondBody, TransitionBondBody,
 } from "./validators.js";
+
+/** The tenant's approval-level matrix (DEF-36: now enforced, not advisory). */
+export async function loadMatrix(tenantId: string): Promise<ApprovalLevel[]> {
+  const { data } = await listApprovalLevels(tenantId, { limit: MAX_APPROVAL_LEVELS, offset: 0 });
+  return data.map((d) => ({ minValuePaise: d.minValuePaise, requiredRole: d.requiredRole }));
+}
+
+/** Run a domain assertion synchronously, mapping its DomainError to an HTTP status. */
+function asHttp(status: number, fn: () => void): void {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof DomainError) throw new HttpError(status, err.code, err.message);
+    throw err;
+  }
+}
 
 export type Accepted = { id: string; status: string; correlationId: string };
 
@@ -117,10 +135,13 @@ export async function approveContract(ctx: RequestContext, id: string, body: App
     throw err;
   }
   assertTransition409(contract, "approved");
+  // DEF-36: the approver must hold the matrix level for this contract's value.
+  const levels = await loadMatrix(ctx.tenantId);
+  asHttp(403, () => assertActorMeetsLevel(ctx.roles, contract.valueMinor, levels, "approve"));
   await queue.publish(COMMANDS.contractApprove, {
     messageId: randomUUID(), type: COMMANDS.contractApprove,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, ...body },
+    payload: { id, tenantId: ctx.tenantId, ...body, actorRoles: ctx.roles },
   });
   await inval(ctx, id);
   return { id, status: "accepted", correlationId: ctx.correlationId };
@@ -128,11 +149,16 @@ export async function approveContract(ctx: RequestContext, id: string, body: App
 
 /** Activate an approved contract (bring it in force). */
 export async function activateContract(ctx: RequestContext, id: string, body: ActivateContractBody): Promise<Accepted> {
-  assertTransition409(await loadScoped(ctx, id), "active");
+  const contract = await loadScoped(ctx, id);
+  assertTransition409(contract, "active");
+  // DEF-36: bringing a contract in force is a second sign-off - distinct from the maker, and at the matrix level.
+  asHttp(403, () => assertDistinctMakerChecker(contract.createdBy, ctx.actorId));
+  const levels = await loadMatrix(ctx.tenantId);
+  asHttp(403, () => assertActorMeetsLevel(ctx.roles, contract.valueMinor, levels, "activate"));
   await queue.publish(COMMANDS.contractActivate, {
     messageId: randomUUID(), type: COMMANDS.contractActivate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, ...body },
+    payload: { id, tenantId: ctx.tenantId, ...body, actorRoles: ctx.roles },
   });
   await inval(ctx, id);
   return { id, status: "accepted", correlationId: ctx.correlationId };
@@ -170,27 +196,71 @@ export async function terminateContract(ctx: RequestContext, id: string, body: T
 }
 
 /**
- * Amend (vary) an active contract. F74: the state is checked HERE, synchronously
- * (tenant-scoped 404 / 409 INVALID_STATUS), instead of being left to the worker —
- * a 202 for an amendment that can never apply misleads the caller. The consumer
- * re-checks the state and rejects a wrong-state amend as non-retryable, so a
- * refused amendment can never be applied after a later activation.
+ * Amend (vary) an active contract. DEF-36: this is now only the REQUEST (maker). It records a pending
+ * amendment and does NOT touch the contract; a distinct approver holding the approval-matrix level for the
+ * CUMULATIVE amended value applies it through `approveAmendment`. F74: the state is checked synchronously
+ * (tenant-scoped 404 / 409 INVALID_STATUS) rather than left to the worker.
  */
 export async function amendContract(ctx: RequestContext, id: string, body: AmendContractBody): Promise<Accepted> {
   const contract = await loadScoped(ctx, id);
-  try {
-    assertCanAmend(contract.status ?? "draft");
-  } catch (err) {
-    if (err instanceof DomainError) throw new HttpError(409, err.code, err.message);
-    throw err;
+  asHttp(409, () => assertCanAmend(contract.status ?? "draft"));
+  if (body.newExpiry && body.newExpiry < contract.startDate) {
+    throw new HttpError(400, "VALIDATION_FAILED", "newExpiry must be on or after the contract start date");
   }
+  if (await repo.hasPendingAmendment(id, ctx.tenantId)) {
+    throw new HttpError(409, "AMENDMENT_PENDING", "another amendment on this contract is awaiting approval");
+  }
+  const amendmentId = randomUUID();
   await queue.publish(COMMANDS.contractAmend, {
-    messageId: randomUUID(), type: COMMANDS.contractAmend,
+    messageId: amendmentId, type: COMMANDS.contractAmend,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, ...body },
+    payload: { amendmentId, id, tenantId: ctx.tenantId, ...body },
   });
   await inval(ctx, id);
-  return { id, status: "accepted", correlationId: ctx.correlationId };
+  return { id: amendmentId, status: "accepted", correlationId: ctx.correlationId };
+}
+
+/**
+ * DEF-36: second-approver step. The approver must (a) differ from the requester (SoD) and (b) hold the
+ * matrix level for the cumulative amended value: original + gross movement of applied amendments + this one.
+ * The consumer re-checks both under the contract row lock.
+ */
+export async function approveAmendment(ctx: RequestContext, contractId: string, amendmentId: string, body: AmendmentDecisionBody): Promise<Accepted> {
+  const contract = await loadScoped(ctx, contractId);
+  asHttp(409, () => assertCanAmend(contract.status ?? "draft"));
+  const amendment = await repo.findAmendmentById(amendmentId, contractId, ctx.tenantId);
+  if (!amendment) throw new HttpError(404, "NOT_FOUND", "amendment not found");
+  if (amendment.status !== "pending") {
+    throw new HttpError(409, "AMENDMENT_NOT_PENDING", `amendment is already ${amendment.status}`);
+  }
+  asHttp(403, () => assertAmendmentApproverDistinct(amendment.createdBy, ctx.actorId));
+  const levels = await loadMatrix(ctx.tenantId);
+  const basis = cumulativeAmendmentBasis(contract.valueMinor, await repo.appliedAmendmentDeltas(contractId, ctx.tenantId), amendment.valueDelta);
+  asHttp(403, () => assertActorMeetsLevel(ctx.roles, basis, levels, "approve amendment"));
+  await queue.publish(COMMANDS.contractAmendApprove, {
+    messageId: randomUUID(), type: COMMANDS.contractAmendApprove,
+    tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+    payload: { id: contractId, amendmentId, tenantId: ctx.tenantId, ...body, actorRoles: ctx.roles },
+  });
+  await inval(ctx, contractId);
+  return { id: amendmentId, status: "accepted", correlationId: ctx.correlationId };
+}
+
+/** Reject (or withdraw) a pending amendment. The contract is never touched. */
+export async function rejectAmendment(ctx: RequestContext, contractId: string, amendmentId: string, body: AmendmentDecisionBody): Promise<Accepted> {
+  await loadScoped(ctx, contractId);
+  const amendment = await repo.findAmendmentById(amendmentId, contractId, ctx.tenantId);
+  if (!amendment) throw new HttpError(404, "NOT_FOUND", "amendment not found");
+  if (amendment.status !== "pending") {
+    throw new HttpError(409, "AMENDMENT_NOT_PENDING", `amendment is already ${amendment.status}`);
+  }
+  await queue.publish(COMMANDS.contractAmendReject, {
+    messageId: randomUUID(), type: COMMANDS.contractAmendReject,
+    tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+    payload: { id: contractId, amendmentId, tenantId: ctx.tenantId, ...body },
+  });
+  await inval(ctx, contractId);
+  return { id: amendmentId, status: "accepted", correlationId: ctx.correlationId };
 }
 
 /**

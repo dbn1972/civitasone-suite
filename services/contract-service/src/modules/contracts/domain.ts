@@ -52,6 +52,16 @@ export function assertCanAmend(status: string): void {
   }
 }
 
+/**
+ * DEF-36: an amendment is maker/checker. The approver must differ from the actor who requested it, so a
+ * value/expiry change on an active contract can never be self-approved.
+ */
+export function assertAmendmentApproverDistinct(requesterId: string, approverId: string): void {
+  if (requesterId && approverId && requesterId === approverId) {
+    throw new DomainError("SOD_VIOLATION", "an amendment cannot be approved by the actor who requested it (self-approval rejected)");
+  }
+}
+
 export function assertNotExpired(expiry: string): void {
   if (new Date(expiry) < new Date()) {
     throw new DomainError("CONTRACT_EXPIRED", `contract expired on ${expiry}`);

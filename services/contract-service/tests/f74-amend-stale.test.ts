@@ -125,27 +125,27 @@ describe("F74 route: PATCH /v1/contract/contracts/:id/amend", () => {
     expect(await amendments(id)).toHaveLength(0);
   });
 
-  it("two back-to-back amends on an active contract are both applied (version +2)", async () => {
+  it("two sequential amends (request + distinct approver each) are both applied (version +2)", async () => {
     const id = await seed("active");
-    const [a, b] = await Promise.all([
-      app.inject({
+    for (const [reason, delta] of [["first variation", 10_000], ["second variation", 2_500]] as const) {
+      const req = await app.inject({
         method: "PATCH", url: `/v1/contract/contracts/${id}/amend`, headers: auth(CHECKER),
-        payload: { reason: "first variation", valueDelta: 10_000 },
-      }),
-      app.inject({
-        method: "PATCH", url: `/v1/contract/contracts/${id}/amend`, headers: auth(CHECKER),
-        payload: { reason: "second variation", valueDelta: 2_500 },
-      }),
-    ]);
-    expect(a.statusCode).toBe(202);
-    expect(b.statusCode).toBe(202);
-    await q.drain();
-
+        payload: { reason, valueDelta: delta },
+      });
+      expect(req.statusCode).toBe(202);
+      await q.drain();
+      const approve = await app.inject({
+        method: "POST", url: `/v1/contract/contracts/${id}/amendments/${req.json().id}/approve`, headers: auth(MAKER), payload: {},
+      });
+      expect(approve.statusCode).toBe(202);
+      await q.drain();
+    }
     const row = await contract(id);
     expect(row?.valueMinor).toBe(BASE_VALUE + 12_500n);
     expect(row?.version).toBe(3);
     const ams = await amendments(id);
     expect(ams.map((x) => x.amendmentNo).sort()).toEqual([1, 2]);
+    expect(ams.every((x) => x.status === "approved")).toBe(true);
   });
 
   it("missing contract -> 404", async () => {
@@ -156,7 +156,7 @@ describe("F74 route: PATCH /v1/contract/contracts/:id/amend", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("a valid amend on an active contract still applies", async () => {
+  it("a valid amend on an active contract is pending until a distinct approver applies it", async () => {
     const id = await seed("active");
     const res = await app.inject({
       method: "PATCH", url: `/v1/contract/contracts/${id}/amend`, headers: auth(CHECKER),
@@ -165,13 +165,26 @@ describe("F74 route: PATCH /v1/contract/contracts/:id/amend", () => {
     expect(res.statusCode).toBe(202);
     await q.drain();
 
-    const row = await contract(id);
+    // DEF-36: requested, not applied.
+    let row = await contract(id);
+    expect(row?.valueMinor).toBe(BASE_VALUE);
+    expect(row?.version).toBe(1);
+    let ams = await amendments(id);
+    expect(ams).toHaveLength(1);
+    expect(ams[0]?.status).toBe("pending");
+    expect(ams[0]?.approvedBy).toBeNull();
+
+    const ok = await app.inject({
+      method: "POST", url: `/v1/contract/contracts/${id}/amendments/${res.json().id}/approve`, headers: auth(MAKER), payload: {},
+    });
+    expect(ok.statusCode).toBe(202);
+    await q.drain();
+    row = await contract(id);
     expect(row?.valueMinor).toBe(BASE_VALUE + 25_000n);
     expect(row?.version).toBe(2);
-    const ams = await amendments(id);
-    expect(ams).toHaveLength(1);
+    ams = await amendments(id);
     expect(ams[0]?.valueDelta).toBe(25_000n);
-    expect(ams[0]?.approvedBy).toBe(CHECKER);
+    expect(ams[0]?.approvedBy).toBe(MAKER);
   });
 });
 
