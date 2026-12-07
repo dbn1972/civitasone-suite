@@ -286,7 +286,7 @@ vi.mock("../src/modules/turnstile-control/command-queue.js", () => ({
 vi.mock("../src/shared/db.js", () => ({
   db: { transaction: vi.fn(async (fn: any) => fn({ select: () => ({ from: () => ({ where: () => ({ limit: () => [{ id: GATE_ID, tenantId: TENANT, locationId: LOCATION_ID, areaId: FAKE_ID2 }] }) }) }), update: () => ({ set: () => ({ where: () => ({ returning: () => [] }) }) }), insert: () => ({ values: () => undefined }) })) },
   sqlClient: { end: vi.fn() },
-  scopedRead: vi.fn(async (fn: any) => fn({ select: () => ({ from: () => ({ where: () => [] }) }) })),
+  scopedRead: vi.fn(async (fn: any) => fn({ select: () => ({ from: () => ({ where: () => Object.assign([], { limit: () => [] }) }) }) })),
 }));
 vi.mock("../src/shared/infra.js", () => ({
   cache: { getOrLoad: vi.fn(async (_k: string, fn: any) => fn()), put: vi.fn(async () => undefined), makeKey: vi.fn((...args: string[]) => args.join(":")) },

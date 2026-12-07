@@ -46,6 +46,9 @@ export const visitRequests = visitorSchema.table("visit_requests", {
   // PII fields (encrypted at rest, AES-256-GCM envelope via encryptedText())
   visitorName: encryptedText("visitor_name").notNull(),
   visitorPhone: encryptedText("visitor_phone").notNull(),
+  // DEF-01: keyed blind index of the canonical phone (migration 0020) — the ONLY way to look a
+  // visitor up by phone, since visitor_phone is random-IV ciphertext. Set via phoneLookup().
+  visitorPhoneLookup: text("visitor_phone_lookup"),
   visitorEmail: encryptedText("visitor_email"),
   identityDocType: varchar("identity_doc_type", { length: 24 }),
   identityDocRef: encryptedText("identity_doc_ref"),

@@ -38,6 +38,7 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import { groupVisits, groupMembers } from "./schema.js";
 import { digitalPasses } from "../digital-pass/schema.js";
 import { visitRequests } from "../visit-request/schema.js";
+import { phoneLookup } from "../visit-request/phone-lookup.js";
 import { generatePass, computeValidityWindow } from "../digital-pass/domain.js";
 import { validateGroupSize, confirmBulkCheckIn } from "./domain.js";
 import { getPolicyNumber, getTenantTimeZone, MS_PER_DAY } from "../config-registry/policy.js";
@@ -140,6 +141,7 @@ export function registerGroupVisitConsumers(q: Queue): void {
         source: "portal",
         visitorName: p.leadVisitorName,
         visitorPhone: p.leadVisitorPhone,
+        visitorPhoneLookup: phoneLookup(p.leadVisitorPhone),
         visitorEmail: p.leadVisitorEmail,
         identityDocType: p.leadVisitorDocType,
         createdAt: now,
