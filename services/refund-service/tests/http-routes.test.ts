@@ -30,7 +30,7 @@ import { queue } from "../src/shared/infra.js";
 import { registerRequestConsumers } from "../src/modules/requests/consumer.js";
 import { registerProcessingConsumers } from "../src/modules/processing/consumer.js";
 import { registerReconciliationConsumers } from "../src/modules/reconciliation/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A } from "./support.js";
+import { hdr, drainQueue, waitFor, TENANT_A, uniqRef, seedPayment } from "./support.js";
 
 // GAP2-REFUND-APPROVAL-01: distinct non-creator approver identities for the
 // two-level maker-checker SOD (the default hdr() sub, ACTOR_A, is the creator
@@ -38,6 +38,10 @@ import { hdr, drainQueue, waitFor, TENANT_A } from "./support.js";
 const SOD_CHECKER = "e5000001-0000-4000-8000-00000000c001";
 const SOD_AUTHORIZER = "e5000001-0000-4000-8000-00000000c002";
 const APPROVER_ROLES = ["refund_admin", "refund_approver", "super_admin"];
+// DEF-08: the disburse and reconcile stages are performed by officers who neither created nor approved the refund.
+const DISBURSER = "e5000001-0000-4000-8000-00000000d001";
+const RECONCILER = "e5000001-0000-4000-8000-00000000d002";
+const DISBURSER_ROLES = ["refund_admin"];
 
 let app: FastifyInstance;
 
@@ -62,6 +66,8 @@ const bankDetails = {
 };
 
 async function createSubmittedRequest(overrides: Partial<{ originalAmountMinor: string; refundAmountMinor: string }> = {}) {
+  const ref = uniqRef("TXN-HTTP");
+  await seedPayment(TENANT_A, ref, overrides.originalAmountMinor ?? "500000");
   const create = await app.inject({
     method: "POST",
     url: "/v1/refund/requests",
@@ -70,7 +76,7 @@ async function createSubmittedRequest(overrides: Partial<{ originalAmountMinor: 
       applicantName: "HTTP Route Test",
       applicantPhone: "9876500001",
       originalServiceType: "trade_licence",
-      originalTransactionRef: "TXN-HTTP-1",
+      originalTransactionRef: ref,
       originalAmountMinor: overrides.originalAmountMinor ?? "500000",
       refundAmountMinor: overrides.refundAmountMinor ?? "500000",
       refundReason: "overpayment",
@@ -132,7 +138,7 @@ describe("refund-service HTTP routes — full request → approval → disbursem
     const initiate = await app.inject({
       method: "POST",
       url: "/v1/refund/disbursements",
-      headers: hdr(),
+      headers: hdr(DISBURSER, TENANT_A, DISBURSER_ROLES),
       payload: { requestId: id, bankAccountDetails: bankDetails, disbursedAmountMinor: "500000" },
     });
     expect(initiate.statusCode).toBe(202);
@@ -147,7 +153,7 @@ describe("refund-service HTTP routes — full request → approval → disbursem
     const complete = await app.inject({
       method: "POST",
       url: `/v1/refund/disbursements/${disbId}/complete`,
-      headers: hdr(),
+      headers: hdr(DISBURSER, TENANT_A, DISBURSER_ROLES),
       payload: { disbursementRef: "UTR-HTTP-TEST-1" },
     });
     expect(complete.statusCode).toBe(202);
@@ -158,7 +164,7 @@ describe("refund-service HTTP routes — full request → approval → disbursem
     const refundedReq = await app.inject({ method: "GET", url: `/v1/refund/requests/${id}`, headers: hdr() });
     expect((refundedReq.json() as { data: { status: string } }).data.status).toBe("refunded");
 
-    const reconcile = await app.inject({ method: "POST", url: `/v1/refund/disbursements/${disbId}/reconcile`, headers: hdr() });
+    const reconcile = await app.inject({ method: "POST", url: `/v1/refund/disbursements/${disbId}/reconcile`, headers: hdr(RECONCILER, TENANT_A, DISBURSER_ROLES) });
     expect(reconcile.statusCode).toBe(202);
     await waitFor(async () => {
       const r = await app.inject({ method: "GET", url: `/v1/refund/disbursements/${disbId}`, headers: hdr() });
@@ -169,12 +175,14 @@ describe("refund-service HTTP routes — full request → approval → disbursem
     // be refused with 409 — this precondition lives only in
     // reconciliation/routes.ts (existing.reconciledAt), not in repo.reconcile
     // or the consumer, so only an HTTP-level test can exercise it.
-    const secondReconcile = await app.inject({ method: "POST", url: `/v1/refund/disbursements/${disbId}/reconcile`, headers: hdr() });
+    const secondReconcile = await app.inject({ method: "POST", url: `/v1/refund/disbursements/${disbId}/reconcile`, headers: hdr(RECONCILER, TENANT_A, DISBURSER_ROLES) });
     expect(secondReconcile.statusCode).toBe(409);
     expect((secondReconcile.json() as { code: string }).code).toBe("ALREADY_RECONCILED");
   });
 
   it("FIN-1, route-level: refundAmountMinor greater than originalAmountMinor is refused with 422 at creation", async () => {
+    const ref = uniqRef("TXN-HTTP-OVER");
+    await seedPayment(TENANT_A, ref, "1000");
     const res = await app.inject({
       method: "POST",
       url: "/v1/refund/requests",
@@ -183,7 +191,7 @@ describe("refund-service HTTP routes — full request → approval → disbursem
         applicantName: "Over-refund Test",
         applicantPhone: "9876500002",
         originalServiceType: "trade_licence",
-        originalTransactionRef: "TXN-HTTP-OVER",
+        originalTransactionRef: ref,
         originalAmountMinor: "1000",
         refundAmountMinor: "2000",
         refundReason: "overpayment",

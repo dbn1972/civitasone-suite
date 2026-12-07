@@ -19,6 +19,11 @@ export const refundDisbursements = refundSchema.table("refund_disbursements", {
   failureReason: text("failure_reason"),
   reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
   reconciledBy: uuid("reconciled_by"),
+  // DEF-08: who marked the payout complete (SoD input for reconcile/reverse) and reversal trail.
+  completedBy: uuid("completed_by"),
+  reversedAt: timestamp("reversed_at", { withTimezone: true }),
+  reversedBy: uuid("reversed_by"),
+  reversalReason: text("reversal_reason"),
   currency: varchar("currency", { length: 3 }).notNull().default("INR"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

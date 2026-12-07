@@ -16,7 +16,7 @@ import { refundRequests } from "../src/modules/requests/schema.js";
 import { outboxMessages } from "../src/shared/outbox.js";
 import { registerRequestConsumers } from "../src/modules/requests/consumer.js";
 import { tenantScoped } from "../src/shared/tenant-queue.js";
-import { COMMANDS } from "../src/topics.js";
+import { COMMANDS, CONSUMED_EVENTS } from "../src/topics.js";
 
 const TENANTS = [randomUUID(), randomUUID()];
 const ACTOR = randomUUID();
@@ -27,7 +27,7 @@ function msg(tenantId: string, id: string) {
     correlationId: randomUUID(), schemaVersion: "1.0",
     payload: {
       id, tenantId, applicantName: "Applicant", applicantPhone: "9000000000",
-      originalServiceType: "trade_licence", originalTransactionRef: `TXN-${id.slice(0, 8)}`,
+      originalServiceType: "trade_licence", originalTransactionRef: `TXN-${id}`,
       originalAmountMinor: "100000", refundAmountMinor: "50000", refundReason: "duplicate payment",
     },
   };
@@ -58,6 +58,12 @@ describe("V4-C-05 refund request numbers never collide", () => {
       for (let i = 0; i < 2; i++) {
         const id = randomUUID();
         ids.push(id);
+        await q.publish(CONSUMED_EVENTS.receiptCaptured, {
+          messageId: randomUUID(), type: CONSUMED_EVENTS.receiptCaptured, tenantId: t, actorId: ACTOR,
+          correlationId: randomUUID(), schemaVersion: "1.0",
+          payload: { tenantId: t, receiptId: `TXN-${id}`, amountMinor: "100000", channel: "counter" },
+        });
+        await q.drain();
         await q.publish(COMMANDS.createRequest, msg(t, id));
         await q.drain();
       }

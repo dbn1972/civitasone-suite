@@ -15,6 +15,7 @@ export const COMMANDS = {
   completeDisbursement: "refund.disbursement.complete",
   failDisbursement: "refund.disbursement.fail",
   reconcile: "refund.reconciliation.reconcile",
+  reverseDisbursement: "refund.disbursement.reverse",
 } as const;
 
 export const EVENTS = {
@@ -36,7 +37,14 @@ export const EVENTS = {
   reconciled: "refund.reconciliation.reconciled",
 } as const;
 
-export const CONSUMED_EVENTS = {} as const;
+/**
+ * DEF-15: revenue-service's receipt-captured event feeds the local
+ * refund.original_payments projection that refund requests are validated
+ * against (modules/requests/payment-consumer.ts).
+ */
+export const CONSUMED_EVENTS = {
+  receiptCaptured: "revenue.receipt.captured",
+} as const;
 
 export const SERVICE = "refund";
 export const RESOURCE = "request";

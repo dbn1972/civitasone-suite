@@ -1,4 +1,4 @@
-import { eq, and, sql, desc, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, notInArray } from "drizzle-orm";
 import { scopedRead, type ScopedTx } from "../../shared/db.js";
 import { refundRequests, type RefundRequestRow, type RefundRequestInsert } from "./schema.js";
 
@@ -131,4 +131,24 @@ export async function nextRequestSeq(tx: ScopedTx): Promise<number> {
     sql`SELECT nextval('"refund"."request_number_seq"')::bigint AS seq`,
   )) as unknown as Array<{ seq: number | string }>;
   return Number(row!.seq);
+}
+
+/**
+ * DEF-15: the live (non-rejected/withdrawn/reversed) refund request already
+ * occupying this original payment, if any. Mirrors the partial unique index
+ * refund_requests_one_live_per_original_txn (migration 0006).
+ */
+export async function findLiveByOriginalRef(tx: ScopedTx, tenantId: string, ref: string): Promise<RefundRequestRow | null> {
+  const rows = await tx.select().from(refundRequests)
+    .where(and(
+      eq(refundRequests.tenantId, tenantId),
+      eq(refundRequests.originalTransactionRef, ref),
+      notInArray(refundRequests.status, ["rejected", "withdrawn", "reversed"]),
+    ))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function findLiveByOriginalRefRead(tenantId: string, ref: string): Promise<RefundRequestRow | null> {
+  return scopedRead((tx) => findLiveByOriginalRef(tx, tenantId, ref));
 }

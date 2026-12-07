@@ -53,7 +53,8 @@ import { refundDisbursements } from "../src/modules/reconciliation/schema.js";
 import { registerRequestConsumers } from "../src/modules/requests/consumer.js";
 import { registerProcessingConsumers } from "../src/modules/processing/consumer.js";
 import { registerReconciliationConsumers } from "../src/modules/reconciliation/consumer.js";
-import { COMMANDS } from "../src/topics.js";
+import { COMMANDS, CONSUMED_EVENTS } from "../src/topics.js";
+import { maskName } from "../src/shared/pii-crypto.js";
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ACTOR = "6e000001-ec00-4000-8000-0000000000ff";
@@ -76,6 +77,8 @@ function makeMsg(type: string, payload: Record<string, unknown>, actorId: string
 // drive a legitimate two-officer approval instead of self-approving as ACTOR.
 const CHECKER = "6e000001-ec00-4000-8000-0000000000c1";
 const AUTHORIZER = "6e000001-ec00-4000-8000-0000000000c2";
+// DEF-08: the disburser is neither the creator nor an approver.
+const DISBURSER = "6e000001-ec00-4000-8000-0000000000c3";
 
 /** Mirrors worker.ts's global subscribe wrap: every handler runs under the
  *  message's tenant GUC so FORCE RLS reads/writes succeed, exactly like
@@ -175,6 +178,10 @@ afterAll(async () => {
 async function createAndSubmit(q: MemoryQueue, applicantName: string): Promise<{ id: string; requestNumber: string }> {
   const id = randomUUID();
   createdRequestIds.push(id);
+  await q.publish(CONSUMED_EVENTS.receiptCaptured, makeMsg(CONSUMED_EVENTS.receiptCaptured, {
+    tenantId: TENANT, receiptId: `SHOP-${id.slice(0, 8)}`, amountMinor: "500000", channel: "counter",
+  }));
+  await q.drain();
   await q.publish(
     COMMANDS.createRequest,
     makeMsg(COMMANDS.createRequest, {
@@ -266,7 +273,7 @@ describe("refund-service cross-events wiring — status notification, real DB, n
 
     const delivery = await findApprovedDelivery(requestId);
     expect(delivery, "notification-service must have a citizen.application.approved delivery for the fully-approved request").toBeTruthy();
-    expect(delivery.recipient).toBe("Approve Wave3 Test Applicant");
+    expect(delivery.recipient).toBe(maskName("Approve Wave3 Test Applicant"));
     expect(delivery.templateId).not.toBe(SYSTEM_TEMPLATE_IDS.default);
     await assertResolvesToRealTemplate(delivery.templateId, "citizen.application.approved");
 
@@ -298,7 +305,7 @@ describe("refund-service cross-events wiring — status notification, real DB, n
 
     const delivery = await findStatusChangedDelivery(requestId);
     expect(delivery, "notification-service must have a municipal.status.changed delivery for the rejected request").toBeTruthy();
-    expect(delivery.recipient).toBe("Reject Wave3 Test Applicant");
+    expect(delivery.recipient).toBe(maskName("Reject Wave3 Test Applicant"));
     expect(delivery.templateId).not.toBe(SYSTEM_TEMPLATE_IDS.default);
     await assertResolvesToRealTemplate(delivery.templateId, "municipal.status.changed");
 
@@ -336,12 +343,12 @@ describe("refund-service cross-events wiring — status notification, real DB, n
       requestId,
       bankAccountDetails: { accountNumber: "000123456789", ifscCode: "SBIN0000001", accountHolderName: "Disbursed Wave3 Test Applicant" },
       disbursedAmountMinor: "300000",
-    }));
+    }, DISBURSER));
     await q.drain();
 
     await q.publish(COMMANDS.completeDisbursement, makeMsg(COMMANDS.completeDisbursement, {
       id: disbursementId, tenantId: TENANT, disbursementRef: "UTR-WAVE3-TEST-0001",
-    }));
+    }, DISBURSER));
     await q.drain();
 
     const [row] = await runWithTenant(TENANT, () =>
@@ -355,7 +362,7 @@ describe("refund-service cross-events wiring — status notification, real DB, n
 
     const delivery = await findStatusChangedDelivery(requestId);
     expect(delivery, "notification-service must have a municipal.status.changed delivery for the completed disbursement").toBeTruthy();
-    expect(delivery.recipient).toBe("Disbursed Wave3 Test Applicant");
+    expect(delivery.recipient).toBe(maskName("Disbursed Wave3 Test Applicant"));
     expect(delivery.templateId).not.toBe(SYSTEM_TEMPLATE_IDS.default);
     await assertResolvesToRealTemplate(delivery.templateId, "municipal.status.changed");
 

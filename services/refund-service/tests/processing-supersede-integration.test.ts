@@ -51,7 +51,7 @@ describe("processing/repo supersedeApprovals (SEQ-1 regression)", () => {
           applicantName: "SEQ-1 regression test",
           applicantPhone: "9000000000",
           originalServiceType: "test",
-          originalTransactionRef: "SEQ1-TEST",
+          originalTransactionRef: `SEQ1-TEST-${randomUUID()}`,
           originalAmountMinor: 1000n,
           refundAmountMinor: 1000n,
           refundReason: "other",

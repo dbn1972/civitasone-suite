@@ -73,11 +73,12 @@ Roles are checked against a list in each route file (`requireRole` in `services/
 | Role | Can | Cannot | Source (path) |
 |---|---|---|---|
 | `refund_user` | Create, list, read, submit and withdraw requests | Any processing or disbursement route (403 `FORBIDDEN`) | `services/refund-service/src/modules/requests/routes.ts` (`REFUND_ROLES`) |
-| `refund_approver`, `refund_admin` | Everything `refund_user` can, plus review, approve, reject, return, list approvals, initiate, complete, fail and reconcile disbursements | Approve a request they created, or approve a second level after approving a first level in the same round (409 `SELF_APPROVAL_FORBIDDEN`) | `services/refund-service/src/modules/processing/routes.ts` (`ADMIN_ROLES`), `services/refund-service/src/modules/reconciliation/routes.ts` |
-| `super_admin` | Same as `refund_admin`, subject to the same segregation check | Bypass the segregation check | `services/refund-service/src/modules/processing/routes.ts` |
+| `refund_approver` | Review, approve, reject, return; read the approval trail and disbursements | Move money (403); approve a request they created, or a second level after a first (409 `SELF_APPROVAL_FORBIDDEN`) | `services/refund-service/src/shared/roles.ts` (`APPROVER_ROLES`), `modules/processing/routes.ts` |
+| `refund_admin` | Initiate, complete, fail, reconcile and reverse disbursements; read approvals and disbursements | Approve, reject or return (403); disburse, reconcile or reverse a refund they created, approved, or (reconcile/reverse) initiated/completed, reversing also one they reconciled (409 `SEPARATION_OF_DUTIES`) | `services/refund-service/src/shared/roles.ts` (`DISBURSER_ROLES`), `modules/reconciliation/sod.ts` |
+| `super_admin` | Both stages, but still bound by every distinct-actor check | Bypass a segregation check | `services/refund-service/src/shared/roles.ts` |
 | Any caller without a listed role | Nothing | All routes | `services/refund-service/src/shared/context.ts` |
 
-`refund_approver` and `refund_admin` are not separated from each other in code. Initiating, completing and reconciling a disbursement have no separation of duty from approval (see Gaps).
+`refund_approver` (decides) and `refund_admin` (moves money) are separate roles; approve, disburse, reconcile and reverse must each be done by a different person (DEF-08). A completed disbursement can be reversed (`POST /v1/refund/disbursements/:id/reverse`, completed -> reversed on the disbursement and refunded -> reversed on the request). Applicant name and phone are sealed at rest and masked on read (DEF-12). A refund must reference a captured original payment (`revenue.receipt.captured` projected into `refund.original_payments`), is capped at that payment, and a payment can have only one live refund (DEF-15).
 
 ## Functional behaviours
 
@@ -281,14 +282,10 @@ All routes live under `/v1/refund` (`services/refund-service/src/app.ts` registe
 | Item | State | Evidence (path) |
 |---|---|---|
 | No finance posting for refund payouts. Disbursement events have no consumer found in services or packages; money leaving the treasury is not booked. | missing | `services/refund-service/src/shared/cross-events.ts`, `services/refund-service/src/topics.ts` (`CONSUMED_EVENTS = {}`) |
-| Original transaction is not validated. `original_transaction_ref` and the original amount are caller-supplied; nothing checks them against billing, revenue or citizen payments, so the amount cap only compares the caller's two figures. | missing | `services/refund-service/src/modules/requests/routes.ts` |
-| Duplicate-refund guard across requests. No uniqueness on `original_transaction_ref`, so two requests can refund one payment. | missing | `services/refund-service/migrations/0001_initial.sql` |
+| Follow-ups to DEF-08/12/15: receipts captured before this change must be replayed (republish `revenue.receipt.captured`) before they can be refunded; applicant rows written before DEF-12 stay plaintext until rewritten (no backfill job); a reversal emits no event and posts nothing to finance (no outbound-payment contract exists). | open | `services/refund-service/migrations/0005_def08_def12_sod_reversal_pii.sql`, `services/refund-service/src/modules/requests/payment-consumer.ts` |
 | Disbursement is bookkeeping only. No bank or payment-rail call was found; an officer records the outcome by hand. | stub | `services/refund-service/src/modules/reconciliation/routes.ts` |
 | Reconciliation is a manual stamp; no bank statement match. | partial | `services/refund-service/src/modules/reconciliation/consumer.ts` |
-| No reversal of a completed refund, and no separation of duty between approving and disbursing or reconciling. | missing | `services/refund-service/src/modules/reconciliation/routes.ts` |
 | Approval policy is fixed at two levels with no amount thresholds or configurable chain. | partial | `services/refund-service/src/modules/processing/routes.ts` |
-| Roles `refund_approver` and `refund_admin` are not distinguished from each other. | partial | `services/refund-service/src/modules/processing/routes.ts` |
-| Applicant name and phone are stored in cleartext. | partial | `services/refund-service/migrations/0001_initial.sql` |
 | No citizen-facing route; every route requires a refund staff role. | missing | `services/refund-service/src/modules/requests/routes.ts` |
 | Web screens and citizen links absent: the municipal gap ledger notes refund has no citizen service key. | missing | `docs/gap-ledger/municipal.md` |
 | No refund runbook; the only refund-related runbook text found is procurement EMD. | missing | `docs/runbooks/procurement.md` |

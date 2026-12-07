@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
+import { APPROVER_ROLES, STAFF_READ_ROLES } from "../../shared/roles.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as reqRepo from "../requests/repo.js";
 import { getNextApprovalLevel } from "./domain.js";
 
-const ADMIN_ROLES = ["refund_admin", "refund_approver", "super_admin"];
 
 const reviewBody = z.object({ requestId: z.string().uuid() });
 const approveBody = z.object({
@@ -88,7 +88,7 @@ function assertNotSelfApproval(actorId: string, createdBy: string, actorAlreadyA
 export async function processingRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/refund/processing/review", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, APPROVER_ROLES);
     const body = reviewBody.parse(req.body);
     const request = await reqRepo.findById(body.requestId, ctx.tenantId);
     if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
@@ -100,7 +100,7 @@ export async function processingRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/v1/refund/processing/approve", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, APPROVER_ROLES);
     const body = approveBody.parse(req.body);
     const request = await reqRepo.findById(body.requestId, ctx.tenantId);
     if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
@@ -117,7 +117,7 @@ export async function processingRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/v1/refund/processing/reject", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, APPROVER_ROLES);
     const body = rejectBody.parse(req.body);
     const request = await reqRepo.findById(body.requestId, ctx.tenantId);
     if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
@@ -132,7 +132,7 @@ export async function processingRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/v1/refund/processing/return", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, APPROVER_ROLES);
     const body = returnBody.parse(req.body);
     const request = await reqRepo.findById(body.requestId, ctx.tenantId);
     if (!request) throw new HttpError(404, "REQUEST_NOT_FOUND", "Refund request not found");
@@ -147,7 +147,7 @@ export async function processingRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/v1/refund/processing/approvals", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, ADMIN_ROLES);
+    requireRole(ctx, STAFF_READ_ROLES);
     const q = requestIdQuery.parse(req.query);
     const records = await repo.listByRequest(q.requestId, ctx.tenantId);
     return reply.send({

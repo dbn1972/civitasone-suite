@@ -235,7 +235,7 @@ export const MODULE_CATALOGUE: readonly CatalogueModule[] = [
     screens: ["Event Permissions"], sortOrder: 507,
     services: ["event-service"], gatewayKeys: ["event"] },
   { id: "refund", name: "Refunds", layer: 3, isCore: false, cluster: "municipal",
-    hardDeps: [], softDeps: [],
+    hardDeps: [], softDeps: ["revenue"],
     screens: ["Refunds"], sortOrder: 508,
     services: ["refund-service"], gatewayKeys: ["refund"] },
   { id: "sewerage", name: "Sewerage", layer: 3, isCore: false, cluster: "municipal",

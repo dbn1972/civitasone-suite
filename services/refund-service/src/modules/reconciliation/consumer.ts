@@ -1,6 +1,6 @@
 import { pino } from "pino";
 import type { Queue } from "@civitasone/queue";
-import { db, RaceLost, transactionOrRaceLost } from "../../shared/db.js";
+import { db, RaceLost, transactionOrRaceLost, lockForStatusChange } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { writeAudit } from "../../shared/audit.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
@@ -9,11 +9,35 @@ import { emitMunicipalNotification, MUNICIPAL_EVENT_TYPES } from "../../shared/c
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as reqRepo from "../requests/repo.js";
+import { maskName } from "../../shared/pii-crypto.js";
+import { loadActorsTx, sodViolation, type Stage } from "./sod.js";
 
 const log = pino({ name: "refund.reconciliation.consumer" });
 
 function ctxOf(msg: { tenantId: string; actorId: string; correlationId: string }) {
   return { tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
+}
+
+/**
+ * DEF-08 (authoritative): re-checks separation of duties inside the consumer's transaction.
+ * Returns true when the actor is barred (caller logs/ignores and writes nothing). Reads only.
+ */
+async function sodBarred(
+  tx: Parameters<typeof loadActorsTx>[0],
+  stage: Stage,
+  actorId: string,
+  tenantId: string,
+  requestId: string,
+  disb: Awaited<ReturnType<typeof repo.findByIdTx>>,
+): Promise<boolean> {
+  const request = await reqRepo.findByIdTx(tx, requestId, tenantId);
+  if (!request) return true;
+  const why = sodViolation(stage, actorId, await loadActorsTx(tx, request, disb));
+  if (why) {
+    log.warn({ requestId, stage, actorId }, `segregation of duties: command ignored, actor is ${why}`);
+    return true;
+  }
+  return false;
 }
 
 export function registerReconciliationConsumers(rawQueue: Queue): void {
@@ -35,6 +59,9 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
     // transactionOrRaceLost rolls back the whole transaction instead.
     const inserted = await transactionOrRaceLost(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return false;
+
+      // DEF-08: the creator / an approver of this refund may not also disburse it.
+      if (await sodBarred(tx, "disburse", msg.actorId, msg.tenantId, p.requestId, null)) return false;
 
       // FIN-3 / double-disbursement guard, defense in depth: routes.ts already
       // refuses a second active disbursement, but this re-checks inside the
@@ -126,6 +153,8 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
       // zero rows. Safe as a plain `return false` here specifically: this is
       // the FIRST write in the transaction, so nothing is committed yet if
       // it fails.
+      const pre = await repo.findByIdTx(tx, p.id, msg.tenantId);
+      if (!pre || (await sodBarred(tx, "disburse", msg.actorId, msg.tenantId, pre.requestId, null))) return false;
       const ok = await repo.updateStatus(tx, p.id, msg.tenantId, "completed", msg.actorId, ["initiated", "processing"], { disbursementRef: p.disbursementRef });
       if (!ok) {
         log.warn({ id: p.id }, "duplicate/stale disbursement completion ignored: disbursement is no longer initiated/processing");
@@ -156,7 +185,7 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-            recipient: request.applicantName,
+            recipient: maskName(request.applicantName),
             recipientId: disb.requestId,
             variables: {
               requestId: disb.requestId,
@@ -202,6 +231,8 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
       // RACE-1 (THE SEVERE ONE): see completeDisbursement above -- the same
       // guard, symmetrically. If complete already committed, this correctly
       // no-ops instead of flipping an already-paid disbursement to "failed".
+      const pre = await repo.findByIdTx(tx, p.id, msg.tenantId);
+      if (!pre || (await sodBarred(tx, "disburse", msg.actorId, msg.tenantId, pre.requestId, null))) return false;
       const ok = await repo.markFailed(tx, p.id, msg.tenantId, p.reason, msg.actorId, ["initiated", "processing"]);
       if (!ok) {
         log.warn({ id: p.id }, "duplicate/stale disbursement failure ignored: disbursement is no longer initiated/processing");
@@ -228,7 +259,7 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-            recipient: request.applicantName,
+            recipient: maskName(request.applicantName),
             recipientId: disb.requestId,
             variables: {
               requestId: disb.requestId,
@@ -270,6 +301,9 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
       // of silently overwriting reconciledAt/reconciledBy a second time.
       // Safe as a plain `return false` here: this is the only write in the
       // transaction.
+      // DEF-08: approver / creator / initiator / completer may not reconcile.
+      const pre = await repo.findByIdTx(tx, p.id, msg.tenantId);
+      if (!pre || (await sodBarred(tx, "reconcile", msg.actorId, msg.tenantId, pre.requestId, pre))) return false;
       const ok = await repo.reconcile(tx, p.id, msg.tenantId, msg.actorId);
       if (!ok) {
         log.warn({ id: p.id }, "duplicate reconcile ignored: disbursement was already reconciled");
@@ -292,6 +326,45 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
     });
     if (reconciled) {
       log.info({ id: p.id }, "disbursement reconciled");
+    }
+  });
+  // DEF-08: reversal of a completed payout. Serialised against the request's other status
+  // changes with the same advisory lock the approval/withdraw consumers use.
+  queue.subscribe(COMMANDS.reverseDisbursement, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string; reason: string };
+    let requestId: string | null = null;
+    const reversed = await transactionOrRaceLost(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return false;
+      const pre = await repo.findByIdTx(tx, p.id, msg.tenantId);
+      if (!pre) return false;
+      await lockForStatusChange(tx, pre.requestId);
+      if (await sodBarred(tx, "reverse", msg.actorId, msg.tenantId, pre.requestId, pre)) return false;
+      const ok = await repo.markReversed(tx, p.id, msg.tenantId, msg.actorId, p.reason);
+      if (!ok) {
+        log.warn({ id: p.id }, "duplicate/stale reversal ignored: disbursement is no longer completed");
+        return false;
+      }
+      // The disbursement row is already written: if the request cannot follow, roll BOTH back.
+      const requestOk = await reqRepo.updateStatus(tx, pre.requestId, msg.tenantId, "reversed", msg.actorId, ["refunded"]);
+      if (!requestOk) {
+        log.warn({ id: p.id, requestId: pre.requestId }, "reversal lost the race: request is no longer refunded, rolling back");
+        throw new RaceLost();
+      }
+      requestId = pre.requestId;
+      // No outbox event on purpose: a finance reversal needs an outbound-payment contract that does not
+      // exist yet (see shared/cross-events.ts); the reversal is recorded in the audit trail and on the rows.
+      await writeAudit(tx, ctxOf(msg), {
+        action: "disbursement.reverse",
+        resourceType: "refund_disbursement",
+        resourceId: p.id,
+      });
+      return true;
+    });
+    if (requestId) {
+      await invalidateCacheSafely(reqRepo.cacheKey(msg.tenantId, requestId), log);
+    }
+    if (reversed) {
+      log.info({ id: p.id }, "disbursement reversed");
     }
   });
 }

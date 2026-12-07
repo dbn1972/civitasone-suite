@@ -29,7 +29,7 @@ import { queue } from "../src/shared/infra.js";
 import { registerRequestConsumers } from "../src/modules/requests/consumer.js";
 import { registerProcessingConsumers } from "../src/modules/processing/consumer.js";
 import { registerReconciliationConsumers } from "../src/modules/reconciliation/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A } from "./support.js";
+import { hdr, drainQueue, waitFor, TENANT_A, uniqRef, seedPayment } from "./support.js";
 
 let app: FastifyInstance;
 
@@ -54,6 +54,8 @@ afterAll(async () => {
 });
 
 async function createSubmittedRequestAs(createdBySub: string): Promise<string> {
+  const ref = uniqRef("TXN-SOD");
+  await seedPayment(TENANT_A, ref, "500000");
   const create = await app.inject({
     method: "POST",
     url: "/v1/refund/requests",
@@ -62,7 +64,7 @@ async function createSubmittedRequestAs(createdBySub: string): Promise<string> {
       applicantName: "SOD Test",
       applicantPhone: "9876500010",
       originalServiceType: "trade_licence",
-      originalTransactionRef: `TXN-SOD-${createdBySub.slice(-4)}`,
+      originalTransactionRef: ref,
       originalAmountMinor: "500000",
       refundAmountMinor: "500000",
       refundReason: "overpayment",

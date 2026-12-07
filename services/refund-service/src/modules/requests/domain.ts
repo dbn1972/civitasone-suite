@@ -7,6 +7,7 @@ export const REQUEST_STATUSES = [
   "refunded",
   "failed",
   "withdrawn",
+  "reversed",
 ] as const;
 
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
@@ -19,7 +20,9 @@ const VALID_TRANSITIONS: Record<string, RequestStatus[]> = {
   approved: ["processing"],
   processing: ["refunded", "failed"],
   rejected: [],
-  refunded: [],
+  // DEF-08: a completed payout can be reversed (reconciliation/consumer.ts reverseDisbursement).
+  refunded: ["reversed"],
+  reversed: [],
   // A failed disbursement can be retried: reconciliation/routes.ts allows a
   // fresh disbursement to be initiated from status "failed", moving it back
   // to "processing".
