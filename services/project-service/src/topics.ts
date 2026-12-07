@@ -8,6 +8,8 @@ export const COMMANDS = {
   schemeComponentCreate:   "project.scheme_component.create",
   fundReleaseCreate:       "project.fund_release.create",
   fundReleaseDisburse:     "project.fund_release.disburse",
+  fundReleaseApprove:      "project.fund_release.approve",
+  fundReleaseReturn:       "project.fund_release.return",
   physicalProgressRecord:  "project.physical_progress.record",
   financialProgressRecord: "project.financial_progress.record",
   dprSubmit:               "project.dpr.submit",
@@ -39,6 +41,8 @@ export const EVENTS = {
   milestoneCompleted:      "project.milestone.completed",
   schemeCreated:           "project.scheme.created",
   fundReleaseApproved:     "project.fund_release.approved",
+  // DEF-28: checker returned (rejected) a pending release; the allocation reservation is released.
+  fundReleaseReturned:     "project.fund_release.returned",
   fundReleaseAllocationExceeded: "project.fund_release.allocation_exceeded",
   fundReleaseDisbursed:    "project.fund_release.disbursed",
   // GAP2-PROJECTS-FUND-RELEASES-07: separation-of-duties rejection — the actor

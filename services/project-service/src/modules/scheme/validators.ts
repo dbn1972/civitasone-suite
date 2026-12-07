@@ -44,5 +44,15 @@ export const disburseBody = z.object({
 });
 export type DisburseBody = z.infer<typeof disburseBody>;
 
+export const approveFundReleaseBody = z.object({
+  reason: z.string().trim().min(1).max(500).optional(),
+});
+export type ApproveFundReleaseBody = z.infer<typeof approveFundReleaseBody>;
+
+export const returnFundReleaseBody = z.object({
+  reason: z.string().trim().min(1).max(500),
+});
+export type ReturnFundReleaseBody = z.infer<typeof returnFundReleaseBody>;
+
 export const schemeIdParam  = z.object({ id: z.string().uuid() });
 export const releaseIdParam = z.object({ id: z.string().uuid(), rId: z.string().uuid() });

@@ -26,6 +26,32 @@ export function assertFundReleaseCanDisburse(status: string): void {
 }
 
 /**
+ * DEF-28 maker-checker: only a PENDING release can be approved or returned.
+ */
+export function assertFundReleaseCanDecide(status: string): void {
+  if (status !== "pending") {
+    throw new DomainError("FUND_RELEASE_NOT_PENDING", `fund release status is '${status}', only a pending release can be approved or returned`);
+  }
+}
+
+/**
+ * DEF-28 maker-checker: the approver (checker) must be a different actor from
+ * the requester (maker). Enforced in the HTTP command (403) and again in the
+ * consumer transaction (defence in depth).
+ */
+export function assertFundReleaseApproverDiffersFromCreator(
+  createdBy: string | null | undefined,
+  actorId: string,
+): void {
+  if (createdBy && createdBy === actorId) {
+    throw new DomainError(
+      "SOD_VIOLATION",
+      "the actor who requested a fund release may not approve or return it (separation of duties)",
+    );
+  }
+}
+
+/**
  * GAP2-PROJECTS-FUND-RELEASES-07: separation of duties on a money-out
  * disbursement. The actor who CREATED the fund release must not be the one who
  * disburses it — otherwise a single project_manager/finance_officer could both

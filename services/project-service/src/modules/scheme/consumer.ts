@@ -4,7 +4,7 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { assertFundReleaseWithinAllocation, assertFundReleaseCanDisburse } from "./domain.js";
+import { assertFundReleaseWithinAllocation, assertFundReleaseCanDisburse, assertFundReleaseCanDecide, assertFundReleaseApproverDiffersFromCreator } from "./domain.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -115,22 +115,83 @@ export function registerSchemeConsumers(queue: Queue): void {
       await repo.insertFundRelease(tx, {
         id: p.id, schemeId: p.schemeId, componentId: p.componentId, tenantId: p.tenantId,
         releaseNo: p.releaseNo, amountMinor: amount, currency: "INR",
-        status: "approved", toEntity: p.toEntity ?? "agency",
+        status: "pending", toEntity: p.toEntity ?? "agency",
         pfmsRef: p.pfmsRef ?? null,
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
+      // DEF-28: creation only RESERVES the allocation (so concurrent pending releases cannot
+      // over-allocate). The release is PENDING; nothing downstream fires until a distinct
+      // checker approves it (fundReleaseApproved is emitted by the approve handler only).
       await repo.incrementComponentReleasedTx(tx, p.componentId, amount);
+      await audit(tx, msg, "create", "fund_release", p.id);
+    });
+    void rejected;
+    await cache.invalidate(cache.makeKey(msg.tenantId, "scheme", p.schemeId));
+  });
+
+  queue.subscribe(COMMANDS.fundReleaseApprove, async (msg) => {
+    const p = msg.payload as { rId: string; tenantId: string; schemeId: string; reason?: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const release = await repo.findFundReleaseByIdTx(tx, p.rId, p.tenantId);
+      if (!release) throw new Error(`fund release ${p.rId} not found`);
+      // DEF-28 maker-checker, defence in depth (a replayed/forged message cannot self-approve).
+      if (release.createdBy && release.createdBy === msg.actorId) {
+        await enqueue(tx, {
+          topic: EVENTS.fundReleaseSodViolation, eventType: EVENTS.fundReleaseSodViolation,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { releaseId: p.rId, schemeId: p.schemeId, createdBy: release.createdBy, reason: "approver equals requester (separation of duties)" },
+        });
+        await audit(tx, msg, "approve_rejected", "fund_release", p.rId, "SOD_VIOLATION: approver equals requester");
+        return;
+      }
+      assertFundReleaseApproverDiffersFromCreator(release.createdBy, msg.actorId);
+      assertFundReleaseCanDecide(release.status ?? "pending");
+      await repo.updateFundReleaseTx(tx, p.rId, {
+        status: "approved", sanctionedBy: msg.actorId, sanctionedAt: new Date(),
+        updatedBy: msg.actorId, version: (release.version ?? 1) + 1,
+      });
       await enqueue(tx, {
         topic: EVENTS.fundReleaseApproved, eventType: EVENTS.fundReleaseApproved,
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
         payload: {
-          releaseId: p.id, schemeId: p.schemeId, componentId: p.componentId,
-          amountMinor: p.amountMinor, toEntity: p.toEntity ?? "agency",
+          releaseId: p.rId, schemeId: release.schemeId, componentId: release.componentId,
+          amountMinor: Number(release.amountMinor ?? 0n), toEntity: release.toEntity, approvedBy: msg.actorId,
         },
       });
-      await audit(tx, msg, "create", "fund_release", p.id);
+      await audit(tx, msg, "approve", "fund_release", p.rId, p.reason);
     });
-    void rejected;
+    await cache.invalidate(cache.makeKey(msg.tenantId, "scheme", p.schemeId));
+  });
+
+  queue.subscribe(COMMANDS.fundReleaseReturn, async (msg) => {
+    const p = msg.payload as { rId: string; tenantId: string; schemeId: string; reason: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const release = await repo.findFundReleaseByIdTx(tx, p.rId, p.tenantId);
+      if (!release) throw new Error(`fund release ${p.rId} not found`);
+      if (release.createdBy && release.createdBy === msg.actorId) {
+        await enqueue(tx, {
+          topic: EVENTS.fundReleaseSodViolation, eventType: EVENTS.fundReleaseSodViolation,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { releaseId: p.rId, schemeId: p.schemeId, createdBy: release.createdBy, reason: "returner equals requester (separation of duties)" },
+        });
+        await audit(tx, msg, "return_rejected", "fund_release", p.rId, "SOD_VIOLATION: returner equals requester");
+        return;
+      }
+      assertFundReleaseCanDecide(release.status ?? "pending");
+      await repo.updateFundReleaseTx(tx, p.rId, {
+        status: "returned", updatedBy: msg.actorId, version: (release.version ?? 1) + 1,
+      });
+      // Give back the allocation reserved at creation.
+      await repo.incrementComponentReleasedTx(tx, release.componentId, -(release.amountMinor ?? 0n));
+      await enqueue(tx, {
+        topic: EVENTS.fundReleaseReturned, eventType: EVENTS.fundReleaseReturned,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: { releaseId: p.rId, schemeId: release.schemeId, componentId: release.componentId, reason: p.reason },
+      });
+      await audit(tx, msg, "return", "fund_release", p.rId, p.reason);
+    });
     await cache.invalidate(cache.makeKey(msg.tenantId, "scheme", p.schemeId));
   });
 
