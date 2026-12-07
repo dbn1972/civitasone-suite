@@ -129,6 +129,38 @@ export function verifyChain(rows: readonly ChainRow[]): ChainVerification {
 }
 
 /**
+ * DEF-06: hash-verification watermark. Rows written before V4-G-05 (release #2280, merge 66b04aedd, first
+ * deployed with e2cbc29f0 on 2026-10-28 IST) hashed an instant that was never persisted, so their hashes can
+ * never be reproduced. This is a CODE-PINNED constant (a day after the first deploy): it must never be read from
+ * env/DB, nor inferred by scanning for the first reproducible row, either of which would let a tamperer move it.
+ * Link-chain checks still cover every row, legacy included.
+ */
+export const HASH_VERIFY_WATERMARK = "2026-10-29T00:00:00.000Z";
+
+export type WatermarkedVerification = ChainVerification & {
+  /** pre-watermark rows whose hash cannot be reproduced (expected, informational: never alerts). */
+  legacyUnverifiable: number;
+};
+
+/**
+ * Alert iff any link break OR any hash mismatch on a row at/after the watermark. `hashMismatches` holds only
+ * post-watermark mismatches; pre-watermark ones are counted in `legacyUnverifiable`.
+ */
+export function verifyChainWithWatermark(rows: readonly ChainRow[], watermark: string = HASH_VERIFY_WATERMARK): WatermarkedVerification {
+  const full = verifyChain(rows);
+  const wm = Date.parse(watermark);
+  const at = new Map(rows.map((r) => [r.id, Date.parse(r.occurredAt)]));
+  const post = full.hashMismatches.filter((id) => (at.get(id) ?? 0) >= wm);
+  return {
+    ok: full.linkBreaks.length === 0 && post.length === 0,
+    checked: full.checked,
+    linkBreaks: full.linkBreaks,
+    hashMismatches: post,
+    legacyUnverifiable: full.hashMismatches.length - post.length,
+  };
+}
+
+/**
  * GAP-HR-AUDIT-LOG-04: the outcome column of the CSV export. The producer's own
  * `payload.outcome` wins; only without one is it inferred from the severity (the
  * same error/critical -> failure, info/warning -> success rule the list routes

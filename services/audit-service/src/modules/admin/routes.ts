@@ -11,10 +11,23 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import * as riskQueries from "../risk/queries.js";
 import * as exportsRepo from "../exports/repo.js";
 import { downloadGrant } from "../exports/download.js";
+import { verifyAndAlert } from "../events/chain-verify.js";
 
 const READER_ROLES = ["audit_officer", "audit_admin", "finance_admin", "super_admin", "platform_admin"];
 
+/** DEF-06: hash-chain verification is an integrity/ops action, not a general read. */
+const CHAIN_VERIFY_ROLES = ["audit_admin", "super_admin", "platform_admin"];
+
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
+  // On-demand verification of the caller's tenant chain (RLS scopes it to ctx.tenantId).
+  // 200 {status:"verified"|"mismatch", ...}; a mismatch is a finding, not a server error.
+  app.get("/v1/audit/chain/verify", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, CHAIN_VERIFY_ROLES);
+    const result = await verifyAndAlert(ctx.tenantId, req.log);
+    return reply.send(result);
+  });
+
   app.get("/v1/audit/risks", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, READER_ROLES);

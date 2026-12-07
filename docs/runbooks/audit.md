@@ -1,3 +1,17 @@
+---
+title: "Runbook: audit-service"
+doc_type: runbook
+status: draft
+owner: Audit Domain Owner
+segments: []
+version: 0.1.0
+last_updated: 2026-12-07
+grounded_in:
+  - services/audit-service/src/modules/events/chain-verify.ts
+  - services/audit-service/src/modules/events/domain.ts
+  - docs/architecture/adr/ADR-0007-audit-sha256-hash-chain-append-only.md
+---
+
 # Runbook: audit-service
 
 > **Tier 1** | SLO: 99.9% availability, event ingest lag < 30s, zero hash-chain breaks  
@@ -219,7 +233,8 @@ Hash chain break detected
 
 ```bash
 # Check which tenant's chain is broken
-curl -s http://audit:3004/ops/hash-chain-status | jq '.[] | select(.valid == false)'
+# DEF-06: scheduled job audit_chain_verify (every 6h, AUDIT_CHAIN_VERIFY_INTERVAL_MS) logs the alert; on-demand per tenant (audit_admin/super_admin/platform_admin token):
+curl -s -H "Authorization: Bearer $TOKEN" http://audit:3004/v1/audit/chain/verify | jq "{status,checked,linkBreaks,hashMismatches}"
 
 # Find the break point in a specific tenant's chain
 psql civitas_audit -c "
