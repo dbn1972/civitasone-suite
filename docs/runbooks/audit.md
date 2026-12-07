@@ -219,7 +219,8 @@ Hash chain break detected
 
 ```bash
 # Check which tenant's chain is broken
-curl -s http://audit:3004/ops/hash-chain-status | jq '.[] | select(.valid == false)'
+# DEF-06: scheduled job audit_chain_verify (every 6h, AUDIT_CHAIN_VERIFY_INTERVAL_MS) logs the alert; on-demand per tenant (audit_admin/super_admin/platform_admin token):
+curl -s -H "Authorization: Bearer $TOKEN" http://audit:3004/v1/audit/chain/verify | jq "{status,checked,linkBreaks,hashMismatches}"
 
 # Find the break point in a specific tenant's chain
 psql civitas_audit -c "

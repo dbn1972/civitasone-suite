@@ -16,6 +16,7 @@ import { registerRiskConsumers } from "./modules/risk/consumer.js";
 import { registerVigilanceConsumers } from "./modules/vigilance/consumer.js";
 import { registerRiskRegisterConsumers } from "./modules/risk-register/consumer.js";
 import { startAgeingJob } from "./modules/compliance/jobs.js";
+import { startChainVerifyJob } from "./modules/events/chain-verify.js";
 
 const log = pino({ name: "audit-worker" });
 
@@ -54,6 +55,8 @@ const purge = startOutboxPurge(db as unknown as Parameters<typeof startOutboxPur
 });
 // P2-4: scheduled ageing sweep (pending -> overdue past dueDate).
 const ageing = startAgeingJob(log);
+// DEF-06: scheduled audit hash-chain verification; alerts on any break.
+const chainVerify = startChainVerifyJob(log);
 
 // G6.4: Partition maintenance — auto-create monthly partitions 3 months ahead.
 // Runs daily. Safe to call repeatedly (idempotent). The functions are SECURITY DEFINER (migration 0038) so
@@ -93,6 +96,7 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(purge);
   clearInterval(relay);
   clearInterval(ageing);
+  clearInterval(chainVerify);
   await queue.stop();
   await sqlClient.end();
   process.exit(0);
