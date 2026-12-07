@@ -89,24 +89,72 @@ export async function updateStatus(
   return result.length > 0;
 }
 
-export async function updateFeePayment(
+/**
+ * DEF-02: record a user-typed payment reference as an UNVERIFIED claim. Moves the
+ * fee to `pending_confirmation`; it never sets fee_paid. No-op once paid.
+ */
+export async function claimFeePayment(
   tx: ScopedTx,
   id: string,
   tenantId: string,
-  transactionId: string,
+  claimedRef: string,
   updatedBy: string,
 ): Promise<boolean> {
   const result = await tx.update(tradeApplications)
     .set({
-      feePaid: true,
-      feeTransactionId: transactionId,
+      feePaymentStatus: "pending_confirmation",
+      feeClaimedRef: claimedRef,
       updatedBy,
       updatedAt: new Date(),
       version: sql`${tradeApplications.version} + 1`,
     })
-    .where(and(eq(tradeApplications.id, id), eq(tradeApplications.tenantId, tenantId)))
+    .where(and(
+      eq(tradeApplications.id, id),
+      eq(tradeApplications.tenantId, tenantId),
+      eq(tradeApplications.feePaid, false),
+    ))
     .returning({ id: tradeApplications.id });
   return result.length > 0;
+}
+
+export type FeeConfirmResult = "confirmed" | "already_paid" | "amount_mismatch" | "not_found";
+
+/**
+ * DEF-02: the ONLY path that sets fee_paid = true. Called from the
+ * finance.payment.confirmed consumer. The confirmed amount must equal the fee
+ * the server computed; a mismatch leaves the fee unpaid.
+ */
+export async function confirmFeePayment(
+  tx: ScopedTx,
+  id: string,
+  tenantId: string,
+  confirmedAmountMinor: bigint,
+  confirmedRef: string,
+  updatedBy: string,
+): Promise<FeeConfirmResult> {
+  const updated = await tx.update(tradeApplications)
+    .set({
+      feePaid: true,
+      feePaymentStatus: "paid",
+      feeTransactionId: confirmedRef,
+      updatedBy,
+      updatedAt: new Date(),
+      version: sql`${tradeApplications.version} + 1`,
+    })
+    .where(and(
+      eq(tradeApplications.id, id),
+      eq(tradeApplications.tenantId, tenantId),
+      eq(tradeApplications.feePaid, false),
+      eq(tradeApplications.feeMinor, confirmedAmountMinor),
+    ))
+    .returning({ id: tradeApplications.id });
+  if (updated.length > 0) return "confirmed";
+  const rows = await tx.select({ feePaid: tradeApplications.feePaid })
+    .from(tradeApplications)
+    .where(and(eq(tradeApplications.id, id), eq(tradeApplications.tenantId, tenantId)))
+    .limit(1);
+  if (!rows[0]) return "not_found";
+  return rows[0].feePaid ? "already_paid" : "amount_mismatch";
 }
 
 /**

@@ -42,6 +42,9 @@ export const bbpsTransactions = bbpsSchema.table("bbps_transactions", {
   billToken:      varchar("bill_token", { length: 64 }),
   billExpiresAt:  timestamp("bill_expires_at", { withTimezone: true }),
   billConsumedAt: timestamp("bill_consumed_at", { withTimezone: true }),
+  // DEF-02: set ONLY by the signature-verified gateway callback.
+  gatewayRef:     varchar("gateway_ref", { length: 64 }),
+  confirmedAt:    timestamp("confirmed_at", { withTimezone: true }),
   createdAt:      timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:      timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   version:        integer("version").notNull().default(1),

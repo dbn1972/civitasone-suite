@@ -28,6 +28,14 @@ import { buildNotificationPayload, NOTIFICATION_SEND, type NotificationSendPaylo
 /** finance-service treasury consumer (COMMANDS.challanCreate). */
 export const FINANCE_CHALLAN_CREATE = "finance.challan.create" as const;
 
+/**
+ * DEF-02: finance-service's confirmation that money for a challan was actually
+ * received (bank-statement line matched to the challan). This is the ONLY
+ * signal a municipal service may use to mark a fee PAID - a payment reference
+ * typed by a client/officer is a claim, never proof.
+ */
+export const FINANCE_PAYMENT_CONFIRMED = "finance.payment.confirmed" as const;
+
 /** billing-service invoices consumer (COMMANDS.invoiceCreate). */
 export const BILLING_INVOICE_CREATE = "billing.invoice.create" as const;
 
@@ -110,3 +118,68 @@ export function buildMunicipalStatusNotification(opts: {
 }
 
 export { NOTIFICATION_SEND };
+
+/** Payload of {@link FINANCE_PAYMENT_CONFIRMED}. amountMinor is a base-10 digit string. */
+export type PaymentConfirmedPayload = {
+  tenantId: string;
+  challanId: string;
+  challanNo: string;
+  /** The originating service key (`trade`, `sewerage`, ...) from the challan back-link. */
+  sourceService: string;
+  /** The originating record id (e.g. the application id). */
+  sourceRef: string;
+  amountMinor: string;
+  currency: string;
+  /** Bank-statement line reference that proved receipt (may be empty). */
+  bankReference: string;
+  confirmedAt: string;
+};
+
+export function buildPaymentConfirmedPayload(opts: {
+  tenantId: string;
+  challanId: string;
+  challanNo: string;
+  sourceService: string;
+  sourceRef: string;
+  amountMinor: bigint | number | string;
+  currency?: string;
+  bankReference?: string | null;
+  confirmedAt?: Date;
+}): PaymentConfirmedPayload {
+  return {
+    tenantId: opts.tenantId,
+    challanId: opts.challanId,
+    challanNo: opts.challanNo,
+    sourceService: opts.sourceService,
+    sourceRef: opts.sourceRef,
+    amountMinor: minorString(opts.amountMinor),
+    currency: opts.currency ?? "INR",
+    bankReference: opts.bankReference ?? "",
+    confirmedAt: (opts.confirmedAt ?? new Date()).toISOString(),
+  };
+}
+
+/**
+ * Strict consumer-side parse. Returns null for anything malformed so a consumer
+ * never acts on a partial/forged payload (fail closed: no parse, no PAID).
+ */
+export function parsePaymentConfirmed(raw: unknown): PaymentConfirmedPayload | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const str = (k: string): string | null =>
+    typeof r[k] === "string" && (r[k] as string).length > 0 ? (r[k] as string) : null;
+  const tenantId = str("tenantId");
+  const challanId = str("challanId");
+  const sourceService = str("sourceService");
+  const sourceRef = str("sourceRef");
+  const amountMinor = str("amountMinor");
+  if (!tenantId || !challanId || !sourceService || !sourceRef || !amountMinor) return null;
+  if (!/^[0-9]+$/.test(amountMinor) || BigInt(amountMinor) <= 0n) return null;
+  return {
+    tenantId, challanId, sourceService, sourceRef, amountMinor,
+    challanNo: typeof r.challanNo === "string" ? r.challanNo : "",
+    currency: typeof r.currency === "string" ? r.currency : "INR",
+    bankReference: typeof r.bankReference === "string" ? r.bankReference : "",
+    confirmedAt: typeof r.confirmedAt === "string" ? r.confirmedAt : new Date().toISOString(),
+  };
+}

@@ -4,6 +4,7 @@ import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import * as repo from "./repo.js";
+import { FINANCE_PAYMENT_CONFIRMED, buildPaymentConfirmedPayload } from "@civitasone/events";
 import { autoMatch, type StatementLine, type BookEntry } from "./domain.js";
 
 const log = pino({ name: "finance.bank-recon.consumer" });
@@ -94,6 +95,23 @@ export function registerBankReconConsumers(queue: Queue): void {
         if (!won) continue;
         await repo.markLineMatched(tx, pair.lineId, "receipt", pair.bookId);
         matched += 1;
+        // DEF-02: a challan matched to a real bank-statement credit is the proof
+        // that money was received. Tell the originating municipal service so it
+        // (and ONLY this signal) can move the fee to PAID.
+        const conf = await repo.findChallanConfirmationTx(tx, msg.tenantId, pair.bookId);
+        if (conf) {
+          const line = creditLines.find((l) => l.id === pair.lineId);
+          await enqueue(tx, {
+            topic: FINANCE_PAYMENT_CONFIRMED, eventType: FINANCE_PAYMENT_CONFIRMED,
+            tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+            payload: buildPaymentConfirmedPayload({
+              tenantId: msg.tenantId, challanId: conf.id, challanNo: conf.challanNo,
+              sourceService: conf.sourceService, sourceRef: conf.sourceRef,
+              amountMinor: conf.amountMinor, currency: conf.currency,
+              bankReference: line?.reference ?? null,
+            }),
+          });
+        }
       }
 
       await enqueue(tx, {

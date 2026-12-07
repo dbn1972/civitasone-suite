@@ -134,3 +134,22 @@ export async function getDcbOutstandingTx(tx: Writer, tenantId: string, assessee
     demandCount,
   };
 }
+
+/**
+ * DEF-02: live outstanding balance for an already-resolved assessee id, read
+ * through the caller's open transaction (same arithmetic as getDcbOutstandingTx).
+ */
+export async function getOutstandingByAssesseeIdTx(tx: Writer, tenantId: string, assesseeId: string): Promise<bigint> {
+  const result = await tx
+    .select({
+      totalOutstanding: sql<bigint>`COALESCE(SUM(
+        CASE WHEN ${dcbEntries.entryType} IN ('demand', 'refund') THEN ${dcbEntries.amountMinor}
+             WHEN ${dcbEntries.entryType} = 'adjustment' AND ${dcbEntries.adjustmentDirection} = 'credit' THEN ${dcbEntries.amountMinor}
+             ELSE -${dcbEntries.amountMinor}
+        END
+      ), 0)`.mapWith({ mapFromDriverValue: (v: string) => BigInt(v) }),
+    })
+    .from(dcbEntries)
+    .where(and(eq(dcbEntries.tenantId, tenantId), eq(dcbEntries.assesseeId, assesseeId)));
+  return result[0]?.totalOutstanding ?? 0n;
+}

@@ -150,6 +150,27 @@ export async function markChallanReconciled(tx: Exec, id: string, lineId: string
   return (rows as unknown as unknown[]).length > 0;
 }
 
+/**
+ * DEF-02: the challan fields a payment-confirmed event needs. Returns null when
+ * the challan carries no cross-service back-link (finance-ops-initiated challan),
+ * in which case there is no originating record to confirm.
+ */
+export async function findChallanConfirmationTx(tx: Writer, tenantId: string, id: string) {
+  const rows = await tx.select({
+    id: financeChallans.id,
+    challanNo: financeChallans.challanNo,
+    amountMinor: financeChallans.amountMinor,
+    currency: financeChallans.currency,
+    sourceService: financeChallans.sourceService,
+    sourceRef: financeChallans.sourceRef,
+  }).from(financeChallans)
+    .where(and(eq(financeChallans.id, id), eq(financeChallans.tenantId, tenantId)))
+    .limit(1);
+  const row = rows[0];
+  if (!row || !row.sourceService || !row.sourceRef) return null;
+  return { ...row, sourceService: row.sourceService, sourceRef: row.sourceRef };
+}
+
 /** All lines for a statement (no tx). */
 export async function allLines(statementId: string, limit = 500): Promise<BankStatementLineRow[]> {
   return scopedRead((tx) => tx.select().from(bankStatementLines).where(eq(bankStatementLines.statementId, statementId)).limit(limit));
