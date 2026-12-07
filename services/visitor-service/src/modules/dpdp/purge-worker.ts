@@ -225,6 +225,8 @@ export async function processPurgeCycle(
             .set({
               visitorName: PURGED_SENTINEL,
               visitorPhone: PURGED_SENTINEL,
+              // DEF-01: the blind index is a stable pseudonymous identifier of the phone — drop it too.
+              visitorPhoneLookup: null,
               visitorEmail: null,
               identityDocRef: null,
               photoRef: null,

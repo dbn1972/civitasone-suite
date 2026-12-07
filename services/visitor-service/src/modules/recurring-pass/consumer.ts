@@ -40,6 +40,7 @@ import { enqueue, markProcessed, versionedUpdate } from "../../shared/outbox.js"
 import { COMMANDS } from "../../topics.js";
 import { recurringPasses } from "./schema.js";
 import { visitRequests } from "../visit-request/schema.js";
+import { phoneLookup } from "../visit-request/phone-lookup.js";
 import { digitalPasses } from "../digital-pass/schema.js";
 import { generatePass } from "../digital-pass/domain.js";
 import { validateValidityWindow, suspend, revoke, type RecurringPassStatus } from "./domain.js";
@@ -145,6 +146,7 @@ export function registerRecurringPassConsumers(queue: Queue): void {
           passType: "recurring",
           visitorName: p.visitorName,
           visitorPhone: p.visitorPhone,
+          visitorPhoneLookup: phoneLookup(p.visitorPhone),
           source: "portal",
           createdBy: msg.actorId,
           updatedBy: msg.actorId,

@@ -25,6 +25,8 @@ import { randomUUID } from "node:crypto";
 import { eq, and, or, isNull, type SQL } from "drizzle-orm";
 import { resolveContext, requireRole } from "../../shared/context.js";
 import { scopedRead } from "../../shared/db.js";
+import { phoneLookup } from "../visit-request/phone-lookup.js";
+import { backfillPhoneLookup } from "./phone-lookup-backfill.js";
 import { visitRequests } from "../visit-request/schema.js";
 import * as commands from "./commands.js";
 
@@ -54,28 +56,38 @@ export async function dpdpRoutes(app: FastifyInstance): Promise<void> {
     // Match by tracking_ref (visitorRef) or visitor_phone (visitorPhone).
     // Only count rows that have NOT already been marked for erasure — mirrors
     // the consumer's eligibility guard exactly.
+    // DEF-01: visitor_phone is random-IV ciphertext, so phone is matched on the keyed blind index
+    // (visitor_phone_lookup), never by equality on the encrypted column.
+    const lookup = body.visitorPhone ? phoneLookup(body.visitorPhone) : null;
+    if (body.visitorPhone && !lookup) {
+      return reply.code(422).send({ error: { code: "INVALID_PHONE", message: "visitorPhone has no digits" } });
+    }
     const conditions: SQL[] = [];
     if (body.visitorRef) conditions.push(eq(visitRequests.trackingRef, body.visitorRef));
-    if (body.visitorPhone) conditions.push(eq(visitRequests.visitorPhone, body.visitorPhone));
+    if (lookup) conditions.push(eq(visitRequests.visitorPhoneLookup, lookup));
     const matchCondition = conditions.length === 1 ? conditions[0]! : or(...conditions)!;
 
     // Read-only preview count (RLS-scoped) — no write happens here.
-    const previewRows = await scopedRead((tx) => tx
-      .select({ id: visitRequests.id })
-      .from(visitRequests)
-      .where(
-        and(
-          eq(visitRequests.tenantId, ctx.tenantId),
-          matchCondition,
-          isNull(visitRequests.erasureRequestedAt),
-        ),
-      ));
+    const previewRows = await scopedRead(async (tx) => {
+      // Rows predating migration 0020 have no lookup yet; index them so the preview is accurate.
+      if (lookup) await backfillPhoneLookup(tx, ctx.tenantId);
+      return tx
+        .select({ id: visitRequests.id })
+        .from(visitRequests)
+        .where(
+          and(
+            eq(visitRequests.tenantId, ctx.tenantId),
+            matchCondition,
+            isNull(visitRequests.erasureRequestedAt),
+          ),
+        );
+    });
     const recordsMarked = previewRows.length;
 
     await commands.dpdpErasureRequest(ctx, {
       erasureId,
       ...(body.visitorRef !== undefined ? { visitorRef: body.visitorRef } : {}),
-      ...(body.visitorPhone !== undefined ? { visitorPhone: body.visitorPhone } : {}),
+      ...(lookup ? { visitorPhoneLookup: lookup } : {}),
     });
 
     return reply.code(202).send({
