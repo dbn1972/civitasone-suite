@@ -3,8 +3,8 @@ import { sql } from "drizzle-orm";
 import { withScheduledJobMetrics, captureError } from "@civitasone/observability";
 import { scopedPlatformRead } from "../../shared/db.js";
 import { auditEvents } from "./schema.js";
-import { verifyTenantChain } from "./repo.js";
-import type { ChainVerification } from "./domain.js";
+import { verifyTenantChainWatermarked } from "./repo.js";
+import type { WatermarkedVerification } from "./domain.js";
 
 /** Alert name referenced by docs/runbooks/audit.md FM-03. */
 export const CHAIN_ALERT = "audit_hash_chain_verification_failure";
@@ -12,7 +12,7 @@ export const CHAIN_JOB = "audit_chain_verify";
 
 type Log = Pick<Logger, "info" | "error">;
 
-export type TenantChainResult = { tenantId: string; status: "verified" | "mismatch" } & ChainVerification;
+export type TenantChainResult = { tenantId: string; status: "verified" | "mismatch" } & WatermarkedVerification;
 
 /** Cross-tenant id discovery (ids only) via the SELECT-only platform-bypass policy (migration 0040). */
 export async function listChainTenantIds(): Promise<string[]> {
@@ -32,9 +32,11 @@ export async function listChainTenantIds(): Promise<string[]> {
 
 /** Verify one tenant's chain; on mismatch log at error AND raise an alert (captured error + metric). */
 export async function verifyAndAlert(tenantId: string, log?: Log): Promise<TenantChainResult> {
-  const v = await verifyTenantChain(tenantId);
+  // Alert iff any link break OR a hash mismatch on a row at/after HASH_VERIFY_WATERMARK; pre-watermark
+  // (legacy, unreproducible) hashes are reported as legacyUnverifiable and never alert.
+  const v = await verifyTenantChainWatermarked(tenantId);
   if (v.ok) return { tenantId, status: "verified", ...v };
-  const detail = { alert: CHAIN_ALERT, tenantId, checked: v.checked, linkBreaks: v.linkBreaks, hashMismatches: v.hashMismatches };
+  const detail = { alert: CHAIN_ALERT, tenantId, checked: v.checked, linkBreaks: v.linkBreaks, hashMismatches: v.hashMismatches, legacyUnverifiable: v.legacyUnverifiable };
   log?.error(detail, "audit hash-chain verification FAILED: possible tampering or corruption (runbook FM-03)");
   captureError(new Error(`${CHAIN_ALERT}: tenant ${tenantId}`), { service: "audit-service", ...detail });
   return { tenantId, status: "mismatch", ...v };
@@ -52,7 +54,7 @@ export async function runChainVerification(log?: Log): Promise<TenantChainResult
     } catch (err) {
       log?.error({ err, tenantId }, "audit chain verification could not run for tenant");
       captureError(err, { service: "audit-service", alert: `${CHAIN_ALERT}_error`, tenantId });
-      results.push({ tenantId, status: "mismatch", ok: false, checked: 0, linkBreaks: [], hashMismatches: [] });
+      results.push({ tenantId, status: "mismatch", ok: false, checked: 0, linkBreaks: [], hashMismatches: [], legacyUnverifiable: 0 });
     }
   }
   const bad = results.filter((r) => r.status === "mismatch");

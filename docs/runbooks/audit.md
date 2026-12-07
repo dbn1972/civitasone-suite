@@ -1,3 +1,17 @@
+---
+title: "Runbook: audit-service"
+doc_type: runbook
+status: draft
+owner: Audit Domain Owner
+segments: []
+version: 0.1.0
+last_updated: 2026-12-07
+grounded_in:
+  - services/audit-service/src/modules/events/chain-verify.ts
+  - services/audit-service/src/modules/events/domain.ts
+  - docs/architecture/adr/ADR-0007-audit-sha256-hash-chain-append-only.md
+---
+
 # Runbook: audit-service
 
 > **Tier 1** | SLO: 99.9% availability, event ingest lag < 30s, zero hash-chain breaks  

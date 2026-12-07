@@ -4,7 +4,7 @@ import { runWithTenant } from "@civitasone/db";
 import { db } from "../../shared/db.js";
 import { auditEvents, type AuditEventRow, type AuditEventInsert } from "./schema.js";
 import type { AuditEventView } from "./domain.js";
-import { computeHash, nextOccurredAt, verifyChain, type ChainVerification } from "./domain.js";
+import { computeHash, nextOccurredAt, verifyChain, verifyChainWithWatermark, type ChainVerification, type ChainRow, type WatermarkedVerification } from "./domain.js";
 
 function toView(r: AuditEventRow): AuditEventView {
   return {
@@ -306,10 +306,19 @@ export async function insert(tx: Writer, row: AuditEventInsert): Promise<void> {
  * read-only). Rows written before the fix cannot reproduce their hash.
  */
 export async function verifyTenantChain(tenantId: string): Promise<ChainVerification> {
+  return verifyChain(await loadChainRows(tenantId));
+}
+
+/** DEF-06: watermark-aware verification (legacy pre-V4-G-05 hash mismatches are informational only). */
+export async function verifyTenantChainWatermarked(tenantId: string): Promise<WatermarkedVerification> {
+  return verifyChainWithWatermark(await loadChainRows(tenantId));
+}
+
+async function loadChainRows(tenantId: string): Promise<ChainRow[]> {
   const rows = await runWithTenant(tenantId, () => db.transaction((tx) => tx.select().from(auditEvents)
     .where(eq(auditEvents.tenantId, tenantId))
     .orderBy(auditEvents.occurredAt)));
-  return verifyChain(rows.map((r) => ({
+  return (rows.map((r) => ({
     id: r.id, tenantId: r.tenantId, type: r.type, actor: r.actor, target: r.target ?? null,
     payload: r.payload, prevHash: r.prevHash ?? null, eventHash: r.eventHash ?? null,
     occurredAt: r.occurredAt.toISOString(),

@@ -44,6 +44,7 @@ type ScopedTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * additional permissive SELECT-only RLS policy in migration
  * 0021_platform_bypass_read_policy.sql.
  *
+ * NOTE (DEF-06, migration 0040): this also exposes events.events rows (SELECT-only) to the caller.
  * SECURITY: this must ONLY be called from trusted server-side code with no
  * user-supplied input — never derived from a request header/param/JWT
  * claim. It is SELECT-only by policy design: INSERT/UPDATE/DELETE on the
