@@ -2,6 +2,7 @@
  * Subscriptions consumer — the ONLY code that writes Postgres for subscriptions.
  * idempotency-check → apply write + outbox → refresh cache.
  */
+import { pino } from "pino";
 import { NonRetryableError, type Queue } from "@civitasone/queue";
 import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
@@ -15,6 +16,7 @@ import * as plansRepo from "../plans/repo.js";
 import * as quotasRepo from "../quotas/repo.js";
 import { exceededLimits } from "./downgrade.js";
 
+const log = pino({ name: "subscription-consumer" });
 const AUDIT_TOPIC = "audit.event.record";
 const RESOURCE = "subscription";
 
@@ -196,7 +198,7 @@ export function registerSubscriptionConsumers(queue: Queue): void {
             amountMinor: BigInt(p.amountMinor), currency: p.currency,
           });
           if (recorded) {
-            console.error(JSON.stringify({ level: "error", event: "tenant_upgrade_orphan_payment", tenantId: msg.tenantId, orderId: p.orderId, paymentId: p.paymentId, amountMinor: p.amountMinor, action: "manual refund required" }));
+            log.error({ event: "tenant_upgrade_orphan_payment", tenantId: msg.tenantId, orderId: p.orderId, paymentId: p.paymentId, amountMinor: p.amountMinor, action: "manual refund required" }, "orphan upgrade payment: manual refund required");
             await emit(tx, msg, EVENTS.subscriptionUpgradeOrphanPayment, { razorpayOrderId: p.orderId, razorpayPaymentId: p.paymentId, amountMinor: p.amountMinor, currency: p.currency }, "upgrade_orphan_payment", p.orderId);
           }
           return;
