@@ -5,15 +5,14 @@
  * any command/consumer before this change — this proves the wiring added
  * here actually reaches finance-service end to end:
  *
- *   licences/consumer.ts's issueLicence emits finance.challan.create
- *   atomically with the licence row (NOT at createRegistration/
- *   submitRegistration — see issueLicence's own comment for why licence
- *   issuance is where the fee actually becomes due in this service);
- *   relaying vendor's outbox onto a shared queue and letting
- *   finance-service's real treasury+gl consumers run produces a real GL
- *   journal row in finance-service's own database, back-linked to the
- *   vendor licence (sourceService="vendor", sourceRef=licenceId) with the
- *   fee amount preserved exactly. Mirrors
+ *   DEF-03: committee/consumer.ts's approveRegistration emits
+ *   finance.challan.create atomically with the approval, for the LICENCE
+ *   fee (calculateLicenceFeeMinor, not the registration fee); licence
+ *   issue is then gated on finance.payment.confirmed. Relaying vendor's outbox
+ *   onto a shared queue and letting finance-service's real treasury+gl
+ *   consumers run produces a real GL journal row in finance-service's own
+ *   database, back-linked to the vendor registration (sourceService="vendor",
+ *   sourceRef=registrationId) with the licence fee amount preserved exactly. Mirrors
  *   finance-service/tests/municipal-challan-integration.test.ts and
  *   shop-service/tests/cross-events-integration.test.ts.
  *
@@ -43,6 +42,7 @@ import { registerRegistrationConsumers } from "../src/modules/registrations/cons
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
 import { COMMANDS as VENDOR_COMMANDS } from "../src/topics.js";
+import { calculateLicenceFeeMinor } from "../src/modules/licences/domain.js";
 
 // Platform default tenant — the same tenant finance-service's migration 0070
 // seeds the 0075 municipal-fee receipt head for (see
@@ -158,7 +158,7 @@ afterAll(async () => {
 });
 
 describe("vendor-service cross-events wiring — fee challan, real DB, no mocks", () => {
-  it("issueLicence raises a fee challan that lands as a real finance GL journal, back-linked to the licence", async () => {
+  it("approval raises a LICENCE-fee challan that lands as a real finance GL journal, back-linked to the registration; paid-confirmation unlocks licence issue", async () => {
     // Serialise against the sibling status-notification test: relayOnce claims
     // every unpublished vendor outbox row, so the two must not interleave.
     releaseRelayLock = await acquireOutboxRelayLock();
@@ -202,6 +202,56 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
     expect(regRow!.status).toBe("approved");
     expect(regRow!.feeMinor).toBeGreaterThan(0n); // "food" category -> Rs 1,000 (100000n paise)
 
+    // Hop 1: relay vendor-service's own outbox — publishes finance.challan.create
+    // (plus notification.send rows, which have no subscriber registered on
+    // this queue and are simply relayed with nothing consuming them) onto the
+    // shared queue, which finance-service's treasury consumer (already
+    // subscribed above) picks up and processes against finance's own database.
+    const relayed1 = await relayAll(vendorDb as never, q as never, "vendor-service");
+    expect(relayed1, "vendor-service must have an unpublished finance.challan.create row to relay").toBeGreaterThan(0);
+    await q.drain();
+
+    // Hop 2: the treasury consumer enqueued finance.gl.post into finance's OWN
+    // outbox (same tx) — relay that too, like the real outbox relay would.
+    await relayAll(finance.db as never, q as never, "finance-service");
+    await q.drain();
+
+    const [seededHead] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
+      tx.select().from(finance.financeHeads)
+        .where(and(eq(finance.financeHeads.tenantId, TENANT), eq(finance.financeHeads.code, MUNICIPAL_FEE_RECEIPT_HEAD_CODE)))
+        .limit(1),
+    );
+    expect(seededHead, "migration 0070 must have seeded the 0075 municipal-fee receipt head").toBeTruthy();
+
+    // ── back-link: sourceService="vendor", sourceRef=licenceId ──
+    const [challanRow] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
+      tx.select().from(finance.financeChallans)
+        .where(and(eq(finance.financeChallans.sourceService, "vendor"), eq(finance.financeChallans.sourceRef, registrationId)))
+        .limit(1),
+    );
+    expect(challanRow, "finance-service must have created a challan row back-linked to the vendor registration").toBeTruthy();
+    expect(challanRow.receiptHeadId).toBe(seededHead.id);
+    // DEF-03: licence fee schedule (food = 200000n), NOT the registration fee (100000n).
+    expect(challanRow.amountMinor).toBe(calculateLicenceFeeMinor("food"));
+    expect(challanRow.amountMinor).not.toBe(regRow!.feeMinor);
+    expect(challanRow.depositor).toBe("Ramesh Street Foods");
+
+    // ── real GL journal row, correct amount, no precision loss ──
+    const journalId = finance.deterministicId(`challan:${challanRow.id}`);
+    const [journalRow] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
+      tx.select().from(finance.financeJournals).where(eq(finance.financeJournals.id, journalId)).limit(1),
+    );
+    expect(journalRow, "GL journal row must have been posted by the second hop (finance.gl.post)").toBeTruthy();
+    expect(journalRow.lines).toHaveLength(2);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const creditLine = journalRow.lines.find((l: any) => l.creditMinor !== "0");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const debitLine = journalRow.lines.find((l: any) => l.debitMinor !== "0");
+    expect(creditLine.creditMinor).toBe(calculateLicenceFeeMinor("food").toString());
+    expect(debitLine.debitMinor).toBe(calculateLicenceFeeMinor("food").toString());
+    expect(creditLine.accountCode).toBe(seededHead.id);
+
+    // ── DEF-03: no licence until finance confirms payment ──
     const licenceId = randomUUID();
     registeredLicenceIds.push(licenceId);
     await q.publish(
@@ -218,60 +268,50 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
     );
     await q.drain();
 
-    // Hop 1: relay vendor-service's own outbox — publishes finance.challan.create
-    // (plus notification.send rows, which have no subscriber registered on
-    // this queue and are simply relayed with nothing consuming them) onto the
-    // shared queue, which finance-service's treasury consumer (already
-    // subscribed above) picks up and processes against finance's own database.
-    const relayed1 = await relayAll(vendorDb as never, q as never, "vendor-service");
-    expect(relayed1, "vendor-service must have an unpublished finance.challan.create row to relay").toBeGreaterThan(0);
+    {
+      const rows = await runWithTenant(TENANT, () =>
+        vendorDb.transaction((tx) => tx.select().from(vendorLicences).where(eq(vendorLicences.id, licenceId)).limit(1)),
+      );
+      expect(rows, "issueLicence before payment confirmation must create NO licence").toHaveLength(0);
+    }
+
+    await q.publish(
+      "finance.payment.confirmed",
+      makeMsg("finance.payment.confirmed", {
+        challanId: challanRow.id,
+        tenantId: TENANT,
+        challanNo: challanRow.challanNo,
+        amountMinor: challanRow.amountMinor.toString(),
+        currency: "INR",
+        sourceService: "vendor",
+        sourceRef: registrationId,
+      }),
+    );
     await q.drain();
 
-    // Hop 2: the treasury consumer enqueued finance.gl.post into finance's OWN
-    // outbox (same tx) — relay that too, like the real outbox relay would.
-    await relayAll(finance.db as never, q as never, "finance-service");
-    await q.drain();
+    const [paidReg] = await runWithTenant(TENANT, () =>
+      vendorDb.transaction((tx) => tx.select().from(vendorRegistrations).where(eq(vendorRegistrations.id, registrationId)).limit(1)),
+    );
+    expect(paidReg!.feePaid).toBe(true);
+    expect(paidReg!.feeTransactionId).toBe(challanRow.challanNo);
 
+    const licenceId2 = randomUUID();
+    registeredLicenceIds.push(licenceId2);
+    await q.publish(
+      VENDOR_COMMANDS.issueLicence,
+      makeMsg(VENDOR_COMMANDS.issueLicence, {
+        id: licenceId2, tenantId: TENANT, registrationId, zone: "Zone-A", spotNumber: "A-15",
+        validFrom: new Date().toISOString(),
+        validUntil: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+      }),
+    );
+    await q.drain();
     const [licenceRow] = await runWithTenant(TENANT, () =>
-      vendorDb.transaction((tx) =>
-        tx.select().from(vendorLicences).where(eq(vendorLicences.id, licenceId)).limit(1),
-      ),
+      vendorDb.transaction((tx) => tx.select().from(vendorLicences).where(eq(vendorLicences.id, licenceId2)).limit(1)),
     );
-    expect(licenceRow, "vendor licence row must exist").toBeTruthy();
+    expect(licenceRow, "licence is issued once payment is confirmed").toBeTruthy();
     expect(licenceRow!.status).toBe("active");
-
-    const [seededHead] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
-      tx.select().from(finance.financeHeads)
-        .where(and(eq(finance.financeHeads.tenantId, TENANT), eq(finance.financeHeads.code, MUNICIPAL_FEE_RECEIPT_HEAD_CODE)))
-        .limit(1),
-    );
-    expect(seededHead, "migration 0070 must have seeded the 0075 municipal-fee receipt head").toBeTruthy();
-
-    // ── back-link: sourceService="vendor", sourceRef=licenceId ──
-    const [challanRow] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
-      tx.select().from(finance.financeChallans)
-        .where(and(eq(finance.financeChallans.sourceService, "vendor"), eq(finance.financeChallans.sourceRef, licenceId)))
-        .limit(1),
-    );
-    expect(challanRow, "finance-service must have created a challan row back-linked to the vendor licence").toBeTruthy();
-    expect(challanRow.receiptHeadId).toBe(seededHead.id);
-    expect(challanRow.amountMinor).toBe(regRow!.feeMinor);
-    expect(challanRow.depositor).toBe("Ramesh Street Foods");
-
-    // ── real GL journal row, correct amount, no precision loss ──
-    const journalId = finance.deterministicId(`challan:${challanRow.id}`);
-    const [journalRow] = await withTenantScope(finance.db as never, TENANT, (tx: any) =>
-      tx.select().from(finance.financeJournals).where(eq(finance.financeJournals.id, journalId)).limit(1),
-    );
-    expect(journalRow, "GL journal row must have been posted by the second hop (finance.gl.post)").toBeTruthy();
-    expect(journalRow.lines).toHaveLength(2);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const creditLine = journalRow.lines.find((l: any) => l.creditMinor !== "0");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const debitLine = journalRow.lines.find((l: any) => l.debitMinor !== "0");
-    expect(creditLine.creditMinor).toBe(regRow!.feeMinor.toString());
-    expect(debitLine.debitMinor).toBe(regRow!.feeMinor.toString());
-    expect(creditLine.accountCode).toBe(seededHead.id);
+    expect(licenceRow!.feePaid).toBe(true);
 
     await q.stop();
   });

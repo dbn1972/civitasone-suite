@@ -6,6 +6,7 @@ import { writeAudit } from "../../shared/audit.js";
 import { cache } from "../../shared/infra.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import {
+  emitMunicipalFeeChallan,
   emitMunicipalNotification,
   municipalDecisionNotificationEventType,
   MUNICIPAL_EVENT_TYPES,
@@ -13,6 +14,7 @@ import {
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as regRepo from "../registrations/repo.js";
+import { calculateLicenceFeeMinor } from "../licences/domain.js";
 
 const log = pino({ name: "vendor.committee.consumer" });
 
@@ -170,6 +172,25 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
           recipientId: p.registrationId,
           variables: { registrationId: p.registrationId, registrationNumber: reg.registrationNumber, decision: "approved" },
         });
+        // DEF-03: the LICENCE fee (calculateLicenceFeeMinor schedule, not the
+        // registration fee) becomes payable on approval, and licence issue is
+        // gated on finance confirming this challan paid. sourceRef is the
+        // registration id so finance.payment.confirmed maps straight back to it.
+        const licenceFeeMinor = calculateLicenceFeeMinor(reg.category);
+        // Claim first so the backfill command can never double-emit for this registration.
+        await regRepo.markChallanRaised(tx, p.registrationId, msg.tenantId);
+        await emitMunicipalFeeChallan(tx, ctxOf(msg), {
+          sourceRef: p.registrationId,
+          depositor: reg.vendorName,
+          amountMinor: licenceFeeMinor,
+          currency: "INR",
+        });
+        await emitMunicipalNotification(tx, ctxOf(msg), {
+          eventType: MUNICIPAL_EVENT_TYPES.feeDue,
+          recipient: reg.vendorName,
+          recipientId: p.registrationId,
+          variables: { registrationId: p.registrationId, amountMinor: String(licenceFeeMinor), currency: "INR" },
+        });
       }
       await writeAudit(tx, ctxOf(msg), {
         action: "registration.approve",
@@ -179,6 +200,41 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
     });
     if (applied) await cache.invalidate(cache.makeKey(msg.tenantId, "registration", p.registrationId));
     if (applied) log.info({ registrationId: p.registrationId }, "registration approved");
+  });
+
+  // DEF-03 backfill: registrations approved BEFORE the approval step started
+  // raising the licence-fee challan would otherwise stay blocked at licence
+  // issue forever. Idempotent: markChallanRaised claims each registration
+  // exactly once; paid / already-licensed / already-challaned ones are skipped.
+  queue.subscribe(COMMANDS.backfillFeeChallans, async (msg) => {
+    const candidates = await regRepo.listNeedingFeeChallan(msg.tenantId);
+    let raised = 0;
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      for (const reg of candidates) {
+        if (!(await regRepo.markChallanRaised(tx, reg.id, msg.tenantId))) continue;
+        const feeMinor = calculateLicenceFeeMinor(reg.category);
+        await emitMunicipalFeeChallan(tx, ctxOf(msg), {
+          sourceRef: reg.id,
+          depositor: reg.vendorName,
+          amountMinor: feeMinor,
+          currency: "INR",
+        });
+        await emitMunicipalNotification(tx, ctxOf(msg), {
+          eventType: MUNICIPAL_EVENT_TYPES.feeDue,
+          recipient: reg.vendorName,
+          recipientId: reg.id,
+          variables: { registrationId: reg.id, amountMinor: String(feeMinor), currency: "INR" },
+        });
+        raised += 1;
+      }
+      await writeAudit(tx, ctxOf(msg), {
+        action: "registration.backfill_fee_challans",
+        resourceType: "vendor_registration",
+        resourceId: msg.messageId,
+      });
+    });
+    log.info({ raised, candidates: candidates.length }, "licence-fee challan backfill done");
   });
 
   queue.subscribe(COMMANDS.rejectRegistration, async (msg) => {

@@ -1,4 +1,4 @@
-import { eq, and, sql, desc } from "drizzle-orm";
+import { eq, and, isNull, sql, desc } from "drizzle-orm";
 import { scopedRead, type ScopedTx } from "../../shared/db.js";
 import { vendorRegistrations, type VendorRegistrationRow, type VendorRegistrationInsert } from "./schema.js";
 
@@ -91,6 +91,68 @@ export async function allocateZone(
     .where(and(eq(vendorRegistrations.id, id), eq(vendorRegistrations.tenantId, tenantId)))
     .returning({ id: vendorRegistrations.id });
   return result.length > 0;
+}
+
+/**
+ * DEF-03: persist a CONFIRMED fee payment. Only ever called from the
+ * finance `finance.payment.confirmed` consumer. Guarded `fee_paid = false` so a
+ * redelivered/duplicate confirmation is a no-op (returns false).
+ */
+export async function markFeePaid(
+  tx: ScopedTx,
+  id: string,
+  tenantId: string,
+  transactionId: string,
+  updatedBy: string,
+): Promise<boolean> {
+  const result = await tx.update(vendorRegistrations)
+    .set({
+      feePaid: true,
+      feeTransactionId: transactionId,
+      updatedBy,
+      updatedAt: new Date(),
+      version: sql`${vendorRegistrations.version} + 1`,
+    })
+    .where(and(
+      eq(vendorRegistrations.id, id),
+      eq(vendorRegistrations.tenantId, tenantId),
+      eq(vendorRegistrations.feePaid, false),
+    ))
+    .returning({ id: vendorRegistrations.id });
+  return result.length > 0;
+}
+
+/**
+ * DEF-03 backfill: atomically claim the right to raise a registration's
+ * licence-fee challan. Returns true only for the single caller that flips
+ * fee_challan_raised_at from NULL, so a challan is never emitted twice.
+ */
+export async function markChallanRaised(tx: ScopedTx, id: string, tenantId: string): Promise<boolean> {
+  const result = await tx.update(vendorRegistrations)
+    .set({ feeChallanRaisedAt: new Date() })
+    .where(and(
+      eq(vendorRegistrations.id, id),
+      eq(vendorRegistrations.tenantId, tenantId),
+      isNull(vendorRegistrations.feeChallanRaisedAt),
+    ))
+    .returning({ id: vendorRegistrations.id });
+  return result.length > 0;
+}
+
+/** Approved, unpaid, never-challaned registrations that have no licence yet. */
+export async function listNeedingFeeChallan(tenantId: string, limit = 200): Promise<VendorRegistrationRow[]> {
+  return scopedRead((tx) =>
+    tx.select().from(vendorRegistrations)
+      .where(and(
+        eq(vendorRegistrations.tenantId, tenantId),
+        eq(vendorRegistrations.status, "approved"),
+        eq(vendorRegistrations.feePaid, false),
+        isNull(vendorRegistrations.feeChallanRaisedAt),
+        sql`NOT EXISTS (SELECT 1 FROM vendor.vendor_licences l WHERE l.registration_id = ${vendorRegistrations.id})`,
+      ))
+      .orderBy(vendorRegistrations.createdAt)
+      .limit(limit),
+  );
 }
 
 /**

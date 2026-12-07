@@ -32,6 +32,7 @@ export async function cancelLicence(ctx: RequestContext, id: string, reason: str
   return publishCommand(ctx, COMMANDS.cancelLicence, id, { id, reason });
 }
 
-export async function recordLicenceFee(ctx: RequestContext, id: string, transactionId: string): Promise<Accepted> {
-  return publishCommand(ctx, COMMANDS.recordLicenceFee, id, { id, transactionId });
+export async function backfillFeeChallans(ctx: RequestContext): Promise<Accepted> {
+  const id = randomUUID();
+  return publishCommand(ctx, COMMANDS.backfillFeeChallans, id, { id });
 }

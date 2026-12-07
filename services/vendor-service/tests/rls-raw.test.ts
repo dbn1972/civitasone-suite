@@ -37,7 +37,7 @@ import { registerRegistrationConsumers } from "../src/modules/registrations/cons
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLifecycleConsumers } from "../src/modules/lifecycle/consumer.js";
-import { hdr, drainQueue, waitFor, TENANT_A, TENANT_B, ACTOR_A } from "./support.js";
+import { hdr, drainQueue, waitFor, TENANT_A, TENANT_B, ACTOR_A, confirmFeePaid } from "./support.js";
 
 let app: FastifyInstance;
 
@@ -100,6 +100,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
     await drainQueue();
     await app.inject({ method: "POST", url: "/v1/vendor/committee/decide", headers: hdr(ACTOR_A, TENANT_A), payload: { registrationId: regId, decision: "approved" } });
     await drainQueue();
+    await confirmFeePaid(regId, "food", TENANT_A);
     const issue = await app.inject({
       method: "POST",
       url: "/v1/vendor/licences",

@@ -223,7 +223,7 @@ export const MODULE_CATALOGUE: readonly CatalogueModule[] = [
     screens: ["Advertisement Permits"], sortOrder: 504,
     services: ["advertisement-service"], gatewayKeys: ["advertisement"] },
   { id: "vendor", name: "Street Vendors", layer: 3, isCore: false, cluster: "municipal",
-    hardDeps: [], softDeps: [],
+    hardDeps: [], softDeps: ["finance"],
     screens: ["Street Vendors"], sortOrder: 505,
     services: ["vendor-service"], gatewayKeys: ["vendor"] },
   { id: "roadcut", name: "Road-cut Permissions", layer: 3, isCore: false, cluster: "municipal",
