@@ -75348,6 +75348,50 @@ paths:
           description: "Forbidden"
       security:
         - bearerAuth: []
+  "/v1/projects/schemes/{id}/fund-releases/{rId}/approve":
+    patch:
+      tags:
+        - Project
+      operationId: patch_projects_schemes_by_id_fund_releases_by_rId_approve
+      summary: "PATCH /v1/projects/schemes/:id/fund-releases/:rId/approve"
+      description: "Maker-checker approval of a pending fund release. Roles finance_officer or super_admin; approver must differ from the requester."
+      responses:
+        "202":
+          description: "Accepted — processing asynchronously"
+        "400":
+          description: "Validation error"
+        "401":
+          description: "Unauthorized"
+        "403":
+          description: "Forbidden (role, or SOD_VIOLATION when caller created the release)"
+        "404":
+          description: "Fund release not found"
+        "409":
+          description: "Release is not pending"
+      security:
+        - bearerAuth: []
+  "/v1/projects/schemes/{id}/fund-releases/{rId}/return":
+    patch:
+      tags:
+        - Project
+      operationId: patch_projects_schemes_by_id_fund_releases_by_rId_return
+      summary: "PATCH /v1/projects/schemes/:id/fund-releases/:rId/return"
+      description: "Return (reject) a pending fund release with a mandatory reason. Same roles and SoD rule as approve."
+      responses:
+        "202":
+          description: "Accepted — processing asynchronously"
+        "400":
+          description: "Validation error"
+        "401":
+          description: "Unauthorized"
+        "403":
+          description: "Forbidden (role, or SOD_VIOLATION when caller created the release)"
+        "404":
+          description: "Fund release not found"
+        "409":
+          description: "Release is not pending"
+      security:
+        - bearerAuth: []
   "/v1/projects/schemes/{id}/uc-statements":
     get:
       tags:

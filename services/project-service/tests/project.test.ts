@@ -193,7 +193,7 @@ describe("CQRS — fund release within allocation (integration)", () => {
     await sqlClient.end();
   });
 
-  it("component B allocation 5000000 → release 3000000 → approved, DB written, event emitted", async () => {
+  it("component B allocation 5000000 → release 3000000 → pending (DEF-28), DB written, NO approved event", async () => {
     const q = tenantScopedQueue();
     registerSchemeConsumers(q);
     await q.start();
@@ -236,19 +236,19 @@ describe("CQRS — fund release within allocation (integration)", () => {
     await drainOrFail(q);
     await q.stop();
 
-    // Fund release should be in DB with status=approved.
+    // DEF-28: fund release is created PENDING (maker); approval is a separate checker step.
     // Wrapped in runWithTenant + db.transaction() so wrapWithTenantGuc injects
     // app.tenant_id before this read — a bare db.select() runs with no RLS GUC set.
     const releases = await runWithTenant(TENANT, () =>
       db.transaction((tx) => tx.select().from(projectFundReleases).where(eq(projectFundReleases.id, REL_2))));
     expect(releases).toHaveLength(1);
-    expect(releases[0]?.status).toBe("approved");
+    expect(releases[0]?.status).toBe("pending");
     expect(releases[0]?.amountMinor).toBe(3000000n);
 
-    // approved event in outbox
+    // no approved event on creation — it fires only when a distinct checker approves
     const rows = await runWithTenant(TENANT, () =>
       db.transaction((tx) => tx.select().from(outboxMessages).where(eq(outboxMessages.tenantId, TENANT))));
     const types = rows.map((r) => r.eventType);
-    expect(types).toContain(EVENTS.fundReleaseApproved);
+    expect(types).not.toContain(EVENTS.fundReleaseApproved);
   });
 });
