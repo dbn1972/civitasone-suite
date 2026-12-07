@@ -29,7 +29,12 @@ export const tradeApplications = tradeSchema.table("trade_applications", {
   feeMinor: bigint("fee_minor", { mode: "bigint" }),
   feeCurrency: varchar("fee_currency", { length: 3 }).notNull().default("INR"),
   feePaid: boolean("fee_paid").notNull().default(false),
+  /** DEF-02: set ONLY from a finance.payment.confirmed event, never from client input. */
   feeTransactionId: varchar("fee_transaction_id", { length: 128 }),
+  /** DEF-02: unpaid | pending_confirmation | paid. `paid` is reachable only via confirmation. */
+  feePaymentStatus: varchar("fee_payment_status", { length: 24 }).notNull().default("unpaid"),
+  /** DEF-02: the reference the user typed - an unverified claim, never proof. */
+  feeClaimedRef: varchar("fee_claimed_ref", { length: 128 }),
   submittedAt: timestamp("submitted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

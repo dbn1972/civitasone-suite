@@ -25,8 +25,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockBbpsClaimReturning = vi.fn();
 const mockReceiptReturning = vi.fn();
 
+const mockInsertedValues: any[] = [];
 const mockInsert = vi.fn((_table: any) => ({
   values: (v: any) => {
+    mockInsertedValues.push(v);
     if (v && "entryType" in v) {
       // dcbEntries — no further chain call, awaited directly.
       return Promise.resolve(undefined);
@@ -35,16 +37,21 @@ const mockInsert = vi.fn((_table: any) => ({
       // receipts
       return { returning: mockReceiptReturning };
     }
-    if (v && v.status === "pending") {
+    if (v && v.status === "pending" && v.requestType === "fetch") {
       // fetchBill's bbps_transactions pending-row insert — awaited directly.
       return Promise.resolve(undefined);
     }
-    // payBill's bbps_transactions replay-protection claim (status: "success")
+    // payBill's bbps_transactions initiation claim (status: "pending", requestType "pay")
     return { onConflictDoNothing: () => ({ returning: mockBbpsClaimReturning }) };
   },
 }));
 
-const mockUpdateWhere = vi.fn().mockResolvedValue(undefined);
+const mockConfirmReturning = vi.fn().mockResolvedValue([]);
+const mockUpdateWhere = vi.fn(() => {
+  const p: any = Promise.resolve(undefined);
+  p.returning = mockConfirmReturning;
+  return p;
+});
 const mockUpdate = vi.fn(() => ({ set: () => ({ where: mockUpdateWhere }) }));
 
 const mockMarkProcessed = vi.fn().mockResolvedValue(true);
@@ -80,7 +87,7 @@ vi.mock("../src/shared/infra.js", () => ({
 }));
 
 vi.mock("../src/modules/bbps/schema.js", () => ({
-  bbpsTransactions: { id: "id", tenantId: "tenant_id", bbpsTxnId: "bbps_txn_id" },
+  bbpsTransactions: { id: "id", tenantId: "tenant_id", bbpsTxnId: "bbps_txn_id", status: "status", requestType: "request_type", amountMinor: "amount_minor" },
 }));
 
 vi.mock("../src/modules/collection/schema.js", () => ({
@@ -105,6 +112,7 @@ vi.mock("../src/modules/bbps/domain.js", () => ({
 
 vi.mock("../src/modules/bbps/repo.js", () => ({
   getDcbOutstandingTx: (...args: any[]) => mockGetDcbOutstanding(...args),
+  getOutstandingByAssesseeIdTx: vi.fn().mockResolvedValue(500000n),
 }));
 
 // ── Import under test ─────────────────────────────────────────────────────────
@@ -144,6 +152,7 @@ function buildMsg(overrides: Partial<any> = {}) {
 describe("BBPS Consumer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockInsertedValues.length = 0;
     mockGetDcbOutstanding.mockResolvedValue({
       assesseeId: "assessee-1",
       ownerName: "Test Owner",
@@ -188,7 +197,7 @@ describe("BBPS Consumer", () => {
   });
 
   describe("bbpsPayBill", () => {
-    it("claims the bbps_transaction row, inserts receipt + DCB entry, attaches the receipt, and enqueues events", async () => {
+    it("DEF-02: initiation records a PENDING row only - no receipt, no DCB entry, no receipt.captured event", async () => {
       const msg = buildMsg({
         payload: {
           assesseeIdentifier: "PROP-001",
@@ -200,26 +209,15 @@ describe("BBPS Consumer", () => {
       await handlers["revenue.bbps.pay_bill"]!(msg);
 
       expect(mockMarkProcessed).toHaveBeenCalledTimes(1);
-      // 3 inserts: bbps_transaction claim + receipt + DCB entry
-      expect(mockInsert).toHaveBeenCalledTimes(3);
+      // exactly ONE insert: the pending bbps_transaction claim
+      expect(mockInsert).toHaveBeenCalledTimes(1);
       expect(mockBbpsClaimReturning).toHaveBeenCalledTimes(1);
-      expect(mockReceiptReturning).toHaveBeenCalledTimes(1);
-      // receiptId gets attached back onto the claimed bbps_transaction row
-      expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
-      // 2 enqueue: receiptCaptured + audit
-      expect(mockEnqueue).toHaveBeenCalledTimes(2);
-      expect(mockEnqueue.mock.calls[0]![1].topic).toBe("revenue.receipt.captured");
-      expect(mockEnqueue.mock.calls[0]![1].payload).toMatchObject({
-        receiptId: "receipt-bbps-1",
-        assesseeId: "assessee-1",
-        bbpsTxnId: "BBPS-TXN-001",
-      });
-      expect(mockEnqueue.mock.calls[1]![1].topic).toBe("audit.event.record");
-      expect(mockEnqueue.mock.calls[1]![1].payload).toMatchObject({ outcome: "success" });
-
-      // Cache invalidation
-      expect(mockCacheInvalidate).toHaveBeenCalledWith("revenue:tenant-1:dcb:assessee-1");
-      expect(mockCacheInvalidate).toHaveBeenCalledWith("revenue:tenant-1:receipts:assessee-1");
+      expect(mockReceiptReturning).not.toHaveBeenCalled();
+      expect(mockInsertedValues.some((v) => "entryType" in v)).toBe(false);
+      expect(mockInsertedValues[0]).toMatchObject({ status: "pending", requestType: "pay" });
+      // only an audit event; NEVER the GL-bound receipt event
+      expect(mockEnqueue.mock.calls.some((c) => c[1].topic === "revenue.receipt.captured")).toBe(false);
+      expect(mockEnqueue.mock.calls[0]![1].payload).toMatchObject({ action: "pay_bill_initiated", outcome: "pending_confirmation" });
     });
 
     it("skips processing on duplicate messageId (idempotency)", async () => {
@@ -278,6 +276,44 @@ describe("BBPS Consumer", () => {
         outcome: "rejected_duplicate",
       });
       expect(mockEnqueue.mock.calls.some((c) => c[1].topic === "revenue.receipt.captured")).toBe(false);
+    });
+  });
+
+  describe("bbpsConfirmPayment (DEF-02: the only path that books money)", () => {
+    const confirmMsg = (over: Partial<any> = {}) => buildMsg({
+      messageId: "msg-confirm-1",
+      payload: { bbpsTxnId: "BBPS-TXN-001", gatewayRef: "GW-1", amountMinor: "200000", outcome: "success", ...over },
+    });
+
+    it("books receipt + DCB collection + receipt.captured against a matching pending pay row", async () => {
+      mockConfirmReturning.mockResolvedValueOnce([{ id: "bbps-txn-1", assesseeId: "assessee-1", channel: "bbps" }]);
+      await handlers["revenue.bbps.confirm_payment"]!(confirmMsg());
+      expect(mockReceiptReturning).toHaveBeenCalledTimes(1);
+      expect(mockInsertedValues.some((v) => v.entryType === "collection")).toBe(true);
+      expect(mockEnqueue.mock.calls.some((c) => c[1].topic === "revenue.receipt.captured")).toBe(true);
+    });
+
+    it("books NOTHING when no pending pay row matches (unknown txn, already settled, or amount differs)", async () => {
+      mockConfirmReturning.mockResolvedValueOnce([]);
+      await handlers["revenue.bbps.confirm_payment"]!(confirmMsg({ amountMinor: "1" }));
+      expect(mockReceiptReturning).not.toHaveBeenCalled();
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(mockEnqueue.mock.calls.some((c) => c[1].topic === "revenue.receipt.captured")).toBe(false);
+      expect(mockEnqueue.mock.calls[0]![1].payload).toMatchObject({ outcome: "rejected_no_matching_pending_payment" });
+    });
+
+    it("a gateway FAILED outcome marks the row failed and books nothing", async () => {
+      await handlers["revenue.bbps.confirm_payment"]!(confirmMsg({ outcome: "failed" }));
+      expect(mockReceiptReturning).not.toHaveBeenCalled();
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
+    });
+
+    it("is idempotent per messageId (redelivered callback books nothing twice)", async () => {
+      mockMarkProcessed.mockResolvedValueOnce(false);
+      await handlers["revenue.bbps.confirm_payment"]!(confirmMsg());
+      expect(mockReceiptReturning).not.toHaveBeenCalled();
+      expect(mockEnqueue).not.toHaveBeenCalled();
     });
   });
 });

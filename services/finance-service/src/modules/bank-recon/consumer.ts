@@ -4,6 +4,8 @@ import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import * as repo from "./repo.js";
+import { buildPaymentConfirmedPayload } from "@civitasone/events";
+import { EVENTS } from "../../topics.js";
 import { autoMatch, type StatementLine, type BookEntry } from "./domain.js";
 
 const log = pino({ name: "finance.bank-recon.consumer" });
@@ -76,7 +78,7 @@ export function registerBankReconConsumers(queue: Queue): void {
         .map((l) => ({ id: l.id, amountMinor: l.amountMinor, direction: "credit" as const, date: l.lineDate, reference: l.reference }));
 
       const paymentBooks: BookEntry[] = payments.map((pp) => ({ id: pp.id, amountMinor: pp.amountMinor, date: pp.date, reference: pp.reference }));
-      const challanBooks: BookEntry[] = challans.map((c) => ({ id: c.id, amountMinor: c.amountMinor, date: c.date, reference: c.reference }));
+      const challanBooks: BookEntry[] = challans.map((c) => ({ id: c.id, amountMinor: c.amountMinor, date: c.date, reference: c.reference, strictRef: Boolean(c.backLinked) }));
 
       const nearDays = p.nearDays ?? 3;
       const payPairs = autoMatch(debitLines, paymentBooks, nearDays);
@@ -90,10 +92,29 @@ export function registerBankReconConsumers(queue: Queue): void {
         matched += 1;
       }
       for (const pair of recPairs) {
+        // DEF-02: a challan with a municipal/vendor back-link is auto-confirmed ONLY
+        // on a reference match. An amount+date-only match could let a DIFFERENT
+        // payer's same-amount credit mark someone else's fee paid, so such a pair
+        // is left unreconciled for manual/officer reconciliation.
+        const conf = await repo.findChallanConfirmationTx(tx, msg.tenantId, pair.bookId);
+        if (conf && pair.basis !== "reference+amount") continue;
         const won = await repo.markChallanReconciled(tx, pair.bookId, pair.lineId);
         if (!won) continue;
         await repo.markLineMatched(tx, pair.lineId, "receipt", pair.bookId);
         matched += 1;
+        if (conf) {
+          const line = creditLines.find((l) => l.id === pair.lineId);
+          await enqueue(tx, {
+            topic: EVENTS.paymentConfirmed, eventType: EVENTS.paymentConfirmed,
+            tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+            payload: buildPaymentConfirmedPayload({
+              tenantId: msg.tenantId, challanId: conf.id, challanNo: conf.challanNo,
+              sourceService: conf.sourceService, sourceRef: conf.sourceRef,
+              amountMinor: conf.amountMinor, currency: conf.currency,
+              bankReference: line?.reference ?? null,
+            }),
+          });
+        }
       }
 
       await enqueue(tx, {

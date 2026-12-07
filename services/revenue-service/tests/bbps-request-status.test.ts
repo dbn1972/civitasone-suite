@@ -19,6 +19,7 @@ import { db, sqlClient } from "../src/shared/db.js";
 import { bbpsTransactions } from "../src/modules/bbps/schema.js";
 import { assessees } from "../src/modules/assessee/schema.js";
 import { dcbEntries } from "../src/modules/assessment/schema.js";
+import { receipts } from "../src/modules/collection/schema.js";
 import { outboxMessages } from "../src/shared/outbox.js";
 import { registerBbpsConsumers } from "../src/modules/bbps/consumer.js";
 import { findRequestByMessageId } from "../src/modules/bbps/repo.js";
@@ -47,6 +48,7 @@ async function clean() {
     db.transaction(async (tx) => {
       await tx.delete(outboxMessages).where(eq(outboxMessages.tenantId, TENANT));
       await tx.delete(bbpsTransactions).where(eq(bbpsTransactions.tenantId, TENANT));
+      await tx.delete(receipts).where(eq(receipts.tenantId, TENANT));
       await tx.delete(dcbEntries).where(eq(dcbEntries.tenantId, TENANT));
       await tx.delete(assessees).where(eq(assessees.tenantId, TENANT));
     }),
@@ -81,7 +83,7 @@ beforeEach(async () => { await clean(); await seed(); });
 afterAll(async () => { await clean(); await sqlClient.end(); });
 
 describe("BBPS request status read model (GAP-REVENUE-BBPS-02, real DB)", () => {
-  it("a successful pay-bill records a status row keyed by messageId with status=success and a receiptId", async () => {
+  it("DEF-02: a pay-bill records a PENDING status row keyed by messageId and books no receipt", async () => {
     const q = await startConsumers();
     const messageId = randomUUID();
     await q.publish(
@@ -94,10 +96,12 @@ describe("BBPS request status read model (GAP-REVENUE-BBPS-02, real DB)", () => 
 
     const req = await findRequestByMessageId(TENANT, messageId);
     expect(req).not.toBeNull();
-    expect(req!.status).toBe("success");
+    expect(req!.status).toBe("pending");
     expect(req!.messageId).toBe(messageId);
     expect(req!.requestType).toBe("pay");
-    expect(req!.receiptId).toBeTruthy();
+    expect(req!.receiptId).toBeNull();
+    const rc = await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(receipts).where(eq(receipts.tenantId, TENANT))));
+    expect(rc).toHaveLength(0);
 
     await q.stop();
   });
@@ -154,6 +158,67 @@ describe("BBPS request status read model (GAP-REVENUE-BBPS-02, real DB)", () => 
     expect(req!.requestType).toBe("fetch");
     expect(req!.messageId).toBe(messageId);
 
+    await q.stop();
+  });
+});
+
+describe("DEF-02: only a gateway confirmation books the payment (real DB)", () => {
+  const initiate = async (q: MemoryQueue, bbpsTxnId: string, amountMinor = "100000") => {
+    const messageId = randomUUID();
+    await q.publish(
+      COMMANDS.bbpsPayBill,
+      makeMsg(COMMANDS.bbpsPayBill, messageId, { assesseeIdentifier: IDENTIFIER, amountMinor, bbpsTxnId, channel: "online" }),
+    );
+    await q.drain();
+    return messageId;
+  };
+  const confirm = async (q: MemoryQueue, payload: Record<string, unknown>) => {
+    await q.publish(COMMANDS.bbpsConfirmPayment, makeMsg(COMMANDS.bbpsConfirmPayment, randomUUID(), payload));
+    await q.drain();
+  };
+  const receiptCount = async () =>
+    (await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(receipts).where(eq(receipts.tenantId, TENANT))))).length;
+
+  it("a made-up bbpsTxnId never books a receipt; the matching gateway confirmation then does, exactly once", async () => {
+    const q = await startConsumers();
+    const mid = await initiate(q, "TYPED-MADE-UP-REF");
+    expect((await findRequestByMessageId(TENANT, mid))!.status).toBe("pending");
+    expect(await receiptCount()).toBe(0);
+
+    await confirm(q, { bbpsTxnId: "TYPED-MADE-UP-REF", gatewayRef: "GW-OK-1", amountMinor: "100000", outcome: "success" });
+    const done = (await findRequestByMessageId(TENANT, mid))!;
+    expect(done.status).toBe("success");
+    expect(done.receiptId).toBeTruthy();
+    expect(await receiptCount()).toBe(1);
+
+    // a second (different-message) confirmation for the same txn must not book again
+    await confirm(q, { bbpsTxnId: "TYPED-MADE-UP-REF", gatewayRef: "GW-OK-1", amountMinor: "100000", outcome: "success" });
+    expect(await receiptCount()).toBe(1);
+    await q.stop();
+  });
+
+  it("a confirmation for a txn nobody initiated books nothing", async () => {
+    const q = await startConsumers();
+    await confirm(q, { bbpsTxnId: "NEVER-INITIATED", gatewayRef: "GW-X", amountMinor: "100000", outcome: "success" });
+    expect(await receiptCount()).toBe(0);
+    await q.stop();
+  });
+
+  it("a confirmation whose amount differs from the initiated amount books nothing and leaves the row pending", async () => {
+    const q = await startConsumers();
+    const mid = await initiate(q, "AMT-MISMATCH");
+    await confirm(q, { bbpsTxnId: "AMT-MISMATCH", gatewayRef: "GW-Y", amountMinor: "1", outcome: "success" });
+    expect(await receiptCount()).toBe(0);
+    expect((await findRequestByMessageId(TENANT, mid))!.status).toBe("pending");
+    await q.stop();
+  });
+
+  it("a gateway FAILED outcome marks the row failed and books nothing", async () => {
+    const q = await startConsumers();
+    const mid = await initiate(q, "GW-FAILED");
+    await confirm(q, { bbpsTxnId: "GW-FAILED", gatewayRef: "GW-Z", amountMinor: "100000", outcome: "failed" });
+    expect((await findRequestByMessageId(TENANT, mid))!.status).toBe("failed");
+    expect(await receiptCount()).toBe(0);
     await q.stop();
   });
 });

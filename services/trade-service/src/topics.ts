@@ -46,6 +46,9 @@ export const EVENTS = {
   renewalDecided: "trade.renewal.decided",
 } as const;
 
-export const CONSUMED_EVENTS = {} as const;
+export const CONSUMED_EVENTS = {
+  /** finance-service: money for a challan was actually received (DEF-02). */
+  paymentConfirmed: "finance.payment.confirmed",
+} as const;
 
 export const SERVICE = "trade";

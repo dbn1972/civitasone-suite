@@ -64,6 +64,12 @@ export const BILLING_WEBHOOK_PREFIX = "/api/v1/billing/webhooks";
 
 /** Carrier callbacks: passed through RAW (Twilio signs the form params); the carrier credential is the auth. */
 export const TELEPHONY_WEBHOOK_PREFIX = "/api/v1/telephony/webhooks";
+/**
+ * DEF-02: the BBPS gateway's server-to-server payment callback. EXACT path only (not the `/revenue`
+ * service prefix): revenue-service marks just this route config:{public:true} and authenticates it with
+ * an HMAC-SHA256 `x-bbps-signature` over the raw body, failing closed. Passed through RAW.
+ */
+export const BBPS_CALLBACK_PATH = "/api/v1/revenue/bbps/callback";
 export const PUBLIC_PREFIXES = [
   "/api/identity",
   "/api/v1/install",
@@ -109,6 +115,8 @@ export const PUBLIC_ROUTES: ReadonlyArray<{ method: string; path: string }> = [
   { method: "GET", path: "/api/v1/shop/permits/verify" },
   { method: "GET", path: "/api/v1/trade/licences/verify" },
   { method: "POST", path: "/api/v1/meetings/minutes/verify" },
+  // DEF-02: BBPS gateway payment callback; revenue-service verifies the HMAC signature (fails closed).
+  { method: "POST", path: BBPS_CALLBACK_PATH },
 ];
 
 /** Exact (method, canonical path) match against PUBLIC_ROUTES — no prefix matching, no wildcards. */

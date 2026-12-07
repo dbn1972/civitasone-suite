@@ -116,7 +116,10 @@ export async function applicationRoutes(app: FastifyInstance): Promise<void> {
     const existing = await repo.findById(id, ctx.tenantId);
     if (!existing) throw new HttpError(404, "APPLICATION_NOT_FOUND", "Application not found");
     if (existing.feePaid) throw new HttpError(409, "FEE_ALREADY_PAID", "Fee has already been paid");
-    return reply.code(202).send(await commands.recordFeePayment(ctx, id, body.transactionId));
+    // DEF-02: the typed reference is recorded as an unverified claim only; the fee
+    // becomes PAID solely on finance's payment-confirmed event.
+    const accepted = await commands.recordFeePayment(ctx, id, body.transactionId);
+    return reply.code(202).send({ ...accepted, feePaymentStatus: "pending_confirmation" });
   });
 
   // GAP-MUNICIPAL-SERVICEKEY-APPLICATIONS-DETAIL-02: application timeline/history
