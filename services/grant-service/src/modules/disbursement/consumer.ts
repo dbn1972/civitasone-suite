@@ -10,7 +10,8 @@ import * as repo from "./repo.js";
 import * as appRepo from "../application/repo.js";
 import * as schemeRepo from "../scheme/repo.js";
 import * as ucRepo from "../utilisation/repo.js";
-import { assertDisbursementWithinApproved, canRetryDisbursement, MAX_DISBURSEMENT_RETRIES, isSchemeReleasable, effectiveGrantStatus } from "./domain.js";
+import { assertDisbursementWithinApproved, canRetryDisbursement, MAX_DISBURSEMENT_RETRIES, isSchemeReleasable, effectiveGrantStatus, isRealRailReference, allowUnverifiedRailReference } from "./domain.js";
+import { eftFundContext } from "./fund-context.js";
 
 async function notifyDisbursementOutcome(
   tx: Parameters<typeof enqueue>[0],
@@ -81,7 +82,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
   queue.subscribe(COMMANDS.disbursementInitiate, async (msg) => {
     const p = msg.payload as {
       id: string; tenantId: string; installmentId: string;
-      mode: string; beneficiaryBankRef?: string; reason?: string; requireApproval?: boolean;
+      mode: string; beneficiaryBankRef?: string; reason?: string; requireApproval?: boolean; railReference?: string;
     };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
@@ -285,6 +286,8 @@ export function registerDisbursementConsumers(queue: Queue): void {
         amountMinor: installment.amountMinor,
         currency: installment.currency,
         mode: p.mode, pfmsTxnId,
+        // DEF-26: only an operator-supplied, real-looking reference (e.g. cheque number) is stored as the rail reference.
+        railReference: isRealRailReference(p.railReference, { id: p.id, pfmsTxnId }) ? p.railReference!.trim() : null,
         beneficiaryBankRef: p.beneficiaryBankRef ?? null,
         status: gated ? "pending_approval" : "initiated",
         eftEmitted: !gated,
@@ -300,6 +303,8 @@ export function registerDisbursementConsumers(queue: Queue): void {
         // Held for administrative approval — no payment, installment not yet disbursed.
         await audit(tx, msg, "disbursement_pending_approval", "grant_disbursement", p.id, "success", p.reason ? { reason: p.reason } : undefined);
       } else {
+        // DEF-26: the scheme/fund the release is booked against rides in the payment command.
+        const fundCtx = await eftFundContext(tx, installment.applicationId, p.tenantId);
         // Emit to finance-service for EFT payment — cannot call inside transaction (deadlock risk per CLAUDE.md §4)
         await enqueue(tx, {
           topic: "finance.payment.eft.initiate", eventType: "finance.payment.eft.initiate",
@@ -308,6 +313,8 @@ export function registerDisbursementConsumers(queue: Queue): void {
             disbursementId: p.id, installmentId: p.installmentId,
             amountMinor: installment.amountMinor.toString(), currency: installment.currency,
             pfmsTxnId, mode: p.mode,
+            ...fundCtx,
+            ...(p.railReference ? { railReference: p.railReference } : {}),
             // GAP-GRANTS-INSTALLMENTS-02: beneficiaryBankRef is now optional on
             // the disburse command (the UI sends `reason` instead), so it is
             // frequently undefined. The outbox payload is jsonb and the pg
@@ -325,7 +332,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
 
   // Consumed from finance-service: finance.payment.made → mark disbursement completed
   queue.subscribe(CONSUMED_EVENTS.financePaid, async (msg) => {
-    const p = msg.payload as { disbursementId?: string; pfmsTxnId?: string; outcome?: string };
+    const p = msg.payload as { disbursementId?: string; pfmsTxnId?: string; outcome?: string; railReference?: string; fundId?: string };
     if (!p.disbursementId && !p.pfmsTxnId) return;
     const isSuccess = p.outcome !== "failure";
     await db.transaction(async (tx) => {
@@ -345,6 +352,21 @@ export function registerDisbursementConsumers(queue: Queue): void {
         return;
       }
 
+      // DEF-26: "paid" needs a REAL rail reference (from finance's confirmation, or recorded on the disbursement). The
+      // PFMS-MOCK-/<mode>-<id> value this service generates is only a correlation key. Without one the disbursement stays
+      // `initiated` (visible, auditable) until grant.pfms.reconcile / a later confirmation supplies it. Sandbox deployments
+      // without a live rail opt in with GRANT_ALLOW_UNVERIFIED_RAIL_REF=true.
+      let railReference: string | null = null;
+      if (isSuccess) {
+        const candidate = [p.railReference, disbursement.railReference].find((r) => isRealRailReference(r, disbursement));
+        railReference = candidate ? candidate.trim() : (allowUnverifiedRailReference() ? (disbursement.pfmsTxnId ?? null) : null);
+        if (!railReference) {
+          await audit(tx, msg, "disbursement_awaiting_rail_reference", "grant_disbursement", disbursement.id, "failure",
+            { reason: "RAIL_REFERENCE_REQUIRED: payment confirmed without a real payment-rail reference" });
+          return;
+        }
+      }
+
       if (!isSuccess && canRetryDisbursement(disbursement.retryCount ?? 0)) {
         const nextRetry = (disbursement.retryCount ?? 0) + 1;
         await repo.updateDisbursement(tx, disbursement.id, {
@@ -355,6 +377,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
         });
         const installment = await repo.findInstallmentByIdTx(tx, disbursement.installmentId, disbursement.tenantId);
         if (installment) {
+          const fundCtx = await eftFundContext(tx, installment.applicationId, disbursement.tenantId);
           await enqueue(tx, {
             topic: "finance.payment.eft.initiate", eventType: "finance.payment.eft.initiate",
             tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
@@ -363,6 +386,8 @@ export function registerDisbursementConsumers(queue: Queue): void {
               amountMinor: installment.amountMinor.toString(), currency: installment.currency,
               pfmsTxnId: disbursement.pfmsTxnId, mode: disbursement.mode,
               beneficiaryBankRef: disbursement.beneficiaryBankRef,
+              ...fundCtx,
+              ...(disbursement.railReference ? { railReference: disbursement.railReference } : {}),
             },
           });
         }
@@ -375,6 +400,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
           status: "completed",
           disbursedAt: new Date(),
           failureReason: null,
+          railReference,
           updatedBy: msg.actorId,
         });
       } else {
@@ -392,7 +418,10 @@ export function registerDisbursementConsumers(queue: Queue): void {
       await enqueue(tx, {
         topic: eventTopic, eventType: eventTopic,
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-        payload: { disbursementId: disbursement.id, installmentId: disbursement.installmentId },
+        payload: {
+          disbursementId: disbursement.id, installmentId: disbursement.installmentId,
+          ...(isSuccess && railReference ? { railReference } : {}),
+        },
       });
       const installment = await repo.findInstallmentByIdTx(tx, disbursement.installmentId, disbursement.tenantId);
       if (installment) {
@@ -408,7 +437,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
   queue.subscribe(COMMANDS.pfmsReconcile, async (msg) => {
     const p = msg.payload as {
       tenantId: string;
-      records: Array<{ pfmsTxnId: string; status: string; rawResponse?: string }>;
+      records: Array<{ pfmsTxnId: string; status: string; rawResponse?: string; railReference?: string }>;
     };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
@@ -424,11 +453,23 @@ export function registerDisbursementConsumers(queue: Queue): void {
           continue;
         }
         const isSuccess = rec.status === "completed";
+        // DEF-26: a completed reconcile record must carry a real rail reference (or the disbursement already holds one).
+        let reconRail: string | null = null;
+        if (isSuccess) {
+          const candidate = [rec.railReference, disbursement.railReference].find((r) => isRealRailReference(r, disbursement));
+          reconRail = candidate ? candidate.trim() : (allowUnverifiedRailReference() ? rec.pfmsTxnId : null);
+          if (!reconRail) {
+            await audit(tx, msg, "pfms_reconcile_missing_rail_reference", "grant_disbursement", disbursement.id, "failure",
+              { reason: "RAIL_REFERENCE_REQUIRED: completed record carries no real payment-rail reference" });
+            continue;
+          }
+        }
         if (isSuccess) {
           await repo.updateDisbursement(tx, disbursement.id, {
             status: "completed",
             disbursedAt: new Date(),
             failureReason: null,
+            railReference: reconRail,
             updatedBy: msg.actorId,
           });
         } else {
@@ -444,7 +485,7 @@ export function registerDisbursementConsumers(queue: Queue): void {
         await enqueue(tx, {
           topic: eventTopic, eventType: eventTopic,
           tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-          payload: { disbursementId: disbursement.id, pfmsTxnId: rec.pfmsTxnId },
+          payload: { disbursementId: disbursement.id, pfmsTxnId: rec.pfmsTxnId, ...(reconRail ? { railReference: reconRail } : {}) },
         });
       }
       await audit(tx, msg, "pfms_reconcile", "grant_pfms_records", (msg.payload as { id?: string }).id ?? "batch");

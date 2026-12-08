@@ -91,7 +91,7 @@ export const MODULE_CATALOGUE: readonly CatalogueModule[] = [
     screens: ["Transfer Cycle", "Eligibility", "Preferences", "Allocation", "Movement Orders", "Relieving & Joining"], sortOrder: 118,
     services: ["smarttransfer-service"], gatewayKeys: ["smarttransfer"] },
   { id: "finance", name: "Finance / General Ledger", layer: 3, isCore: false, cluster: "finance",
-    hardDeps: ["config"], softDeps: ["payroll", "procurement", "grant", "billing", "citizen", "meeting", "revenue"],
+    hardDeps: ["config"], softDeps: ["payroll", "procurement", "grant", "billing", "citizen", "meeting", "revenue", "refund"],
     screens: ["General Ledger", "Vouchers"], sortOrder: 120,
     services: ["finance-service"], gatewayKeys: ["finance"] },
   { id: "payroll", name: "Payroll & Salary", layer: 3, isCore: false, cluster: "payroll",

@@ -173,6 +173,18 @@ export const CONSUMED_EVENTS = {
   revenueReceiptCaptured:   "revenue.receipt.captured",
   /** revenue-service: refund processed (GL reversal). */
   revenueRefundProcessed:   "revenue.refund.processed",
+  /** DEF-25: revenue-service demand raised -> receivable (accrual tenants). payload: { demandId, assesseeId, netMinor }. */
+  revenueDemandRaised:      "revenue.demand.raised",
+  /** DEF-25: revenue-service demand-to-demand adjustment applied (GL-neutral, audited). */
+  revenueAdjustmentApplied: "revenue.adjustment.applied",
+  /** DEF-25: revenue-service write-off approved -> Dr contra-revenue / Cr receivable. payload: { writeOffId, amountMinor }. */
+  revenueWriteOffApplied:   "revenue.write_off.applied",
+  /** DEF-25: revenue-service waiver approved -> Dr contra-revenue / Cr receivable. payload: { waiverId, demandId, amountMinor }. */
+  revenueWaiverApplied:     "revenue.waiver.applied",
+  /** DEF-24: refund-service payout completed -> Dr contra-revenue / Cr bank. */
+  refundDisbursementCompleted: "refund.disbursement.completed",
+  /** DEF-24: refund-service payout reversed -> opposite entry. */
+  refundDisbursementReversed:  "refund.disbursement.reversed",
   /** billing-service: SaaS invoice issued (revenue recognition). */
   billingInvoiceIssued:     "billing.invoice.issued",
   /** billing-service: SaaS invoice paid (cash receipt → GL). */

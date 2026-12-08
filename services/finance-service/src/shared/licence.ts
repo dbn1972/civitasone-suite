@@ -23,6 +23,12 @@ export const CROSS_MODULE_CONSUMERS: Readonly<Record<string, string>> = {
   "billing.invoice.paid": LICENCE_MODULE.finance,
   "citizen.receipt.issued": LICENCE_MODULE.finance,
   "citizen.refund.approved": LICENCE_MODULE.finance,
+  "refund.disbursement.completed": LICENCE_MODULE.finance,
+  "refund.disbursement.reversed": LICENCE_MODULE.finance,
+  "revenue.demand.raised": LICENCE_MODULE.finance,
+  "revenue.adjustment.applied": LICENCE_MODULE.finance,
+  "revenue.write_off.applied": LICENCE_MODULE.finance,
+  "revenue.waiver.applied": LICENCE_MODULE.finance,
   "meeting.decision.financial": LICENCE_MODULE.finance,
   "audit.para.pending_recovery": LICENCE_MODULE.finance,
 };

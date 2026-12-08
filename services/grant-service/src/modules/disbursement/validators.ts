@@ -29,6 +29,9 @@ export const disburseBody = z.object({
   // WITHOUT paying; the eOffice approval emits the single EFT (approval before
   // payment). Default false preserves the legacy immediate-pay behaviour.
   requireApproval:    z.boolean().optional().default(false),
+  // DEF-26: an optional rail reference already known at release (e.g. the cheque number). Never invented server-side:
+  // DBT/RTGS UTRs and PFMS transaction ids arrive later (finance.payment.made / grant.pfms.reconcile).
+  railReference:      z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/, "railReference must be a bank/PFMS reference").optional(),
 });
 export type DisburseBody = z.infer<typeof disburseBody>;
 
@@ -37,6 +40,8 @@ export const pfmsReconcileBody = z.object({
     pfmsTxnId:   z.string().min(1),
     status:      z.enum(["completed", "failed"]),
     rawResponse: z.string().optional(),
+    // DEF-26: required (and checked) before a "completed" record marks the disbursement paid.
+    railReference: z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/).optional(),
   })).min(1),
 });
 export type PfmsReconcileBody = z.infer<typeof pfmsReconcileBody>;

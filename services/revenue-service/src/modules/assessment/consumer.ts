@@ -163,6 +163,9 @@ export function registerAssessmentConsumers(queue: Queue): void {
           assessmentId: assessment!.id,
           demandId: demand!.id,
           assesseeId,
+          rateHeadId,
+          financialYear,
+          dueDate,
           netMinor: computeResult.net.toString(),
         },
       });

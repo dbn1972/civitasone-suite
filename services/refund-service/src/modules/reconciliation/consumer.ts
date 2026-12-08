@@ -161,6 +161,8 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         return false;
       }
       const disb = await repo.findByIdTx(tx, p.id, msg.tenantId);
+      // DEF-24: what finance needs to book the payout (amount, currency, which request / original receipt it refunds).
+      let ledgerFacts: Record<string, string> = {};
       if (disb) {
         // RACE-1: completing a disbursement moves the request from
         // "processing" to "refunded" -- guarded the same way.
@@ -182,6 +184,16 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         // inside this already-open tx is safe. Deliberately no
         // bankAccountDetails in `variables` — see cross-events.ts.
         const request = await reqRepo.findByIdTx(tx, disb.requestId, msg.tenantId);
+        ledgerFacts = {
+          requestId: disb.requestId,
+          amountMinor: disb.disbursedAmountMinor.toString(),
+          currency: disb.currency,
+          ...(request ? {
+            requestNumber: request.requestNumber,
+            originalServiceType: request.originalServiceType,
+            originalTransactionRef: request.originalTransactionRef,
+          } : {}),
+        };
         if (request) {
           await emitMunicipalNotification(tx, ctxOf(msg), {
             eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
@@ -204,7 +216,8 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         tenantId: msg.tenantId,
         actorId: msg.actorId,
         correlationId: msg.correlationId,
-        payload: { disbursementId: p.id, disbursementRef: p.disbursementRef },
+        // DEF-24: finance-service consumes this to post the payout (Dr contra-revenue / Cr bank).
+        payload: { disbursementId: p.id, disbursementRef: p.disbursementRef, ...ledgerFacts },
       });
       await writeAudit(tx, ctxOf(msg), {
         action: "disbursement.complete",
@@ -351,8 +364,28 @@ export function registerReconciliationConsumers(rawQueue: Queue): void {
         throw new RaceLost();
       }
       requestId = pre.requestId;
-      // No outbox event on purpose: a finance reversal needs an outbound-payment contract that does not
-      // exist yet (see shared/cross-events.ts); the reversal is recorded in the audit trail and on the rows.
+      // DEF-24: the payout was booked by finance on refund.disbursement.completed; the reversal publishes the fact so
+      // finance posts the opposite entry (the money is back in the treasury).
+      const reversedRequest = await reqRepo.findByIdTx(tx, pre.requestId, msg.tenantId);
+      await enqueue(tx, {
+        topic: EVENTS.disbursementReversed,
+        eventType: EVENTS.disbursementReversed,
+        tenantId: msg.tenantId,
+        actorId: msg.actorId,
+        correlationId: msg.correlationId,
+        payload: {
+          disbursementId: p.id,
+          requestId: pre.requestId,
+          amountMinor: pre.disbursedAmountMinor.toString(),
+          currency: pre.currency,
+          reason: p.reason,
+          ...(reversedRequest ? {
+            requestNumber: reversedRequest.requestNumber,
+            originalServiceType: reversedRequest.originalServiceType,
+            originalTransactionRef: reversedRequest.originalTransactionRef,
+          } : {}),
+        },
+      });
       await writeAudit(tx, ctxOf(msg), {
         action: "disbursement.reverse",
         resourceType: "refund_disbursement",

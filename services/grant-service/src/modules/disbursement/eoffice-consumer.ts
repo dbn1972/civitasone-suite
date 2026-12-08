@@ -7,6 +7,7 @@ import { CONSUMED_EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as appRepo from "../application/repo.js";
 import * as schemeRepo from "../scheme/repo.js";
+import { eftFundContext } from "./fund-context.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -49,6 +50,8 @@ export function registerEOfficeDecisionConsumers(queue: Queue): void {
         // R14: emit the payout NOW (approval precedes payment). Guard on
         // eft_emitted so an already-paid (legacy) disbursement is never re-paid.
         if (!disbursement.eftEmitted) {
+          const installment = await repo.findInstallmentByIdTx(tx, disbursement.installmentId, msg.tenantId);
+          const fundCtx = installment ? await eftFundContext(tx, installment.applicationId, msg.tenantId) : {};
           await enqueue(tx, {
             topic: "finance.payment.eft.initiate", eventType: "finance.payment.eft.initiate",
             tenantId: msg.tenantId, actorId: cb.decidedBy, correlationId: msg.correlationId,
@@ -57,6 +60,8 @@ export function registerEOfficeDecisionConsumers(queue: Queue): void {
               amountMinor: disbursement.amountMinor.toString(), currency: disbursement.currency,
               pfmsTxnId: disbursement.pfmsTxnId, mode: disbursement.mode,
               beneficiaryBankRef: disbursement.beneficiaryBankRef ?? undefined,
+              ...fundCtx,
+              ...(disbursement.railReference ? { railReference: disbursement.railReference } : {}),
             },
           });
           await repo.updateInstallment(tx, disbursement.installmentId, { status: "disbursed", updatedBy: cb.decidedBy });

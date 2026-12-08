@@ -20,6 +20,8 @@ export const createSchemeBody = z.object({
   reportingFrequencyDays: z.number().int().positive().optional(),
   sector:                 z.enum(SCHEME_SECTORS).optional(),
   description:            z.string().trim().max(2000).optional(),
+  /** DEF-26: finance fund the scheme's releases post to (omit = the tenant's GENERAL fund). */
+  fundId:                 z.string().uuid().optional(),
 });
 export type CreateSchemeBody = z.infer<typeof createSchemeBody>;
 
@@ -33,6 +35,7 @@ export const updateSchemeBody = z.object({
   reportingFrequencyDays: z.number().int().positive().optional(),
   sector:                 z.enum(SCHEME_SECTORS).optional(),
   description:            z.string().trim().max(2000).optional(),
+  fundId:                 z.string().uuid().optional(),
 }).refine(
   (body) => Object.keys(body).length > 0,
   { message: "at least one field must be provided to update" }

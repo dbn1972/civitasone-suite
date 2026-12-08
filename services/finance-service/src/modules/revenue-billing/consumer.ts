@@ -17,6 +17,9 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, CONSUMED_EVENTS } from "../../topics.js";
 import { pino } from "pino";
 import { todayIST } from "../../shared/ist-date.js";
+import { loadSettingsTx } from "../approvals/repo.js";
+import { clearAccruedTx } from "../revenue-gl/receivable-ledger.js";
+import { receiptLines } from "../revenue-gl/posting.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 const log = pino({ name: "finance:revenue-billing-consumer" });
@@ -39,6 +42,7 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
     const p = msg.payload as {
       receiptId: string;
       assesseeId?: string;
+      demandId?: string;
       headId?: string;
       amountMinor: string | number;
       currency?: string;
@@ -52,6 +56,21 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
 
+      // DEF-25: on an accrual tenant the part of the receipt that settles receivable finance actually ACCRUED (the demand
+      // has a gl.finance_ar_ledger row) credits 1300; anything else (cash basis, a demand raised before accrual posting
+      // began, a basis switch) keeps crediting income, so revenue is neither double-counted nor left unrecognised. A
+      // receipt naming a demand clears that demand; one naming only the assessee (BBPS pays across all demands) clears
+      // the assessee's accrued demands oldest-first.
+      const accrual = (p.demandId || p.assesseeId)
+        ? (await loadSettingsTx(tx as unknown as Parameters<typeof loadSettingsTx>[0], msg.tenantId)).accountingBasis === "accrual"
+        : false;
+      const cleared = accrual
+        ? await clearAccruedTx(tx as unknown as Parameters<typeof clearAccruedTx>[0], msg.tenantId, { amount, demandId: p.demandId, assesseeId: p.assesseeId })
+        : 0n;
+      const lines = receiptLines(amount, cleared, p.headId ?? REVENUE_INCOME, p.receiptId).map((l) => ({
+        accountCode: l.accountCode, debitMinor: BigInt(l.debitMinor).toString(), creditMinor: BigInt(l.creditMinor).toString(), narration: l.narration,
+      }));
+
       await enqueue(tx, {
         topic: COMMANDS.journalPost,
         eventType: COMMANDS.journalPost,
@@ -64,10 +83,7 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
           voucherNo: `RCV/${p.receiptId.slice(0, 8).toUpperCase()}`,
           type: "revenue_receipt",
           postingDate: p.receiptDate ?? todayIST(),
-          lines: [
-            { accountCode: REVENUE_CASH, debitMinor: amount.toString(), creditMinor: "0", narration: `Revenue receipt ${p.receiptId}` },
-            { accountCode: p.headId ?? REVENUE_INCOME, debitMinor: "0", creditMinor: amount.toString(), narration: `Revenue income ${p.receiptId}` },
-          ],
+          lines,
         },
       });
 

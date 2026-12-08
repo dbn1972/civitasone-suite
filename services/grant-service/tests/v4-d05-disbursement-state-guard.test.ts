@@ -117,7 +117,7 @@ describe("V4-D-05 -- disbursement result events respect the state machine", () =
     const q = await boot();
     const { disb } = await paidDisbursement(q);
     const txn = `PFMS-MOCK-${disb}`;
-    await send(q, COMMANDS.pfmsReconcile, { tenantId: TENANT, records: [{ pfmsTxnId: txn, status: "completed" }] });
+    await send(q, COMMANDS.pfmsReconcile, { tenantId: TENANT, records: [{ pfmsTxnId: txn, status: "completed", railReference: "PFMS2026000123456" }] });
     expect(await statusOf(disb)).toBe("completed");
     await send(q, COMMANDS.pfmsReconcile, { tenantId: TENANT, records: [{ pfmsTxnId: txn, status: "failed" }] });
     await q.stop();
@@ -129,7 +129,7 @@ describe("V4-D-05 -- disbursement result events respect the state machine", () =
   it("a re-sent PFMS reconcile 'completed' does not re-emit the completed event", async () => {
     const q = await boot();
     const { disb } = await paidDisbursement(q);
-    const rec = { tenantId: TENANT, records: [{ pfmsTxnId: `PFMS-MOCK-${disb}`, status: "completed" }] };
+    const rec = { tenantId: TENANT, records: [{ pfmsTxnId: `PFMS-MOCK-${disb}`, status: "completed", railReference: "PFMS2026000123456" }] };
     await send(q, COMMANDS.pfmsReconcile, rec);
     await send(q, COMMANDS.pfmsReconcile, rec);
     await q.stop();
@@ -168,7 +168,7 @@ describe("V4-D-05 -- disbursement result events respect the state machine", () =
     await send(q, CONSUMED_EVENTS.financePaid, { disbursementId: disb, outcome: "failure" });
     expect(await statusOf(disb)).toBe("initiated");
     expect(await eventCount("finance.payment.eft.initiate")).toBe(eftBefore + 1);
-    await send(q, CONSUMED_EVENTS.financePaid, { disbursementId: disb, outcome: "success" });
+    await send(q, CONSUMED_EVENTS.financePaid, { disbursementId: disb, outcome: "success", railReference: "SBIN526123456789" });
     await q.stop();
 
     expect(await statusOf(disb)).toBe("completed");
