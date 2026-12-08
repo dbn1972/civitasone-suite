@@ -49,7 +49,7 @@ async function stepUp(): Promise<string> {
   expect(r.statusCode).toBe(200);
   return (r.json() as { stepUpToken: string }).stepUpToken;
 }
-const pay = (headers: Record<string, string>) => app.inject({ method: "POST", url: "/identity/gov/bbps/pay-bill", headers, payload: PAY });
+const pay = (headers: Record<string, string>) => app.inject({ method: "POST", url: "/identity/gov/bbps/pay-bill", headers: { "x-device-id": DEVICE, ...headers }, payload: PAY });
 
 describe("DEF-23: step-up token persisted + validated", () => {
   it("issues a token that is stored HASHED with a short TTL", async () => {
@@ -80,6 +80,27 @@ describe("DEF-23: step-up token persisted + validated", () => {
     const r = await pay({ ...bearer(), "x-step-up-token": token });
     expect(r.statusCode).not.toBe(401);
     expect([503, 202, 200]).toContain(r.statusCode);
+  });
+
+  it("REJECTS a token presented from a different device, or with no x-device-id", async () => {
+    const token = await stepUp();
+    const other = await pay({ ...bearer(), "x-step-up-token": token, "x-device-id": randomUUID() });
+    expect(other.statusCode).toBe(401);
+    const bad = await pay({ ...bearer(), "x-step-up-token": token, "x-device-id": "not-a-uuid" });
+    expect(bad.statusCode).toBe(401);
+    const noDev = await app.inject({ method: "POST", url: "/identity/gov/bbps/pay-bill", headers: { ...bearer(), "x-step-up-token": token }, payload: PAY });
+    expect(noDev.statusCode).toBe(401);
+  });
+
+  it("issuing a new token reaps the user's expired tokens", async () => {
+    const stale = randomUUID();
+    const past = Date.now() - 60_000;
+    await runWithTenant(T, () => db.transaction((tx) => tx.insert(stepUpTokens).values({
+      id: randomUUID(), tenantId: T, userId: USER, deviceId: DEVICE, tokenHash: sha(stale), createdAt: new Date(past - 300_000), expiresAt: new Date(past),
+    })));
+    await stepUp();
+    const rows = await runWithTenant(T, () => db.transaction((tx) => tx.select().from(stepUpTokens).where(eq(stepUpTokens.tokenHash, sha(stale)))));
+    expect(rows).toHaveLength(0);
   });
 
   it("REJECTS an expired token", async () => {

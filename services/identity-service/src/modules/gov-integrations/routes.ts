@@ -26,7 +26,9 @@ const KEY_ENV: Record<Provider, string> = { UIDAI: "UIDAI_API_KEY", GSTN: "GSTN_
 const URL_ENV: Record<Provider, string> = { UIDAI: "UIDAI_API_URL", GSTN: "GSTN_API_URL", NIC: "NIC_API_URL", UMANG: "UMANG_API_URL", BBPS: "BBPS_API_URL", DIGILOCKER: "DIGILOCKER_API_URL" };
 
 export function sandboxMode(): boolean {
-  return process.env.GOV_ADAPTER_MODE === "sandbox" && process.env.NODE_ENV !== "production";
+  // Fail-safe: sandbox only when NODE_ENV is EXPLICITLY a non-production value (unset/empty/production => refused).
+  const env = process.env.NODE_ENV?.trim();
+  return process.env.GOV_ADAPTER_MODE === "sandbox" && !!env && env !== "production";
 }
 
 type Call = {

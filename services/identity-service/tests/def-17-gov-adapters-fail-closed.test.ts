@@ -93,6 +93,10 @@ describe("DEF-17: gov adapters fail closed", () => {
     expect(sandboxMode()).toBe(true);
     process.env.NODE_ENV = "production";
     expect(sandboxMode()).toBe(false);
+    delete process.env.NODE_ENV;
+    expect(sandboxMode()).toBe(false); // unset NODE_ENV must also refuse sandbox
+    process.env.NODE_ENV = "";
+    expect(sandboxMode()).toBe(false);
   });
 
   it("GSTN verify and Aadhaar otp-init also never fabricate success from a key alone", async () => {

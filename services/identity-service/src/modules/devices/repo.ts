@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
-import { eq, and, gt, asc, desc, or, isNull } from "drizzle-orm";
+import { eq, and, gt, lt, asc, desc, or, isNull } from "drizzle-orm";
 import { db, scopedRead} from "../../shared/db.js";
 import { registeredDevices, mailboxCursors, entityChangelog, processedMutations, stepUpTokens } from "./schema.js";
 
@@ -18,7 +18,9 @@ export function mintTrustToken(deviceId: string, userId: string): string {
 /**
  * FQ12-SEC: device trust tokens are bearer secrets used only for comparison,
  * so only their SHA-256 is persisted. The token is a 256-bit HMAC output
- * (mintTrustToken), so an unsalted digest is not brute-forceable.
+ * (mintTrustToken), so an unsalted digest is not brute-forceable. Step-up tokens
+ * (issueStepUpToken) are 122-bit random UUIDs, short-lived (5 min) and single-purpose,
+ * which is likewise enough entropy for an unsalted digest.
  */
 export function hashTrustToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
@@ -259,15 +261,20 @@ export async function issueStepUpToken(tenantId: string, userId: string, deviceI
   const now = Date.now();
   const expiresAt = new Date(now + STEP_UP_TTL_MS);
   // db.transaction sets the app.tenant_id GUC (RLS WITH CHECK is forced on this table); a bare db.insert would not.
-  await db.transaction((tx) => tx.insert(stepUpTokens).values({ id: randomUUID(), tenantId, userId, deviceId, tokenHash: hashTrustToken(token), createdAt: new Date(now), expiresAt }));
+  await db.transaction(async (tx) => {
+    // Cheap reaper: drop this user's already-expired tokens on every issue.
+    await tx.delete(stepUpTokens).where(and(eq(stepUpTokens.tenantId, tenantId), eq(stepUpTokens.userId, userId), lt(stepUpTokens.expiresAt, new Date(now))));
+    await tx.insert(stepUpTokens).values({ id: randomUUID(), tenantId, userId, deviceId, tokenHash: hashTrustToken(token), createdAt: new Date(now), expiresAt });
+  });
   return { token, expiresAt };
 }
 
-/** True only if the presented token was issued by us to THIS tenant+user and has not expired. */
-export async function validateStepUpToken(tenantId: string, userId: string, presented: string | null | undefined): Promise<boolean> {
+/** True only if the presented token was issued by us to THIS tenant+user+device and has not expired. */
+export async function validateStepUpToken(tenantId: string, userId: string, deviceId: string | null | undefined, presented: string | null | undefined): Promise<boolean> {
+  if (typeof deviceId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(deviceId)) return false;
   if (typeof presented !== "string" || presented.length < 8 || presented.length > 128) return false;
   const rows = await scopedRead((tx) => tx.select().from(stepUpTokens).where(and(
-    eq(stepUpTokens.tenantId, tenantId), eq(stepUpTokens.userId, userId),
+    eq(stepUpTokens.tenantId, tenantId), eq(stepUpTokens.userId, userId), eq(stepUpTokens.deviceId, deviceId),
     eq(stepUpTokens.tokenHash, hashTrustToken(presented)), gt(stepUpTokens.expiresAt, new Date()),
   )).limit(1));
   return rows.length === 1;
