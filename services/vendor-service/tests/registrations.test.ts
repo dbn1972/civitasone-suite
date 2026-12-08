@@ -34,7 +34,7 @@ async function createRegistration(): Promise<{ id: string }> {
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
     payload: {
       vendorName: "Priya's Chaat Stall",
-      vendorAadhaar: "123456789012",
+      aadhaarConsent: true, vendorAadhaar: "123456789012",
       vendorPhone: "9876543210",
       category: "food",
       preferredZone: "Zone 4",

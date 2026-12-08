@@ -74,6 +74,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
         zone: p.zone,
         spotNumber: p.spotNumber,
         verificationCode,
+        ownerUserId: reg.ownerUserId,
         // Only reachable with a CONFIRMED payment (guard above).
         feePaid: true,
         feeTransactionId: reg.feeTransactionId,

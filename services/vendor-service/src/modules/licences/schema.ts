@@ -18,6 +18,8 @@ export const vendorLicences = vendorSchema.table("vendor_licences", {
   feeTransactionId: varchar("fee_transaction_id", { length: 128 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // DEF-21: copied from the registration owner at issue time.
+  ownerUserId: uuid("owner_user_id").notNull(),
   createdBy: uuid("created_by").notNull(),
   updatedBy: uuid("updated_by").notNull(),
   version: integer("version").notNull().default(1),

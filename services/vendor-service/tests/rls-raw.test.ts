@@ -70,7 +70,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "RLS Raw Test", vendorAadhaar: "123456789022", vendorPhone: "9876577777", category: "food" },
+      payload: { vendorName: "RLS Raw Test", aadhaarConsent: true, vendorAadhaar: "123456789022", vendorPhone: "9876577777", category: "food" },
     });
     const id = (create.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${id}`, headers: hdr() })).statusCode === 200);
@@ -87,7 +87,7 @@ describe("RLS — raw unfiltered query proof (bypasses app-level tenant filters)
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "RLS Raw Licence Test", vendorAadhaar: "123456789023", vendorPhone: "9876577778", category: "food" },
+      payload: { vendorName: "RLS Raw Licence Test", aadhaarConsent: true, vendorAadhaar: "123456789023", vendorPhone: "9876577778", category: "food" },
     });
     const regId = (create.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);

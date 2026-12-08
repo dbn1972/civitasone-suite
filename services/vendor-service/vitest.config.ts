@@ -22,6 +22,8 @@ export default defineConfig({
       JWT_ALGORITHM: "HS256",
       JWT_SECRET: "test_secret_for_civitasone_32chr",
       QUEUE_DRIVER: "memory",
+      // DEF-10: test-only key for the Aadhaar enc:v2 envelope (no real secret).
+      PII_ENC_KEY: "vendor-test-pii-key-not-for-prod-0123",
       CACHE_DRIVER: "memory",
       // Same convention as every other DB-backed service's vitest config
       // (e.g. services/animal-service/vitest.config.ts,

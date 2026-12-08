@@ -37,3 +37,15 @@ export async function requirePermissionKey(ctx: RequestContext, permissionKey: s
     throw err;
   }
 }
+
+const OWNER_BYPASS_ROLES = ["vendor_admin", "super_admin"];
+
+/**
+ * DEF-21: owner scope for reads. Admin roles see every record in the tenant;
+ * any other vendor-role caller is confined to records whose owner_user_id is
+ * their own token user id (default-deny). Returns the owner id to filter on
+ * in SQL, or undefined for an unrestricted admin read.
+ */
+export function ownerScope(ctx: RequestContext): string | undefined {
+  return hasAnyRole(ctx, OWNER_BYPASS_ROLES) ? undefined : ctx.actorId;
+}

@@ -474,6 +474,17 @@ const FINANCE_PII_KEY = piiKey("FINANCE_PII_KEY", "finance", "finance-service");
 // prod. Rotating it requires PII_ENC_KEYRING to keep old ciphertext readable.
 const PAYROLL_PII_KEY = piiKey("PAYROLL_PII_KEY", "payroll", "payroll-service");
 
+// vendor-service seals street-vendor Aadhaar (DEF-10) with the fleet enc:v2 envelope,
+// read from the generic PII_ENC_KEY. A missing key must not stop the ecosystem loading:
+// POST /v1/vendor/registrations then answers 503 ENCRYPTION_UNAVAILABLE (fail closed).
+const VENDOR_PII_ENV = (() => {
+  try {
+    return { PII_ENC_KEY: piiKey("VENDOR_PII_KEY", "vendor", "vendor-service") };
+  } catch (e) {
+    return {};
+  }
+})();
+
 // refund-service seals the disbursement bank account number (UAT g3 #6) with the
 // fleet PII envelope, read from the generic `PII_ENC_KEY`. Like ADMIN_PII_ENV, a
 // missing key must NOT stop the whole ecosystem loading: refund-service then has
@@ -754,7 +765,7 @@ module.exports = {
     worker("shop",          "shop_svc",          "civitas_shop"),
     worker("swm",           "swm_svc",           "civitas_swm"),
     worker("trade",         "trade_svc",         "civitas_trade"),
-    worker("vendor",        "vendor_svc",        "civitas_vendor"),
+    worker("vendor",        "vendor_svc",        "civitas_vendor", { ...VENDOR_PII_ENV }),
 
     // Gateway catalogue CQRS — mutations publish gateway.catalogue.*; worker applies.
     worker("gateway",      "gateway_svc",      "civitas_gateway", {}, "dist/worker.js", { graceful: true }), // PERF-003
@@ -858,7 +869,7 @@ module.exports = {
     svc("shop",          3060, "shop_svc",          "civitas_shop", {}, { graceful: true }), // PERF-015
     svc("swm",           3079, "swm_svc",           "civitas_swm", {}, { graceful: true }), // PERF-015
     svc("trade",         3070, "trade_svc",         "civitas_trade", {}, { graceful: true }), // PERF-015
-    svc("vendor",        3074, "vendor_svc",        "civitas_vendor", {}, { graceful: true }), // PERF-015
+    svc("vendor",        3074, "vendor_svc",        "civitas_vendor", { ...VENDOR_PII_ENV }, { graceful: true }), // PERF-015
 
     // ── SmartTransfer OS (ST-M01-12) ────────────────────────────────────────────
     // New workforce-movement service. GATEWAY_ADMIN_URL is where the in-service

@@ -33,7 +33,7 @@ async function draftRegistration(aadhaar: string): Promise<string> {
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "Withdrawal Test Vendor", vendorAadhaar: aadhaar, vendorPhone: "9876500222", category: "service" },
+    payload: { vendorName: "Withdrawal Test Vendor", aadhaarConsent: true, vendorAadhaar: aadhaar, vendorPhone: "9876500222", category: "service" },
   });
   const id = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${id}`, headers: hdr() })).statusCode === 200);

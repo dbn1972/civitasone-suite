@@ -180,7 +180,7 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
         id: registrationId,
         tenantId: TENANT,
         vendorName: "Ramesh Street Foods",
-        vendorAadhaar: "123456789012",
+        aadhaarConsent: true, vendorAadhaar: "123456789012",
         vendorPhone: "9876543210",
         category: "food",
       }),

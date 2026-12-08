@@ -35,7 +35,7 @@ async function submittedRegistration(aadhaar: string): Promise<string> {
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "Committee Decision Vendor", vendorAadhaar: aadhaar, vendorPhone: "9876500111", category: "non_food" },
+    payload: { vendorName: "Committee Decision Vendor", aadhaarConsent: true, vendorAadhaar: aadhaar, vendorPhone: "9876500111", category: "non_food" },
   });
   const id = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${id}`, headers: hdr() })).statusCode === 200);

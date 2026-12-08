@@ -43,7 +43,7 @@ async function activeLicence(): Promise<string> {
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "Lifecycle Test Vendor", vendorAadhaar: "123456789066", vendorPhone: "9876533333", category: "food" },
+    payload: { vendorName: "Lifecycle Test Vendor", aadhaarConsent: true, vendorAadhaar: "123456789066", vendorPhone: "9876533333", category: "food" },
   });
   const regId = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
