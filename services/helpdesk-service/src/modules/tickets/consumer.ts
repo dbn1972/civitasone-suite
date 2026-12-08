@@ -227,7 +227,7 @@ export function registerTicketConsumers(rawQueue: Queue): void {
         });
         openedId = id;
         if (created) {
-          await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, subject, source, sourceRef }, "create", id);
+          await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, id, sourceRefId: id, subject, source, sourceRef }, "create", id);
         }
       });
       if (openedId) {
@@ -269,7 +269,7 @@ export function registerTicketConsumers(rawQueue: Queue): void {
         ticketNo,
         slaPolicyId,
       });
-      await emit(tx, msg, EVENTS.ticketCreated, { ticketId, subject: p.subject, ticketType: p.ticketType ?? null, ticketNo, channel: p.channel ?? null }, "create", ticketId);
+      await emit(tx, msg, EVENTS.ticketCreated, { ticketId, id: ticketId, sourceRefId: ticketId, subject: p.subject, ticketType: p.ticketType ?? null, ticketNo, channel: p.channel ?? null }, "create", ticketId);
     });
     const row = await repo.findById(ticketId, msg.tenantId);
     if (row) await cache.put(keyFor(msg.tenantId, ticketId), row);
@@ -606,7 +606,7 @@ export function registerTicketConsumers(rawQueue: Queue): void {
       });
       openedId = id;
       if (created) {
-        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, subject: `Missed call callback — ${callId}`, source: SOURCE.telephony, sourceRef: callId }, "create", id);
+        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, id, sourceRefId: id, subject: `Missed call callback — ${callId}`, source: SOURCE.telephony, sourceRef: callId }, "create", id);
       }
     });
     if (openedId) {
@@ -640,7 +640,7 @@ export function registerTicketConsumers(rawQueue: Queue): void {
       });
       openedId = id;
       if (created) {
-        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, subject, source: SOURCE.crm, sourceRef: caseId }, "create", id);
+        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: id, id, sourceRefId: id, subject, source: SOURCE.crm, sourceRef: caseId }, "create", id);
       }
     });
     if (openedId) {
@@ -683,7 +683,7 @@ export function registerTicketConsumers(rawQueue: Queue): void {
       openedId = res.id;
       created = res.created;
       if (created) {
-        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: res.id, subject: p.subject, source: SOURCE.emailInbox, sourceRef: p.conversationId }, "create", res.id);
+        await emit(tx, msg, EVENTS.ticketCreated, { ticketId: res.id, id: res.id, sourceRefId: res.id, subject: p.subject, source: SOURCE.emailInbox, sourceRef: p.conversationId }, "create", res.id);
       }
     });
     if (openedId) {
@@ -785,7 +785,7 @@ export function registerCitizenRequestConsumer(rawQueue: Queue): void {
         createdBy: p.citizenId ?? msg.actorId,
         updatedBy: msg.actorId,
       });
-      await enqueue(tx, { topic: EVENTS.ticketCreated, eventType: EVENTS.ticketCreated, tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { ticketId: id, source: "citizen", requestId: p.requestId } });
+      await enqueue(tx, { topic: EVENTS.ticketCreated, eventType: EVENTS.ticketCreated, tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { ticketId: id, id, sourceRefId: id, subject: p.subject ?? "Citizen Service Request", source: "citizen", requestId: p.requestId } });
     });
   });
 }

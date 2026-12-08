@@ -4,6 +4,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { registerCaseTx } from "./repo.js";
 import { auditFailedCreate } from "../../shared/numbers.js";
 import { caseDeviations } from "./schema.js";
+import { COMMANDS, CONSUMED_EVENTS } from "../../topics.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -19,24 +20,27 @@ const AUDIT_TOPIC = "audit.event.record";
  * workflow_svc is NOBYPASSRLS, so a GUC-less insert is rejected.
  */
 interface DomainCaseEvent {
-  id?: string; tenantId?: string; title?: string; subject?: string; name?: string;
+  id?: string; caseId?: string; ticketId?: string; tenantId?: string; title?: string; subject?: string; name?: string;
   caseType?: string; type?: string; priority?: string;
   sourceRefId?: string; metadata?: Record<string, unknown>;
 }
 
-const REGISTRATION_MAP: Array<{ topic: string; sourceService: string; defaultType: string }> = [
-  { topic: "workflow.case.create", sourceService: "workflow", defaultType: "generic" },
-  { topic: "court.case.created", sourceService: "court", defaultType: "court_case" },
-  { topic: "legal.matter.created", sourceService: "legal", defaultType: "legal_matter" },
-  { topic: "helpdesk.ticket.created", sourceService: "helpdesk", defaultType: "ticket" },
-  { topic: "citizen.request.created", sourceService: "citizen", defaultType: "service_request" },
+// Topics come from THIS service's own topics map (never a bare literal / imported symbol) so the
+// CI event-contract analyzer can resolve them: a typo or a rename in the emitting service (DEF-16:
+// workflow listened for a court "created" topic while court-service emits "registered") is then a dead-subscription failure, not silent.
+export const REGISTRATION_MAP: ReadonlyArray<{ topic: string; sourceService: string; defaultType: string }> = [
+  { topic: COMMANDS.createCase, sourceService: "workflow", defaultType: "generic" },
+  { topic: CONSUMED_EVENTS.courtCaseRegistered, sourceService: "court", defaultType: "court_case" },
+  { topic: CONSUMED_EVENTS.legalMatterCreated, sourceService: "legal", defaultType: "legal_matter" },
+  { topic: CONSUMED_EVENTS.helpdeskTicketCreated, sourceService: "helpdesk", defaultType: "ticket" },
+  { topic: CONSUMED_EVENTS.citizenRequestCreated, sourceService: "citizen", defaultType: "service_request" },
 ];
 
 export function registerCaseRegistryConsumers(q: Queue): void {
   for (const m of REGISTRATION_MAP) {
     q.subscribe(m.topic, async (msg: CommandEnvelope<DomainCaseEvent>) => {
       const p = msg.payload;
-      const sourceRefId = p.sourceRefId ?? p.id;
+      const sourceRefId = p.sourceRefId ?? p.id ?? p.caseId ?? p.ticketId;
       if (!sourceRefId) return;
       await db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;

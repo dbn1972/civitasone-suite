@@ -104,7 +104,13 @@ export function registerCaseRegistryConsumers(
         tenantId: msg.tenantId,
         actorId: msg.actorId,
         correlationId: msg.correlationId,
-        payload: { caseId: p.id, cnrNumber, courtId: p.courtId, status: initialStatus },
+        // DEF-16: workflow-service's case registry consumes this topic and reads
+        // `sourceRefId`/`id` + `title`; `caseId` is kept for the other consumers.
+        payload: {
+          caseId: p.id, id: p.id, sourceRefId: p.id, title: p.title,
+          cnrNumber, courtId: p.courtId, status: initialStatus,
+          metadata: { cnrNumber, courtId: p.courtId, caseType: p.caseType },
+        },
       });
 
       await audit(tx, msg, "register", "court_case", p.id);

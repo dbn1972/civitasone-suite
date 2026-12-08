@@ -99,10 +99,10 @@ describe("FLOW 3 — Citizen request → Ticket (ORPHANED)", () => {
     expect(phantom.length).toBe(0);
   });
 
-  it("FINDING: no service emits citizen.request.created (notification's subscription is dead)", () => {
+  it("DEF-33: citizen-service now declares + emits citizen.request.created (service-request intake); the grievance path still does not", () => {
     expect(NOTIF_CONSUMED.citizenRequestCreated).toBe("citizen.request.created");
-    const citizenTopics = [...Object.values(CIT_COMMANDS), ...Object.values(CIT_EVENTS)] as string[];
-    expect(citizenTopics).not.toContain("citizen.request.created");
+    expect(CIT_EVENTS.requestCreated).toBe("citizen.request.created");
+    expect(HD_CONSUMES.citizenRequestCreated).toBe("citizen.request.created");
   });
 
   it("(B) CONSUME: helpdesk subscribes to NO citizen topic (only telephony/crm/ml)", () => {

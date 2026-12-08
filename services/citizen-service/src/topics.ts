@@ -140,6 +140,8 @@ export const EVENTS = {
   appealDecided:          "citizen.appeal.decided",
   // COMP-002 -- generic citizen service-request portal
   serviceRequestSubmitted:      "citizen.service_request.submitted",
+  /** DEF-33: canonical "request created" fact. payload: { id, requestId, sourceRefId, tenantId, citizenId, subject, title, category }. Consumed by workflow (case registry), helpdesk (linked ticket), notification (acknowledgement). */
+  requestCreated:               "citizen.request.created",
   serviceRequestStatusChanged:  "citizen.service_request.status_changed",
 } as const;
 
