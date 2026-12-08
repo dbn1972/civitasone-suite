@@ -293,25 +293,24 @@ async function proxyHandler(
   if (!isPublic) {
     const hdrs = req.headers as Record<string, string | undefined>;
     const jwtPayload = (req as FastifyRequest & { jwtPayload?: CivitasJwtPayload }).jwtPayload;
-    let verifiedTid: string | undefined = jwtPayload?.tid || undefined;
-    if (
-      !verifiedTid &&
-      (req as FastifyRequest & { apiKeyAuthenticated?: boolean }).apiKeyAuthenticated
-    ) {
-      verifiedTid = hdrs["x-tenant-id"] || undefined;
-    }
-    if (!verifiedTid && !jwtPayload) {
-      const auth = req.headers["authorization"];
-      if (auth && auth.toLowerCase().startsWith("bearer ")) {
+    const apiKeyAuthenticated = (req as FastifyRequest & { apiKeyAuthenticated?: boolean }).apiKeyAuthenticated === true;
+    if (!apiKeyAuthenticated) {
+      // Verified-only derivation. Branches use ONLY server-set state (jwtPayload / apiKeyAuthenticated);
+      // the only request-derived input is the bearer token, which is handed to verifyJwt and
+      // contributes nothing unless it verifies. (api-key requests already carry the key record's tenant.)
+      let verifiedTid: string | undefined = jwtPayload?.tid;
+      if (jwtPayload === undefined) {
         try {
-          verifiedTid = (await verifyJwt(auth.slice(7))).tid || undefined;
+          const claims = await verifyJwt(String(req.headers["authorization"] ?? "").replace(/^bearer\s+/i, ""));
+          verifiedTid = claims.tid;
         } catch {
-          verifiedTid = undefined; // unverifiable token -> no tenant
+          verifiedTid = undefined; // missing/unverifiable token -> no tenant
         }
       }
+      // x-tenant-id is only ever OVERWRITTEN with the verified value, or removed.
+      delete hdrs["x-tenant-id"];
+      if (verifiedTid) hdrs["x-tenant-id"] = verifiedTid;
     }
-    if (verifiedTid) hdrs["x-tenant-id"] = verifiedTid;
-    else delete hdrs["x-tenant-id"];
   }
 
   // V-01: Module-guard enforcement — reject requests for disabled modules before proxying.
