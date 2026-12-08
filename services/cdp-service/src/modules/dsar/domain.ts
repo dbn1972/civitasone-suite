@@ -26,3 +26,8 @@ export function isCompletable(status: string): boolean {
 export function requiresDownstreamPurge(requestType: string): boolean {
   return requestType === "erasure" || requestType === "rectification";
 }
+
+/** Only an erasure request destroys the profile's data; it is the one type that must be verified before it can be reported done. */
+export function requiresErasure(requestType: string): boolean {
+  return requestType === "erasure";
+}

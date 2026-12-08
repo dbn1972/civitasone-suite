@@ -42,6 +42,19 @@ export const EVENTS = {
 /** Inbound events consumed from other services. */
 export const INBOUND = {} as const;
 
+/**
+ * Cross-service events this service consumes (resolved by the contract analyzer from
+ * this map, so every subscribe below goes through it).
+ */
+export const CONSUMED_EVENTS = {
+  /**
+   * DEF-04: cdp-service erased a data principal (DPDP erasure).
+   * Payload: { dsarId, profileId, erasedAt }. Every row keyed to `profileId` is purged
+   * (modules/enrolments/erasure-consumer.ts). Idempotent: a re-delivery finds nothing.
+   */
+  profileErased: "cdp.profile.erased",
+} as const;
+
 /** Audit sink consumed by audit-service. */
 export const AUDIT_TOPIC = "audit.event.record";
 

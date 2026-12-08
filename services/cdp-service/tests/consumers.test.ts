@@ -35,12 +35,18 @@ const H = vi.hoisted(() => ({
   activationInsertMock: vi.fn(),
   activationRefreshMock: vi.fn(),
   dsarFindByIdMock: vi.fn(),
+  dsarFindByIdTxMock: vi.fn(),
+  dsarCompleteMock: vi.fn(),
   dsarStartMock: vi.fn(),
   dsarInsertMock: vi.fn(),
   deviceDeleteMock: vi.fn(),
   identityFindByHashTxMock: vi.fn(),
   identityInsertMock: vi.fn(),
   identityDeleteMock: vi.fn(),
+  scopeMock: vi.fn(),
+  eraseMock: vi.fn(),
+  residueMock: vi.fn(),
+  scrubMock: vi.fn(),
 }));
 
 vi.mock("../src/shared/db.js", () => ({
@@ -114,7 +120,8 @@ vi.mock("../src/modules/activations/repo.js", () => ({
 vi.mock("../src/modules/dsar/repo.js", () => ({
   findById: (...a: unknown[]) => H.dsarFindByIdMock(...a),
   listByTenant: vi.fn(),
-  complete: vi.fn(),
+  findByIdTx: (...a: unknown[]) => H.dsarFindByIdTxMock(...a),
+  complete: (...a: unknown[]) => H.dsarCompleteMock(...a),
   startProcessing: (...a: unknown[]) => H.dsarStartMock(...a),
   insert: (...a: unknown[]) => H.dsarInsertMock(...a),
   toView: (r: Record<string, unknown>) => r,
@@ -142,10 +149,17 @@ vi.mock("../src/modules/identity/repo.js", () => ({
   toView: (r: Record<string, unknown>) => r,
 }));
 
+vi.mock("../src/modules/dsar/erasure-repo.js", () => ({
+  resolveScope: (...a: unknown[]) => H.scopeMock(...a),
+  erasePersonalData: (...a: unknown[]) => H.eraseMock(...a),
+  countResidue: (...a: unknown[]) => H.residueMock(...a),
+  scrubRequestFreeText: (...a: unknown[]) => H.scrubMock(...a),
+}));
+
 const { handleIngestEventBatch } = await import("../src/modules/events/consumer.js");
 const { handleComputeSegment } = await import("../src/modules/segments/consumer.js");
 const { handleActivateSegment } = await import("../src/modules/activations/consumer.js");
-const { handleRaiseDsar } = await import("../src/modules/dsar/consumer.js");
+const { handleRaiseDsar, handleCompleteDsar } = await import("../src/modules/dsar/consumer.js");
 
 function envelope(payload: unknown, messageId = "10000000-0000-4000-8000-000000000001"): CommandEnvelope<unknown> {
   return {
@@ -217,6 +231,9 @@ beforeEach(() => {
   H.identityFindByHashTxMock.mockResolvedValue([]);
   H.identityInsertMock.mockResolvedValue(undefined);
   H.identityDeleteMock.mockResolvedValue(4);
+  H.scopeMock.mockResolvedValue([PROFILE_ID]);
+  H.eraseMock.mockResolvedValue({ events: 5, nameKeys: 1, scores: 1, visitors: 0, mergeCandidates: 0, profilesAnonymised: 1 });
+  H.residueMock.mockResolvedValue(0);
 });
 
 describe("cdp.event.ingest_batch consumer (CDP-003)", () => {
@@ -393,7 +410,23 @@ describe("cdp.dsar.raise consumer (CDP-011)", () => {
     expect(H.deviceDeleteMock).toHaveBeenCalledWith({}, PROFILE_ID, TENANT);
     expect(H.identityDeleteMock).toHaveBeenCalledWith({}, PROFILE_ID, TENANT);
     expect(H.membershipDeleteMock).toHaveBeenCalledWith({}, PROFILE_ID, TENANT);
-    expect(enqueuedTopics()).toEqual(["cdp.dsar.raised", "cdp.dsar.in_progress", "audit.event.record"]);
+    // DEF-04: the profile row + event store are erased too, and downstream is told.
+    expect(H.eraseMock).toHaveBeenCalledWith({}, [PROFILE_ID], TENANT);
+    expect(enqueuedTopics()).toEqual([
+      "cdp.dsar.raised", "cdp.profile.erased", "cdp.dsar.in_progress", "audit.event.record",
+    ]);
+    const erased = H.enqueueMock.mock.calls.map((c) => c[1] as { topic: string; payload: Record<string, unknown> })
+      .find((e) => e.topic === "cdp.profile.erased")!;
+    expect(erased.payload).toMatchObject({ dsarId: DSAR_ID, profileId: PROFILE_ID });
+  });
+
+  it("erasure also purges every profile in scope (merged-in profiles, anonymous shells)", async () => {
+    const LOSER = "bbbbbbbb-2222-4000-8000-000000000002";
+    H.scopeMock.mockResolvedValue([PROFILE_ID, LOSER]);
+    await handleRaiseDsar(envelope(payload));
+    expect(H.deviceDeleteMock).toHaveBeenCalledWith({}, LOSER, TENANT);
+    expect(H.identityDeleteMock).toHaveBeenCalledWith({}, LOSER, TENANT);
+    expect(H.eraseMock).toHaveBeenCalledWith({}, [PROFILE_ID, LOSER], TENANT);
   });
 
   it("idempotency — the same messageId twice purges exactly once", async () => {
@@ -409,6 +442,8 @@ describe("cdp.dsar.raise consumer (CDP-011)", () => {
     expect(H.membershipDeleteMock).toHaveBeenCalledOnce();
     expect(H.deviceDeleteMock).not.toHaveBeenCalled();
     expect(H.identityDeleteMock).not.toHaveBeenCalled();
+    expect(H.eraseMock).not.toHaveBeenCalled();
+    expect(enqueuedTopics()).not.toContain("cdp.profile.erased");
   });
 
   it("access destroys nothing — it is a read-only disclosure", async () => {
@@ -417,6 +452,7 @@ describe("cdp.dsar.raise consumer (CDP-011)", () => {
     expect(H.deviceDeleteMock).not.toHaveBeenCalled();
     expect(H.identityDeleteMock).not.toHaveBeenCalled();
     expect(H.membershipDeleteMock).not.toHaveBeenCalled();
+    expect(H.eraseMock).not.toHaveBeenCalled();
   });
 
   it("an optimistic-lock miss purges nothing after insert", async () => {
@@ -429,5 +465,46 @@ describe("cdp.dsar.raise consumer (CDP-011)", () => {
   it("a malformed payload is skipped without throwing", async () => {
     await expect(handleRaiseDsar(envelope({ dsarId: DSAR_ID }))).resolves.toBeUndefined();
     expect(H.dsarInsertMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("cdp.dsar.complete consumer — erasure is verified before it is reported done (DEF-04)", () => {
+  const MSG = { dsarId: DSAR_ID, version: 2 };
+  const erasureRow = { id: DSAR_ID, profileId: PROFILE_ID, requestType: "erasure", status: "in_progress", version: 2 };
+
+  beforeEach(() => {
+    H.dsarFindByIdTxMock.mockResolvedValue(erasureRow);
+    H.dsarCompleteMock.mockResolvedValue(true);
+  });
+
+  it("sweeps, verifies zero residue, then discharges and re-notifies downstream", async () => {
+    await handleCompleteDsar(envelope(MSG));
+    expect(H.eraseMock).toHaveBeenCalledWith({}, [PROFILE_ID], TENANT);
+    expect(H.residueMock).toHaveBeenCalledWith({}, [PROFILE_ID], TENANT);
+    expect(H.scrubMock).toHaveBeenCalledWith({}, DSAR_ID, TENANT);
+    expect(H.dsarCompleteMock).toHaveBeenCalledOnce();
+    expect(enqueuedTopics()).toEqual(["cdp.profile.erased", "cdp.dsar.completed", "audit.event.record"]);
+  });
+
+  it("refuses to report completed while data remains: throws so the transaction rolls back", async () => {
+    H.residueMock.mockResolvedValue(3);
+    await expect(handleCompleteDsar(envelope(MSG))).rejects.toThrow(/erasure verification failed, 3 row/);
+    expect(enqueuedTopics()).not.toContain("cdp.dsar.completed");
+    expect(H.scrubMock).not.toHaveBeenCalled();
+  });
+
+  it("an access request is discharged with no erasure sweep", async () => {
+    H.dsarFindByIdTxMock.mockResolvedValue({ ...erasureRow, requestType: "access" });
+    await handleCompleteDsar(envelope(MSG));
+    expect(H.eraseMock).not.toHaveBeenCalled();
+    expect(H.residueMock).not.toHaveBeenCalled();
+    expect(enqueuedTopics()).toEqual(["cdp.dsar.completed", "audit.event.record"]);
+  });
+
+  it("a lost optimistic lock erases and notifies nothing", async () => {
+    H.dsarCompleteMock.mockResolvedValue(false);
+    await handleCompleteDsar(envelope(MSG));
+    expect(H.eraseMock).not.toHaveBeenCalled();
+    expect(enqueuedTopics()).toEqual([]);
   });
 });
