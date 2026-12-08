@@ -629,6 +629,19 @@ export async function enterpriseRoutes(app: FastifyInstance): Promise<void> {
     })) });
   });
 
+  // DEF-35: the amount workflow's authority check applies to a disposal approval = the asset's BOOK VALUE (what
+  // writing it off removes from the books; proceeds can be 0). Read by workflow-service over the internal boundary.
+  app.get("/v1/assets/pending-disposals/:id/amount", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ["asset_admin", "super_admin", "finance_officer"]);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const pending = await repo.findPendingDisposal(id, ctx.tenantId);
+    if (!pending) throw new HttpError(404, "NOT_FOUND", "pending disposal not found");
+    const asset = await registerRepo.findAssetById(pending.assetId, ctx.tenantId);
+    if (!asset) throw new HttpError(404, "NOT_FOUND", "asset not found");
+    return reply.send({ data: { id: pending.id, assetId: pending.assetId, amountMinor: minorString(asset.bookValue) } });
+  });
+
   // G13: Impairment history for an asset
   app.get("/v1/assets/assets/:id/impairments", async (req, reply) => {
     const ctx = resolveContext(req);

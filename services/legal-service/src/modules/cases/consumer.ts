@@ -3,7 +3,7 @@ import type { Queue } from "@civitasone/queue";
 import { db } from "../../shared/db.js";
 import { invalidateItemAndLists } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
-import { COMMANDS } from "../../topics.js";
+import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import { assertCanDispose } from "./domain.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
@@ -73,6 +73,16 @@ export function registerCaseConsumers(rawQueue: Queue): void {
           });
         }
       }
+      // DEF-33: workflow's case registry subscribed to legal.matter.created but nothing emitted it.
+      await enqueue(tx, {
+        topic: EVENTS.matterCreated, eventType: EVENTS.matterCreated,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: {
+          id: p.id, sourceRefId: p.id, caseId: p.id, tenantId: p.tenantId,
+          title: p.title, caseNo: p.caseNo, court: p.court, caseTypeId: p.caseTypeId ?? null,
+          metadata: { caseNo: p.caseNo, court: p.court },
+        },
+      });
       await audit(tx, msg, "create", "case", p.id);
     });
     // queries.ts's listCases() reads through a separate plural "cases"

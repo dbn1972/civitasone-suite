@@ -42,6 +42,8 @@ export const COMMANDS = {
 } as const;
 
 export const EVENTS = {
+  /** DEF-33: a legal matter (case) was created. payload: { id, sourceRefId, caseId, title, caseNo, court, caseTypeId }. Consumed by workflow's case registry. */
+  matterCreated:          "legal.matter.created",
   caseDateSet:            "legal.case.date_set",
   contractReviewCleared:  "legal.contract_review.cleared",
   opinionIssued:          "legal.opinion.issued",

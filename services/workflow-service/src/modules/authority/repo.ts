@@ -104,6 +104,17 @@ export async function listByTenant(tenantId: string, limit = 100, offset = 0): P
 }
 
 /** All ACTIVE limits for a tenant (the pool the domain resolves against). */
+/**
+ * Same pool, read through the caller's OPEN transaction. The task-completion
+ * consumer holds the instance row lock, so it must not open a second
+ * (nested) db.transaction()/scopedRead on the same pool (pool-exhaustion deadlock).
+ */
+export async function activeLimitsTx(tx: Pick<typeof db, "select">, tenantId: string): Promise<AuthorityLimit[]> {
+  const rows = await tx.select().from(authorityLimits)
+    .where(and(eq(authorityLimits.tenantId, tenantId), eq(authorityLimits.status, "active")));
+  return rows.map(toDomain);
+}
+
 export async function activeLimits(tenantId: string): Promise<AuthorityLimit[]> {
   const rows = await scopedRead((tx) => tx.select().from(authorityLimits)
     .where(and(eq(authorityLimits.tenantId, tenantId), eq(authorityLimits.status, "active"))));

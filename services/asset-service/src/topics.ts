@@ -89,6 +89,8 @@ export const EVENTS = {
 export const CONSUMED = {
   grnAccepted: "procurement.grn.accepted",
   assetDisposeApproved: "asset.dispose.approve",
+  /** DEF-31: workflow rejected the disposal task -> the staged pending disposal is cancelled. payload: { pendingId, tenantId, rejectedBy, reason }. */
+  assetDisposeRejected: "asset.dispose.reject",
 } as const;
 
 /** Topics consumed from other services (cross-service stitching). */

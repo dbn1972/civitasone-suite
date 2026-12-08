@@ -188,6 +188,8 @@ export function registerCatalogueConsumers(rawQueue: Queue): void {
       });
       await event(tx as Tx, msg, EVENTS.ticketCreated, {
         ticketId: p.ticketId,
+        id: p.ticketId,
+        sourceRefId: p.ticketId,
         subject: `${p.offeringName} — service request`,
         source: "catalogue",
         sourceRef: p.requestId,

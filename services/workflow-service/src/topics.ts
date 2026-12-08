@@ -142,6 +142,9 @@ export const DISPATCH = {
   fileReject: "estab.file.reject",
   fileLevelApproved: "estab.file.level_approved",
   assetDisposeApprove: "asset.dispose.approve",
+  // DEF-31: a rejected payroll_run / asset_disposal task must reject the owning record too.
+  payrollRunReject: "payroll.run.reject",
+  assetDisposeReject: "asset.dispose.reject",
 } as const;
 
 export const SERVICE = "workflow";
@@ -153,4 +156,13 @@ export const CONSUMED_EVENTS = {
   tenantCreated: "tenant.tenant.created",
   /** identity-service: a role assignment was revoked from a user (payload: roleId, userId). */
   identityRoleRevoked: "identity.rbac.role.revoked",
+  // CAP-031 / DEF-16, DEF-33: case-registry sources. Each is the owning service's own "created" fact.
+  /** court-service: a case was registered (payload carries caseId/id/sourceRefId/title). */
+  courtCaseRegistered: "court.case.registered",
+  /** legal-service: a legal matter (case) was created. */
+  legalMatterCreated: "legal.matter.created",
+  /** helpdesk-service: a ticket was created (payload carries ticketId/id/sourceRefId/subject). */
+  helpdeskTicketCreated: "helpdesk.ticket.created",
+  /** citizen-service: a citizen service request was created. */
+  citizenRequestCreated: "citizen.request.created",
 } as const;

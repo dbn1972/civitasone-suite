@@ -68,4 +68,28 @@ export function registerEnterpriseConsumers(rawQueue: Queue): void {
       log.error({ err, messageId: msg.messageId, type: CONSUMED.assetDisposeApproved }, "Consumer processing failed");
     }
   });
+
+  // DEF-31: workflow rejected the asset_disposal task. Cancel the staged disposal (workflow_status is CHECK-constrained
+  // to pending/approved/completed/cancelled -- the same terminal state the eOffice path uses) so it can no longer be
+  // approved/effected, and audit it with the rejection reason. Errors propagate (retry -> dead-letter): a swallowed failure here would leave
+  // the disposal pending after the instance closed "rejected" -- the exact defect being fixed.
+  queue.subscribe(CONSUMED.assetDisposeRejected, async (msg) => {
+    const p = msg.payload as { pendingId: string; tenantId: string; rejectedBy: string; reason?: string };
+    if (p.tenantId !== msg.tenantId) return;
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const pending = await pendingRepo.findPendingDisposalTx(tx, p.pendingId, p.tenantId);
+      // Unknown / already completed or cancelled: nothing to undo (idempotent).
+      if (!pending || pending.workflowStatus !== "pending") return;
+      await pendingRepo.updatePendingDisposal(tx, pending.id, "cancelled");
+      await enqueue(tx, {
+        topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
+        tenantId: msg.tenantId, actorId: p.rejectedBy ?? msg.actorId, correlationId: msg.correlationId,
+        payload: {
+          service: "asset", action: "workflow_dispose_reject", resourceType: "asset", resourceId: pending.assetId,
+          outcome: "success", newValue: { pendingDisposalId: pending.id, reason: p.reason ?? null },
+        },
+      });
+    });
+  });
 }

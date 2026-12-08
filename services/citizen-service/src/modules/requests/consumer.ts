@@ -38,6 +38,16 @@ export function registerServiceRequestConsumers(rawQueue: Queue): void {
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
         payload: { id: p.id, tenantId: p.tenantId, citizenId: p.citizenId, category: p.category ?? "general", subject: p.subject },
       });
+      // DEF-33: the topic workflow's case registry, helpdesk and notification all subscribe to had no emitter.
+      // `id`/`sourceRefId` is what the registry reads; `requestId` is what helpdesk reads.
+      await enqueue(tx, {
+        topic: EVENTS.requestCreated, eventType: EVENTS.requestCreated,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: {
+          id: p.id, requestId: p.id, sourceRefId: p.id, tenantId: p.tenantId, citizenId: p.citizenId,
+          subject: p.subject, title: p.subject, category: p.category ?? "general",
+        },
+      });
       await audit(tx, msg, "create", "citizen_service_request", p.id);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "service_request", p.id));
