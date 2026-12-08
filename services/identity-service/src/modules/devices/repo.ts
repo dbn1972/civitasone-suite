@@ -1,7 +1,7 @@
-import { randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
+import { randomUUID, randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
 import { eq, and, gt, asc, desc, or, isNull } from "drizzle-orm";
 import { db, scopedRead} from "../../shared/db.js";
-import { registeredDevices, mailboxCursors, entityChangelog, processedMutations } from "./schema.js";
+import { registeredDevices, mailboxCursors, entityChangelog, processedMutations, stepUpTokens } from "./schema.js";
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select">;
 
@@ -248,4 +248,27 @@ export async function recordProcessedMutation(
     resultSeq: entry.resultSeq != null ? BigInt(entry.resultSeq) : null,
     reason: entry.reason ?? null,
   });
+}
+
+// ---- DEF-23: step-up tokens (persisted, short TTL, validated at guarded routes) ----
+export const STEP_UP_TTL_MS = 5 * 60 * 1000;
+
+/** Mint + persist a step-up token. Only its SHA-256 is stored; the token is returned to the caller once. */
+export async function issueStepUpToken(tenantId: string, userId: string, deviceId: string): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomUUID();
+  const now = Date.now();
+  const expiresAt = new Date(now + STEP_UP_TTL_MS);
+  // db.transaction sets the app.tenant_id GUC (RLS WITH CHECK is forced on this table); a bare db.insert would not.
+  await db.transaction((tx) => tx.insert(stepUpTokens).values({ id: randomUUID(), tenantId, userId, deviceId, tokenHash: hashTrustToken(token), createdAt: new Date(now), expiresAt }));
+  return { token, expiresAt };
+}
+
+/** True only if the presented token was issued by us to THIS tenant+user and has not expired. */
+export async function validateStepUpToken(tenantId: string, userId: string, presented: string | null | undefined): Promise<boolean> {
+  if (typeof presented !== "string" || presented.length < 8 || presented.length > 128) return false;
+  const rows = await scopedRead((tx) => tx.select().from(stepUpTokens).where(and(
+    eq(stepUpTokens.tenantId, tenantId), eq(stepUpTokens.userId, userId),
+    eq(stepUpTokens.tokenHash, hashTrustToken(presented)), gt(stepUpTokens.expiresAt, new Date()),
+  )).limit(1));
+  return rows.length === 1;
 }
