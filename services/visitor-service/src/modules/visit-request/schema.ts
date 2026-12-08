@@ -59,6 +59,8 @@ export const visitRequests = visitorSchema.table("visit_requests", {
   updatedBy: uuid("updated_by").notNull(),
   version: integer("version").notNull().default(1),
   erasureRequestedAt: timestamp("erasure_requested_at", { withTimezone: true }),
+  // DEF-22: set when the biometric/face photo blob was deleted post-check-out (migration 0021).
+  photoPurgedAt: timestamp("photo_purged_at", { withTimezone: true }),
 });
 
 export type VisitRequestRow = typeof visitRequests.$inferSelect;

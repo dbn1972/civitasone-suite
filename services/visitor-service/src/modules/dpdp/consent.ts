@@ -16,6 +16,17 @@ import type { DrizzleTx } from "../../shared/outbox.js";
 import { enqueue, enqueueMany } from "../../shared/outbox.js";
 import { consentLog, piiAccessLog } from "./schema.js";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * DEF-13: consent_log is append-only and NOT PII-protected, so visitor_ref must be an opaque
+ * reference (a visit-request / tracking UUID). Anything else (a phone, an email, a name) is refused
+ * so PII can never be written there again.
+ */
+export function isOpaqueVisitorRef(ref: string): boolean {
+  return UUID_RE.test(ref);
+}
+
 /**
  * Requirement 18.1 / 18.5: Record explicit consent before storing visitor PII.
  *
@@ -34,6 +45,9 @@ export async function logConsent(
   dataCollected: string[] = [],
   retentionDays = 365,
 ): Promise<void> {
+  if (!isOpaqueVisitorRef(visitorRef)) {
+    throw new Error("logConsent: visitorRef must be an opaque UUID reference, never PII (DEF-13)");
+  }
   await tx.insert(consentLog).values({
     id: randomUUID(),
     tenantId,

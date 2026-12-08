@@ -18,6 +18,8 @@ import { COMMANDS } from "../../topics.js";
 export type Accepted = { id: string; status: string; correlationId: string };
 
 export interface VisitRequestCreateInput {
+  /** DEF-13: pre-generated visit-request id so the route can key the consent_log row on it (opaque ref). */
+  id?: string;
   locationId: string;
   visitorName: string;
   visitorPhone: string;
@@ -42,7 +44,7 @@ export interface VisitRequestCreateInput {
  * this — a rejected/blocked visitor never reaches this publisher.
  */
 export async function visitRequestCreate(ctx: RequestContext, input: VisitRequestCreateInput): Promise<Accepted> {
-  const id = randomUUID();
+  const id = input.id ?? randomUUID();
   await queue.publish(COMMANDS.visitRequestCreate, {
     messageId: id,
     type: COMMANDS.visitRequestCreate,
