@@ -3,13 +3,13 @@ import type { Queue } from "@civitasone/queue";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
-import { enqueue, markProcessed } from "../../shared/outbox.js";
+import { enqueue, markProcessed, CommandRefusal } from "../../shared/outbox.js";
+import { subscribeRecorded, recordSuccess } from "../../shared/command-results.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as registerRepo from "../register/repo.js";
 import { computeMonthlyDep, generatePeriods, applyDepreciationPosting } from "./domain.js";
 import { uuidV5 } from "../../shared/ids.js";
-import { captureError } from "@civitasone/observability";
 
 const AUDIT_TOPIC = "audit.event.record";
 const GL_TOPIC    = "finance.gl.post";
@@ -18,7 +18,7 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
   // #146 regression fix: run every handler inside the message tenant context so
   // NOBYPASSRLS + FORCE RLS accepts consumer writes (telephony PR #152 pattern).
   const queue = tenantScoped(rawQueue);
-  queue.subscribe(COMMANDS.depSchedule, async (msg) => {
+  subscribeRecorded(queue, COMMANDS.depSchedule, async (msg) => {
     const p = msg.payload as {
       id: string; assetId: string; tenantId: string; method: string; startDate: string;
       depBook?: string;
@@ -26,30 +26,21 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
     const depBook = p.depBook ?? "company";
     const method = p.method as "SLM" | "WDV";
     await db.transaction(async (tx) => {
-      if (!(await markProcessed(tx, msg.messageId))) return;
+      if (!(await markProcessed(tx, msg.messageId))) {
+        await recordSuccess(tx, msg, COMMANDS.depSchedule, "dep_schedule", p.id);
+        return;
+      }
       const asset = await registerRepo.findAssetByIdTx(tx, p.assetId, p.tenantId);
       if (!asset) {
-        // REL-026: this guard used to return silently on a miss, dropping an
-        // entire dual-book depreciation schedule (company SLM + statutory WDV)
-        // with zero operator-visible signal. captureError() is this codebase's
-        // single place where an otherwise-invisible failure becomes visible --
-        // structured log + Prometheus counter (alertable via
-        // CapturedErrorsAppearing) + optional Sentry forward when configured --
-        // the same primitive packages/outbox's relayOnce() already uses for its
-        // own "silent under load" class of bug (OPS-1).
-        //
-        // Deliberately logging-only: a genuine miss here is a product/domain
-        // question (retry? dead-letter? alert-and-skip forever?) that needs a
-        // real decision, not a mechanical default invented at this call site.
-        captureError(
-          new Error("asset_dep_schedule: assetId not found for dual-book schedule create"),
-          {
-            service: "asset-service", topic: COMMANDS.depSchedule,
-            messageId: msg.messageId, scheduleId: p.id,
-            assetId: p.assetId, tenantId: p.tenantId, depBook,
-          },
+        // DEF-30 (was REL-026 log-only): a missing asset used to be captureError()'d and
+        // the whole dual-book schedule silently dropped after the 202. Refuse it
+        // instead: non-retryable (a retry cannot make the asset appear), dead-lettered,
+        // and recorded as a 'rejected' command result the caller can read.
+        throw new CommandRefusal(
+          "ASSET_NOT_FOUND",
+          { assetId: p.assetId, depBook },
+          "ASSET_NOT_FOUND: asset_dep_schedule: assetId not found for dual-book schedule create",
         );
-        return;
       }
       const usefulLifeYears = asset.usefulLifeYears;
       const ratePercent = depBook === "statutory" ? 25 : Number(asset.depRate);
@@ -116,14 +107,21 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
         });
       }
       await audit(tx, msg, "create", "dep_schedule", p.id);
+      await recordSuccess(tx, msg, COMMANDS.depSchedule, "dep_schedule", p.id);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "dep_schedule", p.assetId));
   });
 
-  queue.subscribe(COMMANDS.depRun, async (msg) => {
+  subscribeRecorded(queue, COMMANDS.depRun, async (msg) => {
     const p = msg.payload as { tenantId: string; period: string; depBook?: string };
     const dueEntries = await repo.findDueEntries(p.tenantId, p.period, p.depBook);
+    // DEF-30: an entry that cannot be applied (missing asset) is refused -- its own
+    // transaction rolls back, nothing half-posted -- but must not block the other
+    // entries of the run, so refusals are collected and the run fails visibly after
+    // every other entry has been attempted. Transient errors still throw at once.
+    const refused: string[] = [];
     for (const entry of dueEntries) {
+      try {
       await db.transaction(async (tx) => {
         // Per-entry idempotency key must be a UUID (the _inbox.processed.message_id
         // column is typed uuid). Derive a deterministic UUIDv5 from the outer
@@ -156,20 +154,13 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
               msg.actorId
             );
           } else {
-            // REL-026: same "never silent" requirement as the depSchedule guard
-            // above. A missing asset here means the company book value never
-            // advances for this entry (the GL post below still fires), which is
-            // exactly the kind of drift that must be operator-visible, not a
-            // quiet no-op. Logging only -- see the comment on the depSchedule
-            // guard above for why this deliberately stops short of a retry/
-            // dead-letter policy.
-            captureError(
-              new Error("asset_dep_run: assetId not found for company book-value update"),
-              {
-                service: "asset-service", topic: COMMANDS.depRun,
-                messageId: msg.messageId, entryId: entry.id,
-                assetId: entry.assetId, tenantId: p.tenantId, period: entry.period,
-              },
+            // DEF-30 (was REL-026 log-only): the company book value could never advance for
+            // this entry while the GL post below still fired -- silent divergence. Refuse
+            // it: the entry tx rolls back (entry stays unposted, no GL post).
+            throw new CommandRefusal(
+              "ASSET_NOT_FOUND",
+              { assetId: entry.assetId, period: entry.period },
+              "ASSET_NOT_FOUND: asset_dep_run: assetId not found for company book-value update",
             );
           }
         }
@@ -190,6 +181,11 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
         });
         await audit(tx, msg, "dep_post", "dep_entry", entry.id);
       });
+      } catch (err) {
+        if (!(err instanceof CommandRefusal)) throw err;
+        refused.push(entry.id);
+        continue;
+      }
       // Cache invalidation here must cover every key depreciation/queries.ts's
       // read side actually serves for this asset -- GET .../depreciation
       // (queries.getDepSchedule + queries.getDepEntries) kept returning the
@@ -205,6 +201,13 @@ export function registerDepreciationConsumers(rawQueue: Queue): void {
       await cache.invalidate(cache.makeKey(msg.tenantId, "asset", entry.assetId));
       await cache.invalidate(cache.makeKey(msg.tenantId, "dep_schedule", entry.assetId));
       await cache.invalidate(cache.listKey(msg.tenantId, "dep_entry", entry.assetId));
+    }
+    if (refused.length > 0) {
+      throw new CommandRefusal(
+        "DEP_RUN_ENTRIES_REFUSED",
+        { refusedEntries: refused.length, totalEntries: dueEntries.length },
+        `DEP_RUN_ENTRIES_REFUSED: ${refused.length} of ${dueEntries.length} depreciation entries could not be applied (asset missing): ${refused.join(",")}`,
+      );
     }
   });
 }
