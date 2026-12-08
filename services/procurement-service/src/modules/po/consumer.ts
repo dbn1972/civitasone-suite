@@ -19,6 +19,7 @@ import { notifyMakerOfRefusal } from "../../shared/refusal-notify.js";
 import { resolveApprovalMode } from "../po-approval/mode.js";
 import { loadMatrixTx } from "../po-approval/repo.js";
 import { approvalDecision } from "../po-approval/matrix.js";
+import { evaluateLegalGateTx, hasLegalModule } from "../clearance/gate.js";
 
 import { LICENCE_MODULE } from "@civitasone/module-licence";
 import { licence } from "../../shared/licence.js";
@@ -151,7 +152,7 @@ export function registerPoConsumers(queue: Queue): void {
   queue.subscribe(COMMANDS.poCreate, async (msg) => {
     const p = msg.payload as {
       id: string; tenantId: string; poNo: string; vendorId: string; indentRef: string;
-      sanctionRef?: string; rateContractRef?: string; deliveryDate?: string;
+      sanctionRef?: string; rateContractRef?: string; legalReviewId?: string; deliveryDate?: string;
       tenderId?: string; gemOrderRef?: string;
       items: Array<{ itemCode: string; description: string; quantity: number; unit: string; unitPriceMinor: string | number; itemType?: string; gstRateBp?: number; hsnSac?: string }>;
     };
@@ -273,7 +274,7 @@ export function registerPoConsumers(queue: Queue): void {
       await repo.insertPo(tx, {
         id: p.id, tenantId: p.tenantId, poNo, vendorId: p.vendorId,
         indentRef: p.indentRef, sanctionRef: p.sanctionRef ?? null,
-        rateContractRef: p.rateContractRef ?? null, gemOrderNo: null,
+        rateContractRef: p.rateContractRef ?? null, legalReviewId: p.legalReviewId ?? null, gemOrderNo: null,
         tenderId: p.tenderId ?? null, gemOrderRef: p.gemOrderRef?.trim() || null,
         orderType: (p as { orderType?: string }).orderType ?? "supply",
         totalMinor, currency: "INR", status: "draft",
@@ -318,6 +319,7 @@ export function registerPoConsumers(queue: Queue): void {
     // threshold matrix for the PO's value. An approval from the workflow task carries no such marker: unchanged.
     const local = p.localApproval;
     const approvalMode = await resolveApprovalMode(p.tenantId);
+    const tenantHasLegal = await hasLegalModule(p.tenantId); // DEF-32: asked outside the transaction (may call admin-service)
     if (local && approvalMode !== "local") {
       throw new NonRetryableError("LOCAL_APPROVAL_NOT_ENABLED: this tenant approves purchase orders through the finance-sanction workflow");
     }
@@ -365,6 +367,17 @@ export function registerPoConsumers(queue: Queue): void {
           await audit(tx, msg, "approval_rejected_matrix", "po", p.id, { requiredRoles: decision.requiredRoles, totalMinor: String(po.totalMinor) });
           return;
         }
+      }
+      // DEF-32: a high-value PO is approved only with a cleared legal contract review (see clearance/gate.ts).
+      const legalGate = await evaluateLegalGateTx(tx, p.tenantId, tenantHasLegal, { totalMinor: po.totalMinor, legalReviewId: po.legalReviewId });
+      if (!legalGate.ok) {
+        await enqueue(tx, {
+          topic: EVENTS.poApprovalRejected, eventType: EVENTS.poApprovalRejected,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { poId: p.id, poNo: po.poNo, reason: legalGate.reason, code: legalGate.code },
+        });
+        await audit(tx, msg, "approval_rejected_legal_clearance", "po", p.id, { totalMinor: String(po.totalMinor), legalReviewId: po.legalReviewId ?? null });
+        return;
       }
       assertTransitionAllowed(po.status ?? "draft", "approved");
       await repo.updatePoVersioned(tx, p.id, po.version ?? 1, { status: "approved", updatedBy: msg.actorId });

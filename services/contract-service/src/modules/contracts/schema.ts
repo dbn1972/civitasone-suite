@@ -83,6 +83,18 @@ export const contractPerformanceBonds = contractsSchema.table("contract_performa
   version:      integer("version").notNull().default(1),
 });
 
+/**
+ * DEF-32 (migration 0026): durable record of legal.contract_review.cleared (legal-service). A contract at or above the
+ * legal-clearance threshold can only be activated once a clearance exists whose contract_ref is its contract number.
+ */
+export const contractLegalClearances = contractsSchema.table("contract_legal_clearances", {
+  tenantId:    uuid("tenant_id").notNull(),
+  reviewId:    uuid("review_id").notNull(),
+  contractRef: text("contract_ref").notNull(),
+  valueMinor:  text("value_minor").notNull(),
+  clearedAt:   timestamp("cleared_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type PerformanceBondRow = typeof contractPerformanceBonds.$inferSelect;
 
-export const schema = { contractContracts, contractMilestones, contractAmendments, contractPerformanceBonds };
+export const schema = { contractLegalClearances, contractContracts, contractMilestones, contractAmendments, contractPerformanceBonds };

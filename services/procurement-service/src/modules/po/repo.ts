@@ -74,7 +74,7 @@ export async function lockPoByIdTx(tx: Writer, id: string, tenantId: string): Pr
   // Map snake_case raw columns onto the drizzle PoRow shape used by callers.
   return {
     id: r.id, tenantId: r.tenant_id, poNo: r.po_no, vendorId: r.vendor_id,
-    indentRef: r.indent_ref, sanctionRef: r.sanction_ref, rateContractRef: r.rate_contract_ref,
+    indentRef: r.indent_ref, sanctionRef: r.sanction_ref, rateContractRef: r.rate_contract_ref, legalReviewId: r.legal_review_id ?? null,
     gemOrderNo: r.gem_order_no, orderType: r.order_type,
     totalMinor: BigInt((r.total_minor as string) ?? "0"),
     currency: r.currency, status: r.status, deliveryDate: r.delivery_date,

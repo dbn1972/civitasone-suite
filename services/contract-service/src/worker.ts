@@ -7,6 +7,7 @@ import { startOutboxPurge } from "@civitasone/outbox";
 import { runWithTenant } from "@civitasone/db";
 import { registerContractConsumers } from "./modules/contracts/consumer.js";
 import { registerEOfficeDecisionConsumers } from "./modules/contracts/eoffice-consumer.js";
+import { registerLegalClearanceConsumers } from "./modules/contracts/legal-consumer.js";
 import { registerRateConsumers }     from "./modules/rate/consumer.js";
 import { registerClauseConsumers }   from "./modules/clauses/consumer.js";
 import { registerTemplateConsumers } from "./modules/templates/consumer.js";
@@ -51,6 +52,7 @@ assertScannerConfigured();
 
 registerContractConsumers(queue);
 registerEOfficeDecisionConsumers(queue);
+registerLegalClearanceConsumers(queue);
 registerRateConsumers(queue);
 registerClauseConsumers(queue);
 registerTemplateConsumers(queue);

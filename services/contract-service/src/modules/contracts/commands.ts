@@ -6,6 +6,7 @@ import { HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import { resolvePoRef, ProcurementUnavailableError } from "../../shared/procurement-client.js";
 import { assertDistinctMakerChecker, assertAmendmentApproverDistinct, assertCanAmend, assertTransitionAllowed, DomainError, FINISHED_CONTRACT_STATUSES, type ContractStatus } from "./domain.js";
+import { assertLegalClearedForActivation } from "./legal-gate.js";
 import { listApprovalLevels } from "../approvals/repo.js";
 import { MAX_APPROVAL_LEVELS, assertActorMeetsLevel, cumulativeAmendmentBasis, type ApprovalLevel } from "../approvals/domain.js";
 import type {
@@ -155,6 +156,13 @@ export async function activateContract(ctx: RequestContext, id: string, body: Ac
   asHttp(403, () => assertDistinctMakerChecker(contract.createdBy, ctx.actorId));
   const levels = await loadMatrix(ctx.tenantId);
   asHttp(403, () => assertActorMeetsLevel(ctx.roles, contract.valueMinor, levels, "activate"));
+  // DEF-32: a high-value contract is brought in force only with legal clearance (consumer re-checks under the row lock).
+  try {
+    await assertLegalClearedForActivation(ctx.tenantId, { id: contract.id, contractNo: contract.contractNo, valueMinor: contract.valueMinor });
+  } catch (err) {
+    if (err instanceof DomainError) throw new HttpError(409, err.code, err.message);
+    throw err;
+  }
   await queue.publish(COMMANDS.contractActivate, {
     messageId: randomUUID(), type: COMMANDS.contractActivate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
