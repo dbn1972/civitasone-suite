@@ -8,6 +8,7 @@ import { db, sqlClient } from "./shared/db.js";
 import { queue } from "./shared/infra.js";
 import { tenantScoped } from "./shared/tenant-queue.js";
 import { COMMANDS, SERVICE } from "./topics.js";
+import { registerErasureConsumers } from "./modules/nba/erasure-consumer.js";
 import {
   handleAttachCollateral,
   handleDetachCollateral,
@@ -83,6 +84,8 @@ q.subscribe<RecordAttributionPayload>(COMMANDS.attributionRecord, handleRecordAt
 q.subscribe<TriggerCreatePayload>(COMMANDS.triggerRuleCreate, handleTriggerCreate);
 q.subscribe<TriggerUpdatePayload>(COMMANDS.triggerRuleUpdate, handleTriggerUpdate);
 q.subscribe<TriggerDeactivatePayload>(COMMANDS.triggerRuleDeactivate, handleTriggerDeactivate);
+
+registerErasureConsumers(queue);
 
 void queue.start().catch((err: unknown) => {
   log.error({ err }, "queue consumer failed to start");

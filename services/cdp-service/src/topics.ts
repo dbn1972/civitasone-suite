@@ -78,6 +78,15 @@ export const EVENTS = {
    * Payload: { dsarId, profileId, requestType, completedAt }.
    */
   dsarCompleted: "cdp.dsar.completed",
+  /**
+   * DEF-04 — DPDP erasure of a data principal. Fires from the same transaction that
+   * erased the cdp-owned data (event store, identity links, devices, audiences, name keys,
+   * scores, visitors; profile row anonymised), once when the request is raised and again
+   * when it is discharged (the completion sweep). Downstream contract: loyalty-service and
+   * recommendation-service MUST purge every row keyed to `profileId`; both are idempotent.
+   * Payload: { dsarId, profileId, erasedAt }. No attributes: the event itself carries no PII.
+   */
+  profileErased: "cdp.profile.erased",
   /** CDP-012 — activation run queued for a channel. Payload: { activationId, segmentId, channel, status }. */
   activationRequested: "cdp.activation.requested",
   /**

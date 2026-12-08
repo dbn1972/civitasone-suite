@@ -14,12 +14,55 @@ import * as repo from "./repo.js";
 import * as deviceRepo from "../identity/device-repo.js";
 import * as identityRepo from "../identity/repo.js";
 import * as membershipRepo from "../segments/membership-repo.js";
-import { DSAR_REQUEST_TYPES, requiresDownstreamPurge } from "./domain.js";
+import * as erasureRepo from "./erasure-repo.js";
+import { DSAR_REQUEST_TYPES, requiresDownstreamPurge, requiresErasure } from "./domain.js";
 
 const log = pino({ name: "cdp.dsar.consumer" });
 
 function ctxOf(msg: { tenantId: string; actorId: string; correlationId: string }) {
   return { tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
+}
+
+type PurgeCounts = {
+  deviceTokens: number; identityLinks: number; memberships: number;
+  events: number; profilesAnonymised: number; other: number;
+};
+
+type Tx = Parameters<typeof erasureRepo.resolveScope>[0];
+
+/**
+ * DEF-04: erase every cdp-owned trace of the data principal (golden profile, profiles
+ * merged into it, stitched anonymous shells). Returns the scope that was erased so the
+ * caller can verify it.
+ */
+async function purgeCdpData(tx: Tx, tenantId: string, profileId: string, counts: PurgeCounts): Promise<string[]> {
+  const scope = await erasureRepo.resolveScope(tx, profileId, tenantId);
+  for (const id of scope) {
+    counts.deviceTokens += await deviceRepo.deleteByProfile(tx, id, tenantId);
+    counts.identityLinks += await identityRepo.deleteByProfile(tx, id, tenantId);
+    counts.memberships += await membershipRepo.deleteByProfile(tx, id, tenantId);
+  }
+  const r = await erasureRepo.erasePersonalData(tx, scope, tenantId);
+  counts.events += r.events;
+  counts.profilesAnonymised += r.profilesAnonymised;
+  counts.other += r.nameKeys + r.scores + r.visitors + r.mergeCandidates;
+  return scope;
+}
+
+async function enqueueProfileErased(
+  tx: Tx,
+  msg: { tenantId: string; actorId: string; correlationId: string },
+  dsarId: string,
+  profileId: string,
+): Promise<void> {
+  await enqueue(tx, {
+    topic: EVENTS.profileErased,
+    eventType: EVENTS.profileErased,
+    tenantId: msg.tenantId,
+    actorId: msg.actorId,
+    correlationId: msg.correlationId,
+    payload: { dsarId, profileId, erasedAt: new Date().toISOString() },
+  });
 }
 
 const raiseSchema = z.object({
@@ -42,7 +85,10 @@ export async function handleRaiseDsar(msg: CommandEnvelope<unknown>): Promise<vo
     return;
   }
   const p = parsed.data;
-  const purged = { deviceTokens: 0, identityLinks: 0, memberships: 0 };
+  const purged: PurgeCounts = {
+    deviceTokens: 0, identityLinks: 0, memberships: 0,
+    events: 0, profilesAnonymised: 0, other: 0,
+  };
   let started = false;
 
   await db.transaction(async (tx) => {
@@ -69,11 +115,10 @@ export async function handleRaiseDsar(msg: CommandEnvelope<unknown>): Promise<vo
     const ok = await repo.startProcessing(tx, p.dsarId, msg.tenantId, 1);
     if (!ok) return;
 
-    if (p.requestType === "erasure") {
-      purged.deviceTokens = await deviceRepo.deleteByProfile(tx, p.profileId, msg.tenantId);
-      purged.identityLinks = await identityRepo.deleteByProfile(tx, p.profileId, msg.tenantId);
-    }
-    if (requiresDownstreamPurge(p.requestType)) {
+    if (requiresErasure(p.requestType)) {
+      await purgeCdpData(tx, msg.tenantId, p.profileId, purged);
+      await enqueueProfileErased(tx, msg, p.dsarId, p.profileId);
+    } else if (requiresDownstreamPurge(p.requestType)) {
       purged.memberships = await membershipRepo.deleteByProfile(tx, p.profileId, msg.tenantId);
     }
 
@@ -124,6 +169,19 @@ export async function handleCompleteDsar(msg: CommandEnvelope<unknown>): Promise
     if (!existing) return;
     const ok = await repo.complete(tx, p.dsarId, msg.tenantId, p.version, completedAt);
     if (!ok) return;
+    if (requiresErasure(existing.requestType)) {
+      // DEF-04: never report an erasure done while the data remains. Re-run the (idempotent)
+      // purge to sweep anything an in-flight ingest wrote after the raise, then verify.
+      const sweep: PurgeCounts = { deviceTokens: 0, identityLinks: 0, memberships: 0, events: 0, profilesAnonymised: 0, other: 0 };
+      const scope = await purgeCdpData(tx, msg.tenantId, existing.profileId, sweep);
+      const residue = await erasureRepo.countResidue(tx, scope, msg.tenantId);
+      if (residue > 0) {
+        // Throwing rolls the transaction back: the request stays in_progress and the
+        // inbox mark is undone, so the delivery is retried rather than silently dropped.
+        throw new Error(`dsar ${p.dsarId}: erasure verification failed, ${residue} row(s) still hold the data principal's data`);
+      }
+      await enqueueProfileErased(tx, msg, p.dsarId, existing.profileId);
+    }
 
     await enqueue(tx, {
       topic: EVENTS.dsarCompleted,
