@@ -137,6 +137,7 @@ describe("DEF-11 market PII is ciphertext at rest", () => {
   });
 });
 
+// FLAKY-SKIP: Requires a DB superuser (probed via hasSuperuser) to insert pre-encryption legacy plaintext rows that bypass the at-rest encryption trigger and exercise the backfill path; the standard CI DB role is non-superuser so this suite never executes there. (expires: 2026-12-13)
 describe.skipIf(!hasSuperuser)("DEF-11 legacy plaintext rows + backfill", () => {
   let admin: ReturnType<typeof adminClient>;
   beforeAll(() => {
