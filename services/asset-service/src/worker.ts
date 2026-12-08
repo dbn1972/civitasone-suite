@@ -52,9 +52,11 @@ assertScannerConfigured();
   const q = queue as any;
   const rawSubscribe = q.subscribe.bind(q);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  q.subscribe = (topic: string, handler: (msg: any) => Promise<void>) =>
+  // DEF-30: forward `options` (onOutcome). Dropping it here silently disabled the
+  // command-result hook, so a dead-lettered command left no caller-visible status.
+  q.subscribe = (topic: string, handler: (msg: any) => Promise<void>, options?: unknown) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    rawSubscribe(topic, (msg: any) => runWithTenant(msg.tenantId, () => handler(msg)));
+    rawSubscribe(topic, (msg: any) => runWithTenant(msg.tenantId, () => handler(msg)), options);
 }
 
 registerRegisterConsumers(queue);

@@ -1,4 +1,8 @@
 import { sendAccepted } from "@civitasone/schemas/validate";
+import { z } from "zod";
+import { getCommandResult } from "@civitasone/outbox";
+import { runWithTenant } from "@civitasone/db";
+import { db } from "../../shared/db.js";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import type { FastifyInstance } from "fastify";
 import { ZodError } from "zod";
@@ -38,6 +42,22 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const body = disposeBody.parse(req.body);
     await preflightDisposal(ctx.tenantId, id, { checkPending: true });
     return sendAccepted(reply, acceptedResponseSchema, await commands.submitDisposalForApproval(ctx, id, body));
+  });
+
+  // DEF-30: command status. The 202 returns `data.id`, which is the command's messageId;
+  // poll here to see whether the async transfer / dispose / submit-approval / depreciation
+  // command succeeded, was rejected (code + params) or failed after retries. 404 means still
+  // processing (or unknown), a distinct state from a terminal 200. D-20 view: code + params
+  // only, never the free-text reason. tenantId is the CALLER's own, never from the request.
+  app.get("/v1/assets/commands/:commandId", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ASSET_ROLES);
+    const { commandId } = z.object({ commandId: z.string().uuid() }).parse(req.params);
+    const view = await runWithTenant(ctx.tenantId, () =>
+      db.transaction((tx) => getCommandResult(tx as never, ctx.tenantId, commandId)),
+    );
+    if (!view) throw new HttpError(404, "COMMAND_PENDING", "command is still processing or unknown");
+    return reply.send({ data: view });
   });
 
   app.setErrorHandler((err, req, reply) => {
