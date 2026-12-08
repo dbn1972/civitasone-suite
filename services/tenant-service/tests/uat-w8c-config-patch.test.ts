@@ -64,16 +64,33 @@ describe("PATCH /v1/tenants/:tenantId/config", () => {
   });
 
   it("a tenant_admin cannot patch ANOTHER tenant's config -> 403, nothing written", async () => {
-    const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${B}/config`, headers: hdr(["tenant_admin"], A), payload: { featureFlags: { evil: true } } });
+    const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${B}/config`, headers: hdr(["tenant_admin"], A), payload: { settings: { evil: true } } });
     expect(res.statusCode).toBe(403);
     expect(await configRows(B)).toBe(0);
   });
 
-  it("a tenant_admin patches its OWN existing tenant -> 202", async () => {
-    const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A), payload: { featureFlags: { beta: true } } });
+  it("a tenant_admin patches its OWN existing tenant (allowed fields) -> 202", async () => {
+    const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A), payload: { settings: { theme: "dark" } } });
+    expect(res.statusCode).toBe(202);
+  });
+
+  it("DEF-20: a tenant_admin cannot self-grant modules / featureFlags / billing -> 403, nothing changes", async () => {
+    const before = (await app.inject({ method: "GET", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A) })).json();
+    for (const payload of [{ modules: { payroll: true } }, { featureFlags: { evil: true } }, { billing: { plan: "enterprise" } }, { settings: { a: 1 }, modules: { x: true } }]) {
+      const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A), payload });
+      expect(res.statusCode).toBe(403);
+    }
+    const after = (await app.inject({ method: "GET", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A) })).json();
+    expect(after.modules).toEqual(before.modules);
+    expect(after.featureFlags).toEqual(before.featureFlags);
+    expect(after.billing).toEqual(before.billing);
+  });
+
+  it("DEF-20: a platform role can set modules and featureFlags via /config -> 202", async () => {
+    const res = await app.inject({ method: "PATCH", url: `/v1/tenants/${A}/config`, headers: hdr(["platform_admin"], A), payload: { modules: { payroll: true }, featureFlags: { beta: true } } });
     expect(res.statusCode).toBe(202);
     const cfg = await app.inject({ method: "GET", url: `/v1/tenants/${A}/config`, headers: hdr(["tenant_admin"], A) });
-    expect(cfg.json()).toMatchObject({ featureFlags: { beta: true } });
+    expect(cfg.json()).toMatchObject({ modules: { payroll: true }, featureFlags: { beta: true } });
   });
 
   it("a platform admin may still patch another existing tenant -> 202", async () => {

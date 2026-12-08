@@ -205,7 +205,7 @@ describe("COMP-007: tenant-extensions -- tenant_configs round trip (0029_tenant_
     expect(res.json()).toEqual({ tenantId: tid, billing: { plan: "annual", seats: 25 } });
   });
 
-  it("PATCH /config (tenant_admin) replaces the sections it is given and keeps the rest", async () => {
+  it("PATCH /config (platform role) replaces the sections it is given and keeps the rest", async () => {
     const tid = randomUUID();
     // UAT W8-C: PATCH /config now 404s for a tenant that does not exist, so seed a real one.
     await runWithTenant(tid, () => db.transaction((tx) => tx.insert(tenants).values({
@@ -216,7 +216,7 @@ describe("COMP-007: tenant-extensions -- tenant_configs round trip (0029_tenant_
     const patch = await app.inject({
       method: "PATCH",
       url: `/v1/tenants/${tid}/config`,
-      headers: admin(tid),
+      headers: plat(tid),
       payload: { featureFlags: { beta: true } },
     });
     expect(patch.statusCode).toBe(202);
