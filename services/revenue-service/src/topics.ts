@@ -133,6 +133,8 @@ export const EVENTS = {
   instalmentPlanCreated: "revenue.instalment.created",
   /** A distinct checker approved the plan — it is now active (owner decision #3) */
   writeOffApplied: "revenue.write_off.applied",
+  /** DEF-25: a checker approved a waiver -- finance releases the waived amount from the receivable (accrual tenants). */
+  waiverApplied: "revenue.waiver.applied",
   /** Recovery referred — triggers legal-service case creation */
   recoveryReferred: "revenue.recovery.referred",
 } as const;

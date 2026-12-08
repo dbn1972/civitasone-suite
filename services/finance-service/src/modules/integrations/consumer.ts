@@ -1,4 +1,4 @@
-import type { Queue } from "@civitasone/queue";
+import { NonRetryableError, type Queue } from "@civitasone/queue";
 import { randomUUID } from "node:crypto";
 import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
@@ -44,7 +44,16 @@ export function registerIntegrationConsumers(queue: Queue): void {
       agencyCode?: string;
       schemeCode?: string;
       ddoCode?: string;
+      /** DEF-26: grant-service carries the finance fund (gl.funds.id) the release is booked against, plus scheme + rail ref. */
+      fundId?: string;
+      schemeId?: string;
+      railReference?: string;
     };
+    // DEF-26: a fund id that is not a UUID can never resolve to a gl.funds row; refuse (dead-letter) rather than pay out
+    // with a fund link that finance cannot post by.
+    if (p.fundId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p.fundId)) {
+      throw new NonRetryableError(`INVALID_FUND_ID: '${String(p.fundId)}' is not a fund id (grant disbursement ${p.disbursementId ?? p.pfmsTxnId})`);
+    }
     const pfmsBatchId = randomUUID();
     const batchType = p.payrollRunId ? "salary" : p.disbursementId ? "grant" : "scheme";
     const resourceId = p.payrollRunId ?? p.disbursementId ?? p.pfmsTxnId;
@@ -90,7 +99,7 @@ export function registerIntegrationConsumers(queue: Queue): void {
       // V4-D-01: finance.payment.made is NOT enqueued here. Grant disbursements and payroll slips treat it as "the
       // money moved", but at this point the batch is only "pending" -- the file has not been sent. It is emitted below,
       // atomically with the file_sent update, once the bank file has actually been handed to the PFMS gateway.
-      await audit(tx, msg, "eft_disbursement", "payment", resourceId);
+      await audit(tx, msg, "eft_disbursement", "payment", resourceId, p.fundId ? { fundId: p.fundId, ...(p.schemeId ? { schemeId: p.schemeId } : {}) } : undefined);
       return { agencyCode };
     });
     if (!prepared) return;
@@ -163,6 +172,10 @@ export function registerIntegrationConsumers(queue: Queue): void {
             amountMinor: p.amountMinor,
             mode: p.mode,
             outcome: "success",
+            // DEF-26: fund + scheme + (only when the producer supplied one) the real rail reference travel with the result.
+            ...(p.fundId ? { fundId: p.fundId } : {}),
+            ...(p.schemeId ? { schemeId: p.schemeId } : {}),
+            ...(p.railReference ? { railReference: p.railReference } : {}),
           },
         });
       });
@@ -380,10 +393,11 @@ async function audit(
   tx: Parameters<typeof markProcessed>[0],
   msg: { tenantId: string; actorId: string; correlationId: string },
   action: string, resourceType: string, resourceId: string,
+  detail?: Record<string, unknown>,
 ): Promise<void> {
   await enqueue(tx, {
     topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
     tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-    payload: { service: "finance", action, resourceType, resourceId, outcome: "success" },
+    payload: { service: "finance", action, resourceType, resourceId, outcome: "success", ...(detail ? { detail } : {}) },
   });
 }

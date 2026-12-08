@@ -29,7 +29,9 @@ export const grantDisbursements = disbursementSchema.table("grant_disbursements"
   amountMinor:        bigint("amount_minor", { mode: "bigint" }).notNull().default(0n),
   currency:           char("currency", { length: 3 }).notNull().default("INR"),
   mode:               varchar("mode", { length: 16 }).notNull().default("PFMS"),
-  pfmsTxnId:          text("pfms_txn_id"),             // PFMS transaction reference
+  pfmsTxnId:          text("pfms_txn_id"),             // internal correlation key for the PFMS/EFT batch (NOT a payment-rail reference)
+  /** DEF-26: the REAL rail reference (bank UTR / PFMS txn id / cheque no.); a disbursement is only marked paid once this is set. */
+  railReference:      text("rail_reference"),
   beneficiaryBankRef: text("beneficiary_bank_ref"),    // opaque "grant_bank_accounts:UUID"
   status:             varchar("status", { length: 24 }).notNull().default("initiated"),
   eftEmitted:         boolean("eft_emitted").notNull().default(false),

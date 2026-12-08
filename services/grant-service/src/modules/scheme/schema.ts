@@ -29,6 +29,8 @@ export const grantSchemes = schemeSchema.table("grant_schemes", {
   reportingFrequencyDays: integer("reporting_frequency_days").default(90),  // Quarterly=90, Half-yearly=180, Annual=365
   openAt:                 timestamp("open_at", { withTimezone: true }),
   closeAt:                timestamp("close_at", { withTimezone: true }),
+  /** DEF-26: finance fund (gl.funds.id, owned by finance-service) this scheme's releases are booked against; null = GENERAL. */
+  fundId:                 uuid("fund_id"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:       uuid("created_by").notNull(),

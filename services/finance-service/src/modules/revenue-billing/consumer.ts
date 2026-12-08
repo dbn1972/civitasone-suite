@@ -17,6 +17,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, CONSUMED_EVENTS } from "../../topics.js";
 import { pino } from "pino";
 import { todayIST } from "../../shared/ist-date.js";
+import { loadSettingsTx } from "../approvals/repo.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 const log = pino({ name: "finance:revenue-billing-consumer" });
@@ -39,6 +40,7 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
     const p = msg.payload as {
       receiptId: string;
       assesseeId?: string;
+      demandId?: string;
       headId?: string;
       amountMinor: string | number;
       currency?: string;
@@ -51,6 +53,16 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
 
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
+
+      // DEF-25: on an accrual tenant a demand-backed receipt clears the receivable that the demand booked (Dr Cash /
+      // Cr Receivable); crediting income again would count the revenue twice. Cash-basis tenants (and receipts with no
+      // demand) keep Dr Cash / Cr Revenue income -- revenue is recognised on receipt.
+      const accrual = p.demandId
+        ? (await loadSettingsTx(tx as unknown as Parameters<typeof loadSettingsTx>[0], msg.tenantId)).accountingBasis === "accrual"
+        : false;
+      const creditCode = accrual
+        ? (process.env.FINANCE_REVENUE_RECEIVABLE_CODE ?? process.env.FINANCE_AR_CONTROL_CODE ?? "1300")
+        : (p.headId ?? REVENUE_INCOME);
 
       await enqueue(tx, {
         topic: COMMANDS.journalPost,
@@ -66,7 +78,7 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
           postingDate: p.receiptDate ?? todayIST(),
           lines: [
             { accountCode: REVENUE_CASH, debitMinor: amount.toString(), creditMinor: "0", narration: `Revenue receipt ${p.receiptId}` },
-            { accountCode: p.headId ?? REVENUE_INCOME, debitMinor: "0", creditMinor: amount.toString(), narration: `Revenue income ${p.receiptId}` },
+            { accountCode: creditCode, debitMinor: "0", creditMinor: amount.toString(), narration: accrual ? `Receivable cleared ${p.receiptId}` : `Revenue income ${p.receiptId}` },
           ],
         },
       });

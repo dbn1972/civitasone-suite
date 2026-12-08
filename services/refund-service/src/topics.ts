@@ -34,6 +34,8 @@ export const EVENTS = {
   disbursementInitiated: "refund.disbursement.initiated",
   disbursementCompleted: "refund.disbursement.completed",
   disbursementFailed: "refund.disbursement.failed",
+  /** DEF-24: a completed payout was reversed (money returned) -- finance posts the opposite entry. */
+  disbursementReversed: "refund.disbursement.reversed",
   reconciled: "refund.reconciliation.reconciled",
 } as const;
 
