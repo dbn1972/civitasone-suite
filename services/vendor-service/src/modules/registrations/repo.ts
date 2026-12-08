@@ -9,7 +9,7 @@ export async function findById(id: string, tenantId: string, ownerId?: string): 
       .where(and(
         eq(vendorRegistrations.id, id),
         eq(vendorRegistrations.tenantId, tenantId),
-        ...(ownerId ? [eq(vendorRegistrations.ownerUserId, ownerId)] : []),
+        ...(ownerId !== undefined ? [eq(vendorRegistrations.ownerUserId, ownerId)] : []),
       ))
       .limit(1),
   );
@@ -35,7 +35,7 @@ export async function list(
 
   const conditions = [eq(vendorRegistrations.tenantId, tenantId)];
   if (opts.status) conditions.push(eq(vendorRegistrations.status, opts.status));
-  if (opts.ownerId) conditions.push(eq(vendorRegistrations.ownerUserId, opts.ownerId));
+  if (opts.ownerId !== undefined) conditions.push(eq(vendorRegistrations.ownerUserId, opts.ownerId));
 
   const rows = await scopedRead((tx) =>
     tx.select().from(vendorRegistrations)

@@ -216,3 +216,25 @@ describe("DEF-21 owner-scoped reads", () => {
     expect(feeB.statusCode).toBe(404);
   });
 });
+
+describe("DEF-21 fail-closed owner filter", () => {
+  it("a non-admin with an empty / non-UUID actor id never gets an unfiltered read", async () => {
+    await createReg(ACTOR_A, "789012345678"); // ensure the tenant has rows to leak
+    for (const sub of ["", "system", "anonymous", "not-a-uuid"]) {
+      for (const url of ["/v1/vendor/registrations", "/v1/vendor/licences", `/v1/vendor/registrations/${randomUUID()}`]) {
+        const res = await app.inject({ method: "GET", url, headers: hdr(sub, TENANT_A, ["vendor_user"]) });
+        expect([401, 403]).toContain(res.statusCode);
+        expect(res.json().data).toBeUndefined();
+      }
+    }
+  });
+
+  it("ownerScope itself throws 403 for a non-admin with an invalid actor id, and is undefined only for admin roles", async () => {
+    const { ownerScope } = await import("../src/shared/context.js");
+    const base = { tenantId: TENANT_A, actorType: "user" as const, correlationId: "c" };
+    expect(() => ownerScope({ ...base, actorId: "", roles: ["vendor_user"] })).toThrow();
+    expect(() => ownerScope({ ...base, actorId: "system", roles: ["vendor_user"] })).toThrow();
+    expect(ownerScope({ ...base, actorId: ACTOR_A, roles: ["vendor_user"] })).toBe(ACTOR_A);
+    expect(ownerScope({ ...base, actorId: "", roles: ["vendor_admin"] })).toBeUndefined();
+  });
+});
