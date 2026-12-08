@@ -102,8 +102,8 @@ describe(`no collisions under ${N}-way concurrency`, () => {
   it("case_number via the async domain-event consumer (202 path)", async () => {
     await Promise.all(Array.from({ length: N }, () => {
       const id = randomUUID();
-      return queue.publish("workflow.case.create", {
-        messageId: randomUUID(), type: "workflow.case.create", tenantId: TENANT, actorId: ACTOR,
+      return queue.publish("helpdesk.ticket.created", {
+        messageId: randomUUID(), type: "helpdesk.ticket.created", tenantId: TENANT, actorId: ACTOR,
         correlationId: randomUUID(), schemaVersion: "1.0", payload: { id, tenantId: TENANT, title: "async case" },
       });
     }));
@@ -181,8 +181,8 @@ describe("a retried command persists exactly once", () => {
       return out;
     });
     const id = randomUUID();
-    await queue.publish("workflow.case.create", {
-      messageId: randomUUID(), type: "workflow.case.create", tenantId: TENANT, actorId: ACTOR,
+    await queue.publish("helpdesk.ticket.created", {
+      messageId: randomUUID(), type: "helpdesk.ticket.created", tenantId: TENANT, actorId: ACTOR,
       correlationId: randomUUID(), schemaVersion: "1.0", payload: { id, tenantId: TENANT, title: "retried case" },
     });
     await waitFor(async () => (await caseNumbers()).length > 0);
@@ -211,8 +211,8 @@ describe("terminal failure is audited, never silent", () => {
 
   it("case registration that fails on every attempt leaves an audit.event.record outcome=failure", async () => {
     const messageId = randomUUID();
-    await queue.publish("workflow.case.create", {
-      messageId, type: "workflow.case.create", tenantId: TENANT, actorId: ACTOR, correlationId: messageId, schemaVersion: "1.0",
+    await queue.publish("helpdesk.ticket.created", {
+      messageId, type: "helpdesk.ticket.created", tenantId: TENANT, actorId: ACTOR, correlationId: messageId, schemaVersion: "1.0",
       payload: { id: randomUUID(), tenantId: TENANT, title: "x".repeat(300) }, // varchar(256): fails on every attempt
     });
     const rows = await waitFor(async () => { const r = await auditFailures(messageId); return r.length ? r : null; });

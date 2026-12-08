@@ -777,15 +777,24 @@ export function registerCitizenRequestConsumer(rawQueue: Queue): void {
     const p = msg.payload as { requestId: string; subject?: string; citizenId?: string; tenantId: string };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
-      const id = randomUUID();
-      await tx.insert(tickets).values({
-        id,
+      if (!p.requestId) return;
+      const subject = p.subject ?? "Citizen Service Request";
+      // Linked + idempotent on (tenant, source, sourceRef): the citizen requestId is stored on the ticket, and a
+      // re-emitted citizen.request.created can never open a second ticket for the same request.
+      const { id, created } = await repo.insertLinkedIdempotent(tx, {
         tenantId: p.tenantId,
-        subject: p.subject ?? "Citizen Service Request",
+        subject,
+        description: `Auto-opened from citizen.request.created for request ${p.requestId}.`,
+        priority: "Medium",
+        status: "open",
+        source: SOURCE.citizen,
+        sourceRef: p.requestId,
         createdBy: p.citizenId ?? msg.actorId,
         updatedBy: msg.actorId,
+        version: 1,
       });
-      await enqueue(tx, { topic: EVENTS.ticketCreated, eventType: EVENTS.ticketCreated, tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { ticketId: id, id, sourceRefId: id, subject: p.subject ?? "Citizen Service Request", source: "citizen", requestId: p.requestId } });
+      if (!created) return;
+      await enqueue(tx, { topic: EVENTS.ticketCreated, eventType: EVENTS.ticketCreated, tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId, payload: { ticketId: id, id, sourceRefId: id, subject, source: SOURCE.citizen, sourceRef: p.requestId, requestId: p.requestId } });
     });
   });
 }

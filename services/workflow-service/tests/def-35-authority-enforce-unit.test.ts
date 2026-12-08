@@ -1,17 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { instanceAmountMinor, authorityTypeOf, actorScopesOf } from "../src/modules/authority/enforce.js";
+import { contextAmount, authorityTypeOf, actorScopesOf } from "../src/modules/authority/enforce.js";
 
 describe("DEF-35 authority enforcement helpers", () => {
-  it("reads integer paise from context.amountMinor (string | number | bigint) and nothing else", () => {
-    expect(instanceAmountMinor({ amountMinor: "123" })).toBe(123n);
-    expect(instanceAmountMinor({ amountMinor: 123 })).toBe(123n);
-    expect(instanceAmountMinor({ amountMinor: 7n as never })).toBe(7n);
-    expect(instanceAmountMinor({ amountMinor: "9007199254740993" })).toBe(9007199254740993n); // > 2^53, no float loss
-    for (const bad of ["12.5", "-1", "abc", "", 1.5, -3, Number.NaN, null, undefined, {}]) {
-      expect(instanceAmountMinor({ amountMinor: bad as never })).toBeNull();
+  it("reads integer paise from context.amountMinor; absent = none; anything malformed = invalid (never none)", () => {
+    expect(contextAmount({ amountMinor: "123" })).toEqual({ kind: "amount", minor: 123n });
+    expect(contextAmount({ amountMinor: 123 })).toEqual({ kind: "amount", minor: 123n });
+    expect(contextAmount({ amountMinor: "999999999999999999" })).toEqual({ kind: "amount", minor: 999999999999999999n });
+    expect(contextAmount({})).toEqual({ kind: "none" });
+    expect(contextAmount(null)).toEqual({ kind: "none" });
+    expect(contextAmount({ amountMinor: null })).toEqual({ kind: "none" });
+    for (const bad of ["12.5", "100.50", "1,00,000", "-1", "abc", "", "1234567890123456789", 1.5, -3, Number.NaN, 2 ** 60, {}, true]) {
+      expect(contextAmount({ amountMinor: bad as never }), String(bad)).toEqual({ kind: "invalid" });
     }
-    expect(instanceAmountMinor({ amount: 500 })).toBeNull(); // unit-ambiguous `amount` is NOT trusted
-    expect(instanceAmountMinor(null)).toBeNull();
+    expect(contextAmount({ amount: 500 })).toEqual({ kind: "none" }); // unit-ambiguous `amount` is not an amount field
   });
   it("authority type defaults to financial", () => {
     expect(authorityTypeOf({})).toBe("financial");

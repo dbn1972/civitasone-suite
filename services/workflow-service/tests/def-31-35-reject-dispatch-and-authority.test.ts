@@ -1,5 +1,7 @@
 /**
- * DEF-31 + DEF-35 (real Postgres, NOBYPASSRLS app role).
+ * DEF-31 + DEF-35 (real Postgres, NOBYPASSRLS app role). The owning services' HTTP reads are stubbed at global fetch,
+ * so the REAL amount-client + create path + completion consumer run end to end (nothing injects context.amountMinor
+ * for a financial ref type).
  *
  * DEF-31 — rejecting a `payroll_run` / `asset_disposal` inbox task closed the instance "rejected" but dispatched
  *   no command, leaving the run / pending disposal approvable. Now it dispatches payroll.run.reject /
@@ -8,7 +10,7 @@
  *   now escalated to the covering office (or refused when none covers it); the task stays pending, nothing
  *   dispatches, and an authority-escalated event is emitted.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { sqlClient } from "../src/shared/db.js";
@@ -29,6 +31,7 @@ beforeAll(() => {
   registerTasksConsumers(q);
 });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   for (const t of tenants) await sqlAsTenant(t, sql`DELETE FROM workflow.authority_limits WHERE tenant_id = ${t}`).catch(() => undefined);
   if (tenants.length) { await cleanup(...tenants); tenants.length = 0; }
 });
@@ -105,14 +108,41 @@ describe("DEF-31 — rejecting a payroll run / asset disposal task rejects the o
   });
 });
 
-describe("DEF-35 — the task engine enforces authority limits on approve", () => {
-  it("over the actor's limit but covered up the chain: the task is escalated, nothing is approved or dispatched", async () => {
-    const tenant = newTenant(); await provision(tenant);
-    await limit(tenant, "finance_officer", 1_000_000, "finance_head");
-    await limit(tenant, "finance_head", 10_000_000, null);
-    const id = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "5000000" });
-    const approver = randomUUID();
-    await complete(tenant, id, approver, "approve", human(["finance_officer"]));
+
+// ---- owning-service stubs: what payroll / asset / procurement answer to workflow's internal reads ----
+const amounts = new Map<string, string>();
+let down = false;
+const fetchCalls: string[] = [];
+beforeEach(() => {
+  amounts.clear(); down = false; fetchCalls.length = 0;
+  vi.stubGlobal("fetch", async (input: unknown, init?: { body?: string }) => {
+    const u = String(input);
+    fetchCalls.push(u);
+    if (down) return new Response("nope", { status: 503 });
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+    if (u.includes("/v1/payroll/runs/totals")) return json([...amounts].map(([id, v]) => ({ id, grossMinor: v, netMinor: v })));
+    const m = /pending-disposals\/([0-9a-f-]+)\/amount/.exec(u);
+    if (m) return amounts.has(m[1]!) ? json({ data: { amountMinor: amounts.get(m[1]!) } }) : new Response("{}", { status: 404 });
+    if (u.includes("/v1/procurement/approvals/ref-summaries")) {
+      const refs = (JSON.parse(init?.body ?? "{}") as { refs: Array<{ refType: string; refId: string }> }).refs;
+      return json({ data: refs.filter((r) => amounts.has(r.refId)).map((r) => ({ ...r, amountMinor: amounts.get(r.refId) })) });
+    }
+    return new Response("unexpected " + u, { status: 500 });
+  });
+});
+
+async function setup(tenant: string): Promise<void> {
+  await limit(tenant, "finance_officer", 1_000_000, "finance_head");
+  await limit(tenant, "finance_head", 10_000_000, null);
+}
+
+describe("DEF-35 — the task engine enforces authority limits on approve (amount read from the owning record)", () => {
+  it("payroll_run created the NORMAL way (no amountMinor in context), over the officer's limit: escalated to finance_head", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "5000000");
+    const id = await raise(tenant, "payroll_run", refId); // context is {} -- nothing injected
+    expect((await getInstance(tenant, id))?.context).toEqual({});
+    await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
 
     const task = (await tasksFor(tenant, id))[0]!;
     expect(task).toMatchObject({ status: "pending", role_ref: "finance_head", assignee_id: null });
@@ -124,65 +154,116 @@ describe("DEF-35 — the task engine enforces authority limits on approve", () =
     ]);
   });
 
-  it("the covering office can then approve the escalated task", async () => {
-    const tenant = newTenant(); await provision(tenant);
-    await limit(tenant, "finance_officer", 1_000_000, "finance_head");
-    await limit(tenant, "finance_head", 10_000_000, null);
-    const refId = randomUUID();
-    const id = await raise(tenant, "payroll_run", refId, { amountMinor: 5_000_000 });
+  it("the covering office then approves the escalated payroll run", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "5000000");
+    const id = await raise(tenant, "payroll_run", refId);
     await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
     await complete(tenant, id, randomUUID(), "approve", human(["finance_head"]));
     expect((await getInstance(tenant, id))?.status).toBe("completed");
     expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toHaveLength(1);
   });
 
-  it("over every limit in the chain: the decision is refused (task stays pending, not escalated)", async () => {
-    const tenant = newTenant(); await provision(tenant);
-    await limit(tenant, "finance_officer", 1_000_000, "finance_head");
-    await limit(tenant, "finance_head", 10_000_000, null);
-    const id = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "99999999999" });
+  it("a creator-supplied context amount cannot lower a financial record's amount", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "5000000");
+    const id = await raise(tenant, "payroll_run", refId, { amountMinor: "1" });
+    await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
+    expect((await tasksFor(tenant, id))[0]).toMatchObject({ status: "pending", role_ref: "finance_head" });
+  });
+
+  it("over every limit in the chain: refused (task stays pending, not escalated)", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "99999999999");
+    const id = await raise(tenant, "payroll_run", refId);
     await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
     expect((await tasksFor(tenant, id))[0]).toMatchObject({ status: "pending", role_ref: null });
-    expect((await getInstance(tenant, id))?.status).toBe("active");
     expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toEqual([]);
     expect(await outbox(tenant, EVENTS.authorityEscalated)).toEqual([]);
     expect(await historyActions(tenant, id)).toContain("blocked");
   });
 
   it("within the actor's limit: approved normally", async () => {
-    const tenant = newTenant(); await provision(tenant);
-    await limit(tenant, "finance_officer", 1_000_000, "finance_head");
-    const id = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "999999" });
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "999999");
+    const id = await raise(tenant, "payroll_run", refId);
     await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
     expect((await getInstance(tenant, id))?.status).toBe("completed");
     expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toHaveLength(1);
   });
 
-  it("not governed: no amount, no active limits, an actor without a limit, or a system completion all pass", async () => {
+  it("asset_disposal and procurement_po are governed too (amount from asset book value / PO total)", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const a = randomUUID(); amounts.set(a, "5000000");
+    const ia = await raise(tenant, "asset_disposal", a);
+    await complete(tenant, ia, randomUUID(), "approve", human(["finance_officer"]));
+    expect((await tasksFor(tenant, ia))[0]).toMatchObject({ status: "pending", role_ref: "finance_head" });
+    expect(await outbox(tenant, DISPATCH.assetDisposeApprove)).toEqual([]);
+    const po = randomUUID(); amounts.set(po, "5000000");
+    const ip = await raise(tenant, "procurement_po", po);
+    await complete(tenant, ip, randomUUID(), "approve", human(["finance_officer"]));
+    expect((await tasksFor(tenant, ip))[0]).toMatchObject({ status: "pending", role_ref: "finance_head" });
+  });
+
+  it("FAIL CLOSED: tenant has limits and the actor holds NO limit -> refused (no limit = no authority)", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "100");
+    const id = await raise(tenant, "payroll_run", refId);
+    await complete(tenant, id, randomUUID(), "approve", human(["some_other_role"]));
+    expect((await tasksFor(tenant, id))[0]).toMatchObject({ status: "pending" });
+    expect((await getInstance(tenant, id))?.status).toBe("active");
+    expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toEqual([]);
+    expect(await historyActions(tenant, id)).toContain("blocked");
+  });
+
+  it("FAIL CLOSED: the owning service is unavailable -> the approval is NOT applied (retry/dead-letter), never a silent pass", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "100");
+    const id = await raise(tenant, "payroll_run", refId);
+    down = true;
+    await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"])).catch(() => undefined);
+    expect((await tasksFor(tenant, id))[0]).toMatchObject({ status: "pending" });
+    expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toEqual([]);
+  });
+
+  it("FAIL CLOSED: a malformed context amount on a non-financial instance is refused, not ignored", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    for (const bad of ["100.50", "1,00,000", "-5", "1234567890123456789", 1.5, 2 ** 60]) {
+      const id = await raise(tenant, "leave_app", randomUUID(), { amountMinor: bad });
+      await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
+      expect((await tasksFor(tenant, id))[0], String(bad)).toMatchObject({ status: "pending" });
+      expect((await getInstance(tenant, id))?.status, String(bad)).toBe("active");
+    }
+  });
+
+  it("non-financial ref type with a valid context amount is governed; without one it is not", async () => {
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const over = await raise(tenant, "leave_app", randomUUID(), { amountMinor: "5000000" });
+    await complete(tenant, over, randomUUID(), "approve", human(["finance_officer"]));
+    expect((await tasksFor(tenant, over))[0]).toMatchObject({ status: "pending", role_ref: "finance_head" });
+    const none = await raise(tenant, "leave_app", randomUUID());
+    await complete(tenant, none, randomUUID(), "approve", human(["finance_officer"]));
+    expect((await getInstance(tenant, none))?.status).toBe("completed");
+  });
+
+  it("not governed: a tenant with no active limits (no owning-service call is even made), or a system completion", async () => {
     const tenant = newTenant(); await provision(tenant);
-    // no limits configured at all
-    const a = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "99999999999" });
+    const refId = randomUUID(); amounts.set(refId, "99999999999");
+    const a = await raise(tenant, "payroll_run", refId);
     await complete(tenant, a, randomUUID(), "approve", human(["finance_officer"]));
     expect((await getInstance(tenant, a))?.status).toBe("completed");
-    await limit(tenant, "finance_officer", 1_000, null);
-    // matrix exists but the instance carries no amount
-    const b = await raise(tenant, "payroll_run", randomUUID());
-    await complete(tenant, b, randomUUID(), "approve", human(["finance_officer"]));
-    expect((await getInstance(tenant, b))?.status).toBe("completed");
-    // matrix exists, actor holds no limit
-    const c = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "99999999999" });
-    await complete(tenant, c, randomUUID(), "approve", human(["some_other_role"]));
-    expect((await getInstance(tenant, c))?.status).toBe("completed");
-    // engine/system completion (no authz) is not an actor's decision
-    const d = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "99999999999" });
-    await complete(tenant, d, randomUUID(), "approve");
+    expect(fetchCalls.filter((u) => u.includes("payroll"))).toEqual([]);
+    await setup(tenant);
+    const r2 = randomUUID(); amounts.set(r2, "99999999999");
+    const d = await raise(tenant, "payroll_run", r2);
+    await complete(tenant, d, randomUUID(), "approve"); // engine/system completion: no authz
     expect((await getInstance(tenant, d))?.status).toBe("completed");
   });
 
   it("a reject is never blocked by the limit", async () => {
-    const tenant = newTenant(); await provision(tenant);
-    await limit(tenant, "finance_officer", 1_000, null);
-    const id = await raise(tenant, "payroll_run", randomUUID(), { amountMinor: "99999999999" });
+    const tenant = newTenant(); await provision(tenant); await setup(tenant);
+    const refId = randomUUID(); amounts.set(refId, "99999999999");
+    const id = await raise(tenant, "payroll_run", refId);
     await complete(tenant, id, randomUUID(), "reject", { ...human(["finance_officer"]), reason: "no" });
     expect((await getInstance(tenant, id))?.status).toBe("rejected");
   });

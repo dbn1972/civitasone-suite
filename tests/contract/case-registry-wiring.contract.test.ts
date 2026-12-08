@@ -47,9 +47,9 @@ describe("DEF-16/33 — case-registry source topics", () => {
     });
   }
 
-  it("workflow.case.create is workflow's own declared command (generic intake), subscribed through COMMANDS", () => {
-    expect(workflow.commands.find((r) => r.key === "createCase")?.topic).toBe("workflow.case.create");
-    expect(workflow.referencedSymbols.has("COMMANDS.createCase")).toBe(true);
+  it("workflow.case.create is retired: not declared by workflow and not subscribed (no emitter ever existed)", () => {
+    expect([...workflow.commands, ...workflow.produced, ...workflow.consumed].some((r) => r.topic === "workflow.case.create")).toBe(false);
+    expect(workflow.subscribedInCode.has("workflow.case.create")).toBe(false);
   });
 
   it("the old dead topic name court.case.created exists nowhere in service source", () => {
@@ -71,7 +71,6 @@ describe("DEF-16/33 — case-registry source topics", () => {
     const map = src.slice(src.indexOf("REGISTRATION_MAP"), src.indexOf("export function registerCaseRegistryConsumers"));
     expect(map).not.toMatch(/topic:\s*"/);
     for (const [key] of REGISTRY_SOURCES) expect(map).toContain(`CONSUMED_EVENTS.${key}`);
-    expect(map).toContain("COMMANDS.createCase");
   });
 });
 

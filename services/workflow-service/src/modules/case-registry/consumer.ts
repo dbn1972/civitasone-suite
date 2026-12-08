@@ -4,7 +4,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { registerCaseTx } from "./repo.js";
 import { auditFailedCreate } from "../../shared/numbers.js";
 import { caseDeviations } from "./schema.js";
-import { COMMANDS, CONSUMED_EVENTS } from "../../topics.js";
+import { CONSUMED_EVENTS } from "../../topics.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -25,11 +25,13 @@ interface DomainCaseEvent {
   sourceRefId?: string; metadata?: Record<string, unknown>;
 }
 
+// DEF-33: the former `workflow.case.create` intake topic is retired -- nothing ever emitted it and the manual
+// path (POST /v1/workflow/cases) registers synchronously via repo.registerCase, so the topic only created a
+// phantom contract. Every source below has a real emitter in its owning service.
 // Topics come from THIS service's own topics map (never a bare literal / imported symbol) so the
 // CI event-contract analyzer can resolve them: a typo or a rename in the emitting service (DEF-16:
 // workflow listened for a court "created" topic while court-service emits "registered") is then a dead-subscription failure, not silent.
 export const REGISTRATION_MAP: ReadonlyArray<{ topic: string; sourceService: string; defaultType: string }> = [
-  { topic: COMMANDS.createCase, sourceService: "workflow", defaultType: "generic" },
   { topic: CONSUMED_EVENTS.courtCaseRegistered, sourceService: "court", defaultType: "court_case" },
   { topic: CONSUMED_EVENTS.legalMatterCreated, sourceService: "legal", defaultType: "legal_matter" },
   { topic: CONSUMED_EVENTS.helpdeskTicketCreated, sourceService: "helpdesk", defaultType: "ticket" },

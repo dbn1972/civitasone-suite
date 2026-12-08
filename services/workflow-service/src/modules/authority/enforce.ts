@@ -1,6 +1,7 @@
 import type { db } from "../../shared/db.js";
 import type { InstanceRow } from "../instances/schema.js";
 import * as repo from "./repo.js";
+import type { RemoteAmount } from "../../shared/amount-client.js";
 import {
   evaluateAuthority,
   type ActorScopes,
@@ -14,35 +15,40 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /**
  * DEF-35 — authority-limit enforcement for the task engine.
  *
- * The CAP-025 matrix (workflow.authority_limits + the pure `evaluateAuthority`
- * domain behind POST /v1/workflow/authority/check) existed but no completion
- * path consulted it, so an approver could approve an amount far above their
- * delegated limit. `checkTaskAuthority` is the same evaluation, run INSIDE the
- * completion transaction against the instance's amount.
+ * The CAP-025 matrix (workflow.authority_limits + the pure `evaluateAuthority` behind
+ * POST /v1/workflow/authority/check) is run INSIDE the completion transaction on a human APPROVE.
  *
- * Where the amount lives: `instance.context.amountMinor` (integer paise, string
- * or number) — the unit `authority_limits.max_amount` uses. `context.authorityType`
- * ("financial" default | "administrative") picks the matrix. An instance with no
- * amount, a tenant with no active limits, or an actor who holds no limit at all
- * is NOT governed by the matrix (fail-open on "not configured", so enabling the
- * enforcement never bricks a tenant that has not set up delegation of power).
- * Only an actor who HAS a limit and whose limit is exceeded is stopped.
+ * Amount: for FINANCIAL ref types (payroll_run, asset_disposal, procurement_*) it is read from the owning
+ * service (shared/amount-client.ts) BEFORE the transaction and passed in as `remote`; nothing the creator put in
+ * the instance context can lower it. For any other ref type, `instance.context.amountMinor` (integer paise, same
+ * unit as `authority_limits.max_amount`) is used when present; absent means the instance is non-financial.
+ *
+ * Fail-closed rules once the tenant has ACTIVE limits of the instance's authority type and an amount applies:
+ *  - a malformed context amount ("100.50", "1,00,000", negative, > 18 digits, unsafe number) is refused;
+ *  - an actor who holds NO limit has no authority and is refused (no limit = no authority);
+ *  - an actor over their limit is escalated to the covering office, or refused when none covers it.
+ * Only "the tenant has configured no matrix" or "there is no amount" leaves the instance ungoverned.
  */
+export type ContextAmount = { kind: "none" } | { kind: "amount"; minor: bigint } | { kind: "invalid" };
+
 export type TaskAuthorityOutcome =
   | { kind: "not_governed" }
   | { kind: "within"; decision: AuthorityDecision }
   /** Over the actor's limit but an office up the chain covers it: route the task there. */
   | { kind: "escalate"; decision: AuthorityDecision; amount: bigint; to: { scopeType: AuthorityScope; scopeRef: string } }
-  /** Over the actor's limit and no office covers it: the decision is refused. */
-  | { kind: "exceeded"; decision: AuthorityDecision; amount: bigint };
+  /** Over the actor's limit (or no limit at all) and no office covers it: the decision is refused. */
+  | { kind: "exceeded"; decision: AuthorityDecision; amount: bigint; noLimit: boolean }
+  /** The instance carries an amount that cannot be read as integer paise: refused, never ignored. */
+  | { kind: "invalid_amount" };
 
-/** Integer paise from the instance context, or null when absent / malformed / negative. */
-export function instanceAmountMinor(ctx: Record<string, unknown> | null | undefined): bigint | null {
+/** Parse `context.amountMinor`: absent => none; integer paise => amount; anything else => invalid. */
+export function contextAmount(ctx: Record<string, unknown> | null | undefined): ContextAmount {
   const raw = ctx?.amountMinor;
-  if (typeof raw === "bigint") return raw >= 0n ? raw : null;
-  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0 ? BigInt(raw) : null;
-  if (typeof raw === "string" && /^\d{1,18}$/.test(raw)) return BigInt(raw);
-  return null;
+  if (raw === undefined || raw === null) return { kind: "none" };
+  if (typeof raw === "bigint") return raw >= 0n ? { kind: "amount", minor: raw } : { kind: "invalid" };
+  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw >= 0 ? { kind: "amount", minor: BigInt(raw) } : { kind: "invalid" };
+  if (typeof raw === "string" && /^\d{1,18}$/.test(raw)) return { kind: "amount", minor: BigInt(raw) };
+  return { kind: "invalid" };
 }
 
 export function authorityTypeOf(ctx: Record<string, unknown> | null | undefined): AuthorityType {
@@ -61,17 +67,35 @@ export function actorScopesOf(actorId: string, roles: readonly string[]): ActorS
 
 export async function checkTaskAuthority(
   tx: Tx,
-  input: { tenantId: string; actorId: string; roles: readonly string[]; instance: Pick<InstanceRow, "context">; onDate: string },
+  input: {
+    tenantId: string; actorId: string; roles: readonly string[];
+    instance: Pick<InstanceRow, "context">;
+    /** Owning-service amount for a financial ref type (resolved before the tx); undefined for non-financial refs. */
+    remote?: Extract<RemoteAmount, { kind: "amount" }> | undefined;
+    /** The instance's ref type is financial (amount MUST come from `remote`; the context is never trusted). */
+    financial?: boolean;
+    onDate: string;
+  },
 ): Promise<TaskAuthorityOutcome> {
-  const amount = instanceAmountMinor(input.instance.context);
-  if (amount === null) return { kind: "not_governed" };
-  const limits = await repo.activeLimitsTx(tx, input.tenantId);
+  const authorityType = authorityTypeOf(input.instance.context);
+  const limits = (await repo.activeLimitsTx(tx, input.tenantId)).filter((l) => l.authorityType === authorityType);
   if (limits.length === 0) return { kind: "not_governed" };
-  const decision = evaluateAuthority(limits, actorScopesOf(input.actorId, input.roles), authorityTypeOf(input.instance.context), amount, input.onDate);
-  if (decision.actorLimit === null) return { kind: "not_governed" };
+
+  let amount: bigint;
+  if (input.financial && !input.remote) return { kind: "invalid_amount" }; // limits exist but the record's amount was not resolved
+  if (input.remote) {
+    amount = input.remote.minor;
+  } else {
+    const c = contextAmount(input.instance.context);
+    if (c.kind === "none") return { kind: "not_governed" };
+    if (c.kind === "invalid") return { kind: "invalid_amount" };
+    amount = c.minor;
+  }
+
+  const decision = evaluateAuthority(limits, actorScopesOf(input.actorId, input.roles), authorityType, amount, input.onDate);
   if (decision.withinActorAuthority) return { kind: "within", decision };
-  if (decision.covered && decision.finalApprover) {
+  if (decision.actorLimit !== null && decision.covered && decision.finalApprover) {
     return { kind: "escalate", decision, amount, to: { scopeType: decision.finalApprover.scopeType, scopeRef: decision.finalApprover.scopeRef } };
   }
-  return { kind: "exceeded", decision, amount };
+  return { kind: "exceeded", decision, amount, noLimit: decision.actorLimit === null };
 }

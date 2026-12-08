@@ -61,6 +61,14 @@ describe("helpdesk.ticket.created payload (DEF-33)", () => {
     expect(p).toMatchObject({ source: "citizen", requestId, subject: "Pothole on MG Road" });
     expect(p!.id).toBe(p!.ticketId);
     expect(p!.sourceRefId).toBe(p!.ticketId);
+    // the citizen requestId is stored on the ticket (source/source_ref) ...
+    const row = await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(tickets).where(eq(tickets.tenantId, TENANT))));
+    expect(row).toHaveLength(1);
+    expect(row[0]).toMatchObject({ id: p!.ticketId, source: "citizen", sourceRef: requestId });
+    // ... and a re-emitted citizen.request.created (new messageId) never opens a second ticket
+    await run(registerCitizenRequestConsumer, CONSUMES.citizenRequestCreated, { requestId, subject: "Pothole on MG Road", tenantId: TENANT, citizenId: randomUUID() });
+    expect(await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(tickets).where(eq(tickets.tenantId, TENANT))))).toHaveLength(1);
+    expect(await created()).toHaveLength(1);
   });
 
   it("direct create command: id/sourceRefId equal the ticket id", async () => {

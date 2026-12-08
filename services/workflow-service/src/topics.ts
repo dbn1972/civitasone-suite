@@ -1,8 +1,6 @@
 export const COMMANDS = {
   createInstance: "workflow.instance.create",
   completeTask: "workflow.task.complete",
-  // DEF-33: generic case-registry intake (any service may publish; also the manual-POST path's command).
-  createCase: "workflow.case.create",
   cancelInstance: "workflow.instance.cancel",
   // B9-wf1: a domain service decided the record directly; close its open approval.
   closeInstanceByRef: "workflow.instance.close_by_ref",
