@@ -7,6 +7,8 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import { trialExpiresAt } from "./domain.js";
+import * as invoiceRepo from "../invoices/repo.js";
+import { isSettleable } from "../invoice-ops/domain.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -58,7 +60,14 @@ export function registerSubscriptionsConsumers(rawQueue: Queue): void {
         if (!(await markProcessed(tx, msg.messageId))) return;
         const subId = msg.payload.subscriptionId;
         if (!subId) return; // cannot suspend without subscription reference
-        await repo.updateStatus(tx, subId, "suspended", "system");
+        // Only suspend a live subscription of the message tenant whose dunned invoice is still unpaid.
+        const sub = await repo.findByIdTx(tx, subId);
+        if (!sub || sub.tenantId !== msg.tenantId || (sub.status !== "active" && sub.status !== "past_due")) return;
+        if (msg.payload.invoiceId) {
+          const inv = await invoiceRepo.findByIdTx(tx, msg.payload.invoiceId);
+          if (!inv || inv.tenantId !== msg.tenantId || !isSettleable(inv.status)) return;
+        }
+        await repo.updateStatus(tx, subId, "suspended", SYSTEM_ACTOR_ID); // was the non-uuid literal "system" -> every suspension threw
         await enqueue(tx as any, {
           topic: "billing.subscription.suspended",
           eventType: "billing.subscription.suspended",
