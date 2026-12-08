@@ -24,6 +24,7 @@ import { CONSUMED_EVENTS } from "../../topics.js";
 import { enqueueSpineJournal } from "../gl/spine.js";
 import { positiveMinor, receivableLines } from "./posting.js";
 import { loadSettingsTx } from "../approvals/repo.js";
+import { openAccruedDemandTx, clearAccruedTx, moveAccruedTx } from "./receivable-ledger.js";
 import { todayIST } from "../../shared/ist-date.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -59,14 +60,33 @@ export function registerRevenueReceivableConsumers(queue: Queue): void {
           await memo(tx, msg, `revenue_${kind}_memorandum`, resourceType, id, { basis, amountMinor: amount.toString(), reason: "cash_basis_memorandum" });
           return;
         }
+        const execTx = tx as unknown as Parameters<typeof openAccruedDemandTx>[0];
+        let postable = amount;
+        if (kind === "demand") {
+          const assesseeId = typeof p.assesseeId === "string" ? p.assesseeId : "";
+          if (!assesseeId) throw new NonRetryableError("MALFORMED_REVENUE_EVENT: revenue.demand.raised needs assesseeId");
+          await openAccruedDemandTx(execTx, msg.tenantId, { demandId: id, assesseeId, amount, date: todayIST() });
+        } else {
+          // Release only what was accrued: a demand raised before this shipped (or on the cash basis) has no accrued
+          // receivable, so there is nothing to release -- booking Cr 1300 would leave a permanent negative balance.
+          const demandId = typeof p.demandId === "string" ? p.demandId : undefined;
+          const assesseeId = typeof p.assesseeId === "string" ? p.assesseeId : undefined;
+          postable = await clearAccruedTx(execTx, msg.tenantId, { amount, demandId, assesseeId });
+          if (postable < amount) {
+            await memo(tx, msg, `revenue_${kind}_unaccrued_remainder`, resourceType, id, {
+              amountMinor: (amount - postable).toString(), reason: "demand was never accrued in the ledger; nothing to release",
+            });
+          }
+          if (postable === 0n) return;
+        }
         await enqueueSpineJournal(tx, {
           tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
           sourceKey: `revenue_${kind}:${id}`,
           type: "journal",
           postingDate: todayIST(),
-          lines: receivableLines(kind, amount, `${label} ${id.slice(0, 8)}`),
+          lines: receivableLines(kind, postable, `${label} ${id.slice(0, 8)}`),
         });
-        await memo(tx, msg, `revenue_${kind}_gl_enqueue`, resourceType, id, { amountMinor: amount.toString() });
+        await memo(tx, msg, `revenue_${kind}_gl_enqueue`, resourceType, id, { amountMinor: postable.toString() });
       });
       await cache.invalidateResource(msg.tenantId, "journals");
     });
@@ -82,7 +102,13 @@ export function registerRevenueReceivableConsumers(queue: Queue): void {
     if (!id) throw new NonRetryableError("MALFORMED_REVENUE_EVENT: revenue.adjustment.applied needs adjustmentId");
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
-      // Receivable control is unchanged by a transfer between two demands: nothing to journal, but the movement is traceable.
+      // Receivable control is unchanged by a transfer between two demands: nothing to journal, but the accrued sub-ledger
+      // follows the move (when both demands were accrued) and the movement is traceable.
+      const amt = positiveMinor(p.amountMinor);
+      const basis = (await loadSettingsTx(tx as unknown as Parameters<typeof loadSettingsTx>[0], msg.tenantId)).accountingBasis;
+      if (basis === "accrual" && amt !== null && typeof p.fromDemandId === "string" && typeof p.toDemandId === "string") {
+        await moveAccruedTx(tx as unknown as Parameters<typeof moveAccruedTx>[0], msg.tenantId, { fromDemandId: p.fromDemandId, toDemandId: p.toDemandId, amount: amt });
+      }
       await memo(tx, msg, "revenue_adjustment_gl_neutral", "adjustment", id, {
         fromDemandId: p.fromDemandId ?? null, toDemandId: p.toDemandId ?? null, amountMinor: String(p.amountMinor ?? ""),
         reason: "inter-demand transfer; receivable control account unchanged",

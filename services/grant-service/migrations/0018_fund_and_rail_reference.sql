@@ -16,5 +16,9 @@
 
 SET lock_timeout = '5s';
 
+BEGIN;
+
 ALTER TABLE scheme.grant_schemes ADD COLUMN IF NOT EXISTS fund_id uuid;
 ALTER TABLE disbursement.grant_disbursements ADD COLUMN IF NOT EXISTS rail_reference text;
+
+COMMIT;

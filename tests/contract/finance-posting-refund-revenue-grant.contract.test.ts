@@ -60,7 +60,10 @@ describe("DEF-25 municipal demand / adjustment / write-off / waiver -> finance",
     expect(read("services/finance-service/src/modules/revenue-gl/consumer.ts")).toContain("registerRevenueReceivableConsumers(queue)");
     const c = read("services/finance-service/src/modules/revenue-gl/receivable-consumer.ts");
     for (const t of ["revenueDemandRaised", "revenueWriteOffApplied", "revenueWaiverApplied", "revenueAdjustmentApplied"]) expect(c).toContain(`CONSUMED_EVENTS.${t}`);
-    expect(read("services/finance-service/src/modules/revenue-billing/consumer.ts")).toMatch(/accountingBasis === "accrual"[\s\S]{0,400}FINANCE_REVENUE_RECEIVABLE_CODE/);
+    const receipt = read("services/finance-service/src/modules/revenue-billing/consumer.ts");
+    expect(receipt).toMatch(/accountingBasis === "accrual"[\s\S]{0,300}clearAccruedTx\([\s\S]{0,200}assesseeId: p\.assesseeId/); // BBPS clears at assessee level
+    expect(receipt).toContain("receiptLines(amount, cleared");
+    expect(read("services/finance-service/src/modules/revenue-gl/receivable-consumer.ts")).toContain("clearAccruedTx(");
   });
 });
 

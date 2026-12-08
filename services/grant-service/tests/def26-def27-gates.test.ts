@@ -48,8 +48,15 @@ describe("DEF-26 rail reference", () => {
   it("accepts a bank UTR, a PFMS transaction id and a cheque number", () => {
     for (const ok of ["SBIN526123456789", "PFMS2026000123456", "CHQ/004512"]) expect(isRealRailReference(ok, d)).toBe(true);
   });
-  it("the sandbox escape hatch is opt-in only", () => {
-    expect(allowUnverifiedRailReference({} as NodeJS.ProcessEnv)).toBe(false);
-    expect(allowUnverifiedRailReference({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true" } as unknown as NodeJS.ProcessEnv)).toBe(true);
+  it("the sandbox escape hatch needs the flag AND a sandbox deployment; production / unset NODE_ENV ignore it", () => {
+    const env = (o: Record<string, string>) => o as unknown as NodeJS.ProcessEnv;
+    expect(allowUnverifiedRailReference(env({}))).toBe(false);
+    expect(allowUnverifiedRailReference(env({ NODE_ENV: "test" }))).toBe(false);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true", NODE_ENV: "test" }))).toBe(true);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true", NODE_ENV: "development" }))).toBe(true);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true", NODE_ENV: "production" }))).toBe(false);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true" }))).toBe(false);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true", NODE_ENV: "staging", PFMS_SANDBOX: "true" }))).toBe(true);
+    expect(allowUnverifiedRailReference(env({ GRANT_ALLOW_UNVERIFIED_RAIL_REF: "true", NODE_ENV: "production", PFMS_SANDBOX: "true" }))).toBe(false);
   });
 });

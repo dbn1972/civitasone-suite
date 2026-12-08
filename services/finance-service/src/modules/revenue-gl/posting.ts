@@ -51,3 +51,16 @@ export function receivableLines(kind: "demand" | "write_off" | "waiver", amount:
     { accountCode: receivableCode(), debitMinor: 0n, creditMinor: amount, narration },
   ];
 }
+
+/**
+ * DEF-25: the lines of a revenue receipt. `clearedMinor` is the part that settles receivable finance actually accrued
+ * (Cr 1300); the rest is revenue recognised on receipt (Cr income). With nothing accrued this is the original
+ * Dr cash / Cr income pair.
+ */
+export function receiptLines(amount: bigint, clearedMinor: bigint, incomeAccount: string, ref: string): JournalLine[] {
+  const cleared = clearedMinor > amount ? amount : clearedMinor < 0n ? 0n : clearedMinor;
+  const lines: JournalLine[] = [{ accountCode: cashCode(), debitMinor: amount, creditMinor: 0n, narration: `Revenue receipt ${ref}` }];
+  if (cleared > 0n) lines.push({ accountCode: receivableCode(), debitMinor: 0n, creditMinor: cleared, narration: `Receivable cleared ${ref}` });
+  if (amount - cleared > 0n) lines.push({ accountCode: incomeAccount, debitMinor: 0n, creditMinor: amount - cleared, narration: `Revenue income ${ref}` });
+  return lines;
+}

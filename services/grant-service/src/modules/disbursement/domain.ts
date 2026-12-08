@@ -68,7 +68,15 @@ export function isRealRailReference(ref: unknown, d: { id: string; pfmsTxnId?: s
   return true;
 }
 
-/** DEF-26: sandbox-only escape hatch so non-production environments without a live rail can still complete a release. */
+/**
+ * DEF-26: sandbox-only escape hatch so non-production environments without a live rail can still complete a release.
+ * FAIL CLOSED: it needs GRANT_ALLOW_UNVERIFIED_RAIL_REF=true AND an explicit sandbox deployment (NODE_ENV development|test,
+ * or PFMS_SANDBOX=true when NODE_ENV is not production -- the same allowlist finance uses for PFMS). A stray flag on a
+ * production (or unset-NODE_ENV) deployment is ignored.
+ */
 export function allowUnverifiedRailReference(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GRANT_ALLOW_UNVERIFIED_RAIL_REF === "true";
+  if (env.GRANT_ALLOW_UNVERIFIED_RAIL_REF !== "true") return false;
+  const nodeEnv = env.NODE_ENV ?? "";
+  if (nodeEnv === "production") return false;
+  return nodeEnv === "development" || nodeEnv === "test" || env.PFMS_SANDBOX === "true";
 }
