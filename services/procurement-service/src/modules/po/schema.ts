@@ -26,6 +26,8 @@ export const procurementPos = poSchema.table("procurement_pos", {
   closureReason:   text("closure_reason"),
   // UAT bundle 22 (W2, migration 0050): the checker's reason, set only with status "rejected"; shown to the maker.
   rejectionReason: text("rejection_reason"),
+  // DEF-32 (migration 0052): the legal-service contract review that clears a high-value PO.
+  legalReviewId:   uuid("legal_review_id"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:       uuid("created_by").notNull(),
@@ -104,6 +106,18 @@ export const procurementPoItems = poSchema.table("procurement_po_items", {
   version:        integer("version").notNull().default(1),
 });
 
+/**
+ * DEF-32 (migration 0052): durable record of legal.contract_review.cleared, written by modules/clearance/consumer.ts and
+ * read by the high-value PO approval gate. (The 24h cache alone would let a clearance lapse before the PO is approved.)
+ */
+export const legalClearances = poSchema.table("legal_clearances", {
+  tenantId:    uuid("tenant_id").notNull(),
+  reviewId:    uuid("review_id").notNull(),
+  contractRef: text("contract_ref").notNull(),
+  valueMinor:  text("value_minor").notNull(),
+  clearedAt:   timestamp("cleared_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type PoRow    = typeof procurementPos.$inferSelect;
 export type PoInsert = typeof procurementPos.$inferInsert;
 export type PoAmendmentRow    = typeof procurementPoAmendments.$inferSelect;
@@ -111,4 +125,4 @@ export type PoAmendmentInsert = typeof procurementPoAmendments.$inferInsert;
 export type PoMilestoneRow    = typeof procurementPoMilestones.$inferSelect;
 export type PoMilestoneInsert = typeof procurementPoMilestones.$inferInsert;
 
-export const schema = { procurementPos, procurementPoItems, procurementPoAmendments, procurementPoMilestones };
+export const schema = { legalClearances, procurementPos, procurementPoItems, procurementPoAmendments, procurementPoMilestones };

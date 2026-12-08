@@ -127,7 +127,7 @@ export const MODULE_CATALOGUE: readonly CatalogueModule[] = [
     screens: ["Indent", "Tender", "PO", "GRN"], sortOrder: 230,
     services: ["procurement-service"], gatewayKeys: ["procurement"] },
   { id: "contract", name: "Contracts", layer: 3, isCore: false, cluster: "p2p",
-    hardDeps: ["workflow", "procurement"], softDeps: [],
+    hardDeps: ["workflow", "procurement"], softDeps: ["legal"],
     screens: ["Contracts", "Milestones", "Amendments"], sortOrder: 240,
     services: ["contract-service"], gatewayKeys: ["contracts"] },
   { id: "inventory", name: "Inventory & Stores", layer: 3, isCore: false, cluster: "p2p",
