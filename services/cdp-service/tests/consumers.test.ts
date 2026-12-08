@@ -46,6 +46,7 @@ const H = vi.hoisted(() => ({
   scopeMock: vi.fn(),
   eraseMock: vi.fn(),
   residueMock: vi.fn(),
+  scrubMock: vi.fn(),
 }));
 
 vi.mock("../src/shared/db.js", () => ({
@@ -152,6 +153,7 @@ vi.mock("../src/modules/dsar/erasure-repo.js", () => ({
   resolveScope: (...a: unknown[]) => H.scopeMock(...a),
   erasePersonalData: (...a: unknown[]) => H.eraseMock(...a),
   countResidue: (...a: unknown[]) => H.residueMock(...a),
+  scrubRequestFreeText: (...a: unknown[]) => H.scrubMock(...a),
 }));
 
 const { handleIngestEventBatch } = await import("../src/modules/events/consumer.js");
@@ -479,6 +481,7 @@ describe("cdp.dsar.complete consumer — erasure is verified before it is report
     await handleCompleteDsar(envelope(MSG));
     expect(H.eraseMock).toHaveBeenCalledWith({}, [PROFILE_ID], TENANT);
     expect(H.residueMock).toHaveBeenCalledWith({}, [PROFILE_ID], TENANT);
+    expect(H.scrubMock).toHaveBeenCalledWith({}, DSAR_ID, TENANT);
     expect(H.dsarCompleteMock).toHaveBeenCalledOnce();
     expect(enqueuedTopics()).toEqual(["cdp.profile.erased", "cdp.dsar.completed", "audit.event.record"]);
   });
@@ -487,6 +490,7 @@ describe("cdp.dsar.complete consumer — erasure is verified before it is report
     H.residueMock.mockResolvedValue(3);
     await expect(handleCompleteDsar(envelope(MSG))).rejects.toThrow(/erasure verification failed, 3 row/);
     expect(enqueuedTopics()).not.toContain("cdp.dsar.completed");
+    expect(H.scrubMock).not.toHaveBeenCalled();
   });
 
   it("an access request is discharged with no erasure sweep", async () => {

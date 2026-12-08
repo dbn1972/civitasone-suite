@@ -82,7 +82,7 @@ describe("DEF-04 cdp DSAR erasure (real DB, no mocks)", () => {
       VALUES (${TENANT}, ${segment}, ${subject})`);
 
     const dsarId = randomUUID();
-    await runWithTenant(TENANT, () => handleRaiseDsar(env(COMMANDS.raiseDsar, { dsarId, profileId: subject, requestType: "erasure" })));
+    await runWithTenant(TENANT, () => handleRaiseDsar(env(COMMANDS.raiseDsar, { dsarId, profileId: subject, requestType: "erasure", reason: "I am Asha Verma, please delete my data" })));
 
     const all = [subject, loser, shell];
     const ids = all.map((i) => `'${i}'`).join(",");
@@ -91,7 +91,8 @@ describe("DEF-04 cdp DSAR erasure (real DB, no mocks)", () => {
     expect(await countOf("cdp.device_tokens", `profile_id IN (${ids})`)).toBe(0);
     expect(await countOf("cdp.profile_name_keys", `profile_id IN (${ids})`)).toBe(0);
     expect(await countOf("cdp.profile_scores", `profile_id IN (${ids})`)).toBe(0);
-    expect(await countOf("cdp.anonymous_visitors", `anonymous_profile_id IN (${ids})`)).toBe(0);
+    expect(await countOf("cdp.anonymous_visitors", `anonymous_profile_id IN (${ids}) AND visitor_key_hash NOT LIKE 'erased:%'`)).toBe(0);
+    expect(await countOf("cdp.merge_queue", `decision_reason IS NOT NULL AND (target_profile_id IN (${ids}) OR source_profile_id IN (${ids}))`)).toBe(0);
     expect(await countOf("cdp.merge_queue", `target_profile_id IN (${ids}) OR source_profile_id IN (${ids})`)).toBe(0);
     expect(await countOf("cdp.segment_memberships", `profile_id IN (${ids})`)).toBe(0);
 
@@ -128,6 +129,8 @@ describe("DEF-04 cdp DSAR erasure (real DB, no mocks)", () => {
     expect(await countOf("cdp.event_store", `profile_id = '${subject}'`)).toBe(0);
     const done = (await q<{ status: string }>(sql.raw(`SELECT status FROM cdp.dsar_requests WHERE id = '${dsarId}'`)))[0]!.status;
     expect(done).toBe("completed");
+    const reason = (await q<{ reason: string | null }>(sql.raw(`SELECT reason FROM cdp.dsar_requests WHERE id = '${dsarId}'`)))[0]!.reason;
+    expect(reason).toBeNull();
     const erasedAfter = await q(sql.raw(`SELECT 1 FROM _outbox.messages WHERE tenant_id = '${TENANT}' AND topic = '${EVENTS.profileErased}'`));
     expect(erasedAfter).toHaveLength(2);
   });
@@ -143,5 +146,37 @@ describe("DEF-04 cdp DSAR erasure (real DB, no mocks)", () => {
       sql.raw(`SELECT attributes, profile_type FROM cdp.profiles WHERE id = '${p}'`));
     expect(r[0]!.attributes.name).toBe("Keep Me");
     expect(r[0]!.profile_type).toBe("individual");
+  });
+
+  it("transitive stitch S -> B -> A: erasing A anonymises S and deletes S's events; completion re-derives the same scope", async () => {
+    const S = await seedProfile({ device: "shell-S" }, "merged");
+    const B = await seedProfile({ name: "Known B" }, "merged", [S]);
+    const A = await seedProfile({ name: "Golden A" }, "individual", [B]);
+    const bystander = await seedProfile({ name: "Not Involved" });
+    for (const id of [S, B, A, bystander]) await seedEvent(id);
+    // S's visitor row still points at B (a later B -> A merge never re-points it).
+    await run(sql`INSERT INTO cdp.anonymous_visitors (tenant_id, visitor_key_hash, anonymous_profile_id, merged_into_profile_id, status, merged_at, created_by, updated_by)
+      VALUES (${TENANT}, 'vk-chain-S', ${S}, ${B}, 'merged', now(), ${ACTOR}, ${ACTOR})`);
+
+    const dsarId = randomUUID();
+    await runWithTenant(TENANT, () => handleRaiseDsar(env(COMMANDS.raiseDsar, { dsarId, profileId: A, requestType: "erasure" })));
+
+    const ids = [S, B, A].map((i) => `'${i}'`).join(",");
+    expect(await countOf("cdp.event_store", `profile_id IN (${ids})`)).toBe(0);
+    const rows = await q<{ profile_type: string; attributes: unknown }>(
+      sql.raw(`SELECT profile_type, attributes FROM cdp.profiles WHERE tenant_id = '${TENANT}' AND id IN (${ids})`));
+    expect(rows).toHaveLength(3);
+    for (const r of rows) { expect(r.profile_type).toBe("erased"); expect(r.attributes).toEqual({}); }
+    expect(await countOf("cdp.anonymous_visitors", "visitor_key_hash = 'vk-chain-S'")).toBe(0);
+
+    // A straggler event on the shell: only a sweep that can still find S (visitor row survives) removes it.
+    await seedEvent(S);
+    await runWithTenant(TENANT, () => handleCompleteDsar(env(COMMANDS.completeDsar, { dsarId, version: 2 })));
+    expect(await countOf("cdp.event_store", `profile_id = '${S}'`)).toBe(0);
+    expect((await q<{ status: string }>(sql.raw(`SELECT status FROM cdp.dsar_requests WHERE id = '${dsarId}'`)))[0]!.status).toBe("completed");
+
+    expect(await countOf("cdp.event_store", `profile_id = '${bystander}'`)).toBe(1);
+    const by = await q<{ attributes: { name: string } }>(sql.raw(`SELECT attributes FROM cdp.profiles WHERE id = '${bystander}'`));
+    expect(by[0]!.attributes.name).toBe("Not Involved");
   });
 });

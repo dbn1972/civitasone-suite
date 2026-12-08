@@ -181,6 +181,7 @@ export async function handleCompleteDsar(msg: CommandEnvelope<unknown>): Promise
         throw new Error(`dsar ${p.dsarId}: erasure verification failed, ${residue} row(s) still hold the data principal's data`);
       }
       await enqueueProfileErased(tx, msg, p.dsarId, existing.profileId);
+      await erasureRepo.scrubRequestFreeText(tx, p.dsarId, msg.tenantId);
     }
 
     await enqueue(tx, {

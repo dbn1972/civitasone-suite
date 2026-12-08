@@ -6,8 +6,8 @@
  * statutory evidence that the request was discharged) but is irreversibly anonymised:
  * attributes and source lineage are overwritten and profile_type becomes `erased`. Every
  * row that is derived from or keyed to the person is hard-deleted: the event store,
- * phonetic name keys, predictive scores, anonymous-visitor (device/cookie hash) rows and
- * steward merge candidates. Identity links, device tokens and audience memberships are
+ * phonetic name keys, predictive scores and steward merge candidates; anonymous-visitor
+ * (device/cookie hash) rows are scrubbed in place so the stitched scope stays re-derivable. Identity links, device tokens and audience memberships are
  * removed by their own repos.
  *
  * Scope is the golden profile PLUS every profile folded into it (merged_from_ids) and the
@@ -24,6 +24,7 @@ import { profiles, profileScores } from "../profiles/schema.js";
 import { anonymousVisitors, deviceTokens, identityGraph, profileNameKeys } from "../identity/schema.js";
 import { segmentMemberships } from "../segments/schema.js";
 import { mergeQueue } from "../steward/schema.js";
+import { dsarRequests } from "./schema.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,19 +39,53 @@ export interface ErasureCounts {
   profilesAnonymised: number;
 }
 
-/** The golden profile, every profile merged into it, and the anonymous shells stitched into it. */
+/**
+ * The golden profile plus the TRANSITIVE closure of everything stitched or merged into it.
+ *
+ * A merge only unions `merged_from_ids`; it never re-points an anonymous visitor row, so in a
+ * chain S -> B -> A the visitor row for shell S still says merged_into = B. Scope therefore
+ * grows to a fixpoint: add the merged_from_ids of every profile in scope, and the shell of every
+ * visitor merged into any profile in scope.
+ *
+ * Re-derivable after erasure: `merged_from_ids` is kept on anonymised rows and visitor rows are
+ * scrubbed in place (never deleted), so the completion sweep resolves the SAME scope raise erased.
+ */
 export async function resolveScope(tx: ScopedTx, profileId: string, tenantId: string): Promise<string[]> {
-  const rows = await tx
-    .select({ merged: profiles.mergedFromIds })
-    .from(profiles)
-    .where(and(eq(profiles.id, profileId), eq(profiles.tenantId, tenantId)))
-    .limit(1);
-  const merged = (rows[0]?.merged ?? []).filter((id) => typeof id === "string" && UUID_RE.test(id));
-  const shells = await tx
-    .select({ id: anonymousVisitors.anonymousProfileId })
-    .from(anonymousVisitors)
-    .where(and(eq(anonymousVisitors.tenantId, tenantId), eq(anonymousVisitors.mergedIntoProfileId, profileId)));
-  return [...new Set([profileId, ...merged, ...shells.map((s) => s.id)])];
+  const scope = new Set<string>([profileId]);
+  let frontier = [profileId];
+  while (frontier.length > 0) {
+    const next: string[] = [];
+    const rows = await tx
+      .select({ merged: profiles.mergedFromIds })
+      .from(profiles)
+      .where(and(eq(profiles.tenantId, tenantId), inArray(profiles.id, frontier)));
+    for (const r of rows) {
+      for (const id of r.merged ?? []) {
+        if (typeof id === "string" && UUID_RE.test(id) && !scope.has(id)) { scope.add(id); next.push(id); }
+      }
+    }
+    const shells = await tx
+      .select({ id: anonymousVisitors.anonymousProfileId })
+      .from(anonymousVisitors)
+      .where(and(eq(anonymousVisitors.tenantId, tenantId), inArray(anonymousVisitors.mergedIntoProfileId, frontier)));
+    for (const sh of shells) {
+      if (!scope.has(sh.id)) { scope.add(sh.id); next.push(sh.id); }
+    }
+    frontier = next;
+  }
+  return [...scope];
+}
+
+/** Placeholder written over a visitor's tracking hash so the row (and the scope link) survives erasure. */
+export const ERASED_VISITOR_PREFIX = "erased:";
+
+/**
+ * DPDP: the request's free-text `reason` is the data principal's words and is not needed to
+ * evidence that the request was discharged. Null it once the erasure is complete.
+ */
+export async function scrubRequestFreeText(tx: ScopedTx, dsarId: string, tenantId: string): Promise<void> {
+  await tx.update(dsarRequests).set({ reason: null })
+    .where(and(eq(dsarRequests.id, dsarId), eq(dsarRequests.tenantId, tenantId)));
 }
 
 /** Delete derived rows and anonymise the profile rows for every id in `scope`. */
@@ -64,10 +99,17 @@ export async function erasePersonalData(tx: ScopedTx, scope: string[], tenantId:
   const scores = await tx.delete(profileScores)
     .where(and(eq(profileScores.tenantId, tenantId), inArray(profileScores.profileId, scope)))
     .returning({ id: profileScores.id });
-  const visitors = await tx.delete(anonymousVisitors)
+  // Scrub, don't delete: the row is the link that lets the completion sweep re-derive the shells.
+  const visitors = await tx.update(anonymousVisitors)
+    .set({
+      visitorKeyHash: sql`${ERASED_VISITOR_PREFIX} || ${anonymousVisitors.id}::text`,
+      deviceType: "unknown",
+      updatedAt: new Date(),
+    })
     .where(and(
       eq(anonymousVisitors.tenantId, tenantId),
       or(inArray(anonymousVisitors.anonymousProfileId, scope), inArray(anonymousVisitors.mergedIntoProfileId, scope)),
+      sql`${anonymousVisitors.visitorKeyHash} NOT LIKE ${ERASED_VISITOR_PREFIX + "%"}`,
     ))
     .returning({ id: anonymousVisitors.id });
   const mergeCandidates = await tx.delete(mergeQueue)
@@ -123,6 +165,7 @@ export async function countResidue(tx: ScopedTx, scope: string[], tenantId: stri
     count(tx, anonymousVisitors, and(
       eq(anonymousVisitors.tenantId, tenantId),
       or(inArray(anonymousVisitors.anonymousProfileId, scope), inArray(anonymousVisitors.mergedIntoProfileId, scope)),
+      sql`${anonymousVisitors.visitorKeyHash} NOT LIKE ${ERASED_VISITOR_PREFIX + "%"}`,
     )),
     count(tx, identityGraph, and(eq(identityGraph.tenantId, tenantId), inArray(identityGraph.profileId, scope))),
     count(tx, deviceTokens, and(eq(deviceTokens.tenantId, tenantId), inArray(deviceTokens.profileId, scope))),
