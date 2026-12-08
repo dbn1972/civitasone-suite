@@ -2,10 +2,15 @@ import { eq, and, sql, desc } from "drizzle-orm";
 import { scopedRead, type ScopedTx } from "../../shared/db.js";
 import { vendorLicences, type VendorLicenceRow, type VendorLicenceInsert } from "./schema.js";
 
-export async function findById(id: string, tenantId: string): Promise<VendorLicenceRow | null> {
+/** ownerId (DEF-21): when set, only a licence owned by that user matches (SQL-level). */
+export async function findById(id: string, tenantId: string, ownerId?: string): Promise<VendorLicenceRow | null> {
   const rows = await scopedRead((tx) =>
     tx.select().from(vendorLicences)
-      .where(and(eq(vendorLicences.id, id), eq(vendorLicences.tenantId, tenantId)))
+      .where(and(
+        eq(vendorLicences.id, id),
+        eq(vendorLicences.tenantId, tenantId),
+        ...(ownerId !== undefined ? [eq(vendorLicences.ownerUserId, ownerId)] : []),
+      ))
       .limit(1),
   );
   return rows[0] ?? null;
@@ -22,7 +27,7 @@ export async function findByRegistration(registrationId: string, tenantId: strin
 
 export async function list(
   tenantId: string,
-  opts: { status?: string | undefined; page?: number | undefined; pageSize?: number | undefined } = {},
+  opts: { status?: string | undefined; page?: number | undefined; pageSize?: number | undefined; ownerId?: string | undefined } = {},
 ): Promise<{ rows: VendorLicenceRow[]; total: number }> {
   const page = opts.page ?? 1;
   const pageSize = opts.pageSize ?? 20;
@@ -30,6 +35,7 @@ export async function list(
 
   const conditions = [eq(vendorLicences.tenantId, tenantId)];
   if (opts.status) conditions.push(eq(vendorLicences.status, opts.status));
+  if (opts.ownerId !== undefined) conditions.push(eq(vendorLicences.ownerUserId, opts.ownerId));
 
   const rows = await scopedRead((tx) =>
     tx.select().from(vendorLicences)

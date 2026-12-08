@@ -13,6 +13,7 @@ export interface CreateRegistrationInput {
   category: string;
   preferredZone?: string | undefined;
   documents?: Array<{ docType: string; fileId: string; uploadedAt: string }> | undefined;
+  consent?: { purpose: string; noticeVersion: string; grantedAt: string } | undefined;
 }
 
 export async function createRegistration(ctx: RequestContext, body: CreateRegistrationInput): Promise<Accepted> {

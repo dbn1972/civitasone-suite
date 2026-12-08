@@ -51,7 +51,7 @@ async function approvedUnpaid(category: "food" | "service" | "non_food" = "food"
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "Def03 Vendor", vendorAadhaar: String(aadhaarSeq++), vendorPhone: "9876500003", category },
+    payload: { vendorName: "Def03 Vendor", aadhaarConsent: true, vendorAadhaar: String(aadhaarSeq++), vendorPhone: "9876500003", category },
   });
   const regId = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
@@ -209,7 +209,7 @@ describe("DEF-03 review follow-ups", () => {
         tx.insert(vendorLicences).values({
           id: licId, tenantId: TENANT_A, licenceNumber: `LEGACY/${licId}`, registrationId: randomUUID(),
           status: "active", verificationCode: licId.slice(0, 8).toUpperCase(), feePaid: false,
-          createdBy: ACTOR_A, updatedBy: ACTOR_A,
+          ownerUserId: ACTOR_A, createdBy: ACTOR_A, updatedBy: ACTOR_A,
         }),
       ),
     );

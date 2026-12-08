@@ -52,7 +52,7 @@ async function approvedRegistration(confirm = true): Promise<string> {
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
     payload: {
       vendorName: "Licence Test Vendor",
-      vendorAadhaar: "123456789088",
+      aadhaarConsent: true, vendorAadhaar: "123456789088",
       vendorPhone: "9876511111",
       category: "service",
     },
@@ -130,7 +130,7 @@ describe("licences — pre-accept existence/state check on issue", () => {
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "Not Yet Approved", vendorAadhaar: "123456789077", vendorPhone: "9876522222", category: "food" },
+      payload: { vendorName: "Not Yet Approved", aadhaarConsent: true, vendorAadhaar: "123456789077", vendorPhone: "9876522222", category: "food" },
     });
     const regId = (create.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);

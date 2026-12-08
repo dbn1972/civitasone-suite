@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
+import { resolveContext, requireRole, ownerScope, HttpError } from "../../shared/context.js";
 import { cache } from "../../shared/infra.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
@@ -67,7 +67,8 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const q = listQuery.parse(req.query);
-    const { rows, total } = await repo.list(ctx.tenantId, q);
+    // DEF-21: owner filter applied in SQL (rows AND count).
+    const { rows, total } = await repo.list(ctx.tenantId, { ...q, ownerId: ownerScope(ctx) });
     return reply.send({
       data: rows,
       meta: { page: q.page ?? 1, pageSize: q.pageSize ?? 20, total },
@@ -78,8 +79,11 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const { id } = idParam.parse(req.params);
-    const cacheKey = cache.makeKey(ctx.tenantId, "licence", id);
-    const row = await cache.getOrLoad(cacheKey, () => repo.findById(id, ctx.tenantId));
+    const owner = ownerScope(ctx);
+    // DEF-21: non-admin reads bypass the shared cache and use an owner-scoped SQL lookup.
+    const row = owner
+      ? await repo.findById(id, ctx.tenantId, owner)
+      : await cache.getOrLoad(cache.makeKey(ctx.tenantId, "licence", id), () => repo.findById(id, ctx.tenantId));
     if (!row) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     return reply.send({ data: row });
   });
@@ -118,7 +122,7 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const { id } = idParam.parse(req.params);
-    const existing = await repo.findById(id, ctx.tenantId);
+    const existing = await repo.findById(id, ctx.tenantId, ownerScope(ctx));
     if (!existing) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     if (existing.feePaid) throw new HttpError(409, "FEE_ALREADY_PAID", "Fee has already been paid");
     throw new HttpError(

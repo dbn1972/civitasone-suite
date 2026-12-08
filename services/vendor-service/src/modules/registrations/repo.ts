@@ -1,11 +1,16 @@
 import { eq, and, isNull, sql, desc } from "drizzle-orm";
 import { scopedRead, type ScopedTx } from "../../shared/db.js";
-import { vendorRegistrations, type VendorRegistrationRow, type VendorRegistrationInsert } from "./schema.js";
+import { vendorRegistrations, vendorConsents, type VendorRegistrationRow, type VendorRegistrationInsert } from "./schema.js";
 
-export async function findById(id: string, tenantId: string): Promise<VendorRegistrationRow | null> {
+/** ownerId (DEF-21): when set, only a record owned by that user matches (SQL-level). */
+export async function findById(id: string, tenantId: string, ownerId?: string): Promise<VendorRegistrationRow | null> {
   const rows = await scopedRead((tx) =>
     tx.select().from(vendorRegistrations)
-      .where(and(eq(vendorRegistrations.id, id), eq(vendorRegistrations.tenantId, tenantId)))
+      .where(and(
+        eq(vendorRegistrations.id, id),
+        eq(vendorRegistrations.tenantId, tenantId),
+        ...(ownerId !== undefined ? [eq(vendorRegistrations.ownerUserId, ownerId)] : []),
+      ))
       .limit(1),
   );
   return rows[0] ?? null;
@@ -22,7 +27,7 @@ export async function findByNumber(registrationNumber: string, tenantId: string)
 
 export async function list(
   tenantId: string,
-  opts: { status?: string | undefined; page?: number | undefined; pageSize?: number | undefined } = {},
+  opts: { status?: string | undefined; page?: number | undefined; pageSize?: number | undefined; ownerId?: string | undefined } = {},
 ): Promise<{ rows: VendorRegistrationRow[]; total: number }> {
   const page = opts.page ?? 1;
   const pageSize = opts.pageSize ?? 20;
@@ -30,6 +35,7 @@ export async function list(
 
   const conditions = [eq(vendorRegistrations.tenantId, tenantId)];
   if (opts.status) conditions.push(eq(vendorRegistrations.status, opts.status));
+  if (opts.ownerId !== undefined) conditions.push(eq(vendorRegistrations.ownerUserId, opts.ownerId));
 
   const rows = await scopedRead((tx) =>
     tx.select().from(vendorRegistrations)
@@ -45,6 +51,20 @@ export async function list(
   );
 
   return { rows, total: countResult[0]?.count ?? 0 };
+}
+
+export async function insertConsent(
+  tx: ScopedTx,
+  row: { tenantId: string; registrationId: string; subjectUserId: string; purpose: string; noticeVersion: string; grantedAt: Date; createdBy: string },
+): Promise<void> {
+  await tx.insert(vendorConsents).values(row);
+}
+
+export async function listConsents(registrationId: string, tenantId: string) {
+  return scopedRead((tx) =>
+    tx.select().from(vendorConsents)
+      .where(and(eq(vendorConsents.registrationId, registrationId), eq(vendorConsents.tenantId, tenantId))),
+  );
 }
 
 export async function insertRegistration(tx: ScopedTx, row: VendorRegistrationInsert): Promise<void> {

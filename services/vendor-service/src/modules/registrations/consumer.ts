@@ -8,6 +8,7 @@ import { tenantScoped } from "../../shared/tenant-queue.js";
 import { emitMunicipalNotification, MUNICIPAL_EVENT_TYPES } from "../../shared/cross-events.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
+import { sealPii } from "../../shared/pii-crypto.js";
 import { calculateFeeMinor, generateRegistrationNumber } from "./domain.js";
 
 const log = pino({ name: "vendor.registrations.consumer" });
@@ -30,6 +31,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
       category: string;
       preferredZone?: string;
       documents?: Array<{ docType: string; fileId: string; uploadedAt: string }>;
+      consent?: { purpose: string; noticeVersion: string; grantedAt: string };
     };
     const feeMinor = calculateFeeMinor({ category: p.category });
     let registrationNumber = "";
@@ -48,7 +50,8 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
         registrationNumber,
         status: "draft",
         vendorName: p.vendorName,
-        vendorAadhaar: p.vendorAadhaar,
+        // DEF-10: ciphertext at rest (route already sealed it; seal is idempotent).
+        vendorAadhaar: sealPii(p.vendorAadhaar),
         vendorPhone: p.vendorPhone,
         vendorPhoto: p.vendorPhoto ?? null,
         category: p.category,
@@ -59,8 +62,19 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
         feeMinor,
         feeCurrency: "INR",
         feePaid: false,
+        ownerUserId: msg.actorId,
         createdBy: msg.actorId,
         updatedBy: msg.actorId,
+      });
+      // DEF-10: DPDP consent record for processing the vendor's Aadhaar.
+      await repo.insertConsent(tx, {
+        tenantId: msg.tenantId,
+        registrationId: p.id,
+        subjectUserId: msg.actorId,
+        purpose: p.consent?.purpose ?? "vendor_registration_aadhaar",
+        noticeVersion: p.consent?.noticeVersion ?? "VENDOR-AADHAAR-v1",
+        grantedAt: p.consent?.grantedAt ? new Date(p.consent.grantedAt) : new Date(),
+        createdBy: msg.actorId,
       });
       await enqueue(tx, {
         topic: EVENTS.registrationCreated,

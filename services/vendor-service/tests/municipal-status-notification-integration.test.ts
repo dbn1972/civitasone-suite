@@ -123,7 +123,7 @@ describe("vendor-service cross-events wiring — status notification, real DB, n
         id: registrationId,
         tenantId: TENANT,
         vendorName: "Lakshmi Flower Stall",
-        vendorAadhaar: "987654321098",
+        aadhaarConsent: true, vendorAadhaar: "987654321098",
         vendorPhone: "9123456780",
         category: "non_food",
       }),

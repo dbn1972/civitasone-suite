@@ -38,7 +38,7 @@ async function createRegistration(status: "draft" | "submitted" = "submitted"): 
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
     payload: {
       vendorName: "Committee Test Vendor",
-      vendorAadhaar: "123456789099",
+      aadhaarConsent: true, vendorAadhaar: "123456789099",
       vendorPhone: "9876500000",
       category: "non_food",
     },

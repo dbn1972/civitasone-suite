@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
+import { resolveContext, requireRole, ownerScope, HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as licRepo from "../licences/repo.js";
@@ -37,7 +37,7 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const body = renewalBody.parse(req.body);
-    const lic = await licRepo.findById(body.licenceId, ctx.tenantId);
+    const lic = await licRepo.findById(body.licenceId, ctx.tenantId, ownerScope(ctx));
     if (!lic) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     if (lic.status !== "active") {
       throw new HttpError(422, "INVALID_STATUS", `Cannot renew licence in status '${lic.status}'`);
@@ -49,7 +49,7 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const body = zoneTransferBody.parse(req.body);
-    const lic = await licRepo.findById(body.licenceId, ctx.tenantId);
+    const lic = await licRepo.findById(body.licenceId, ctx.tenantId, ownerScope(ctx));
     if (!lic) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     if (lic.status !== "active") {
       throw new HttpError(422, "INVALID_STATUS", `Cannot transfer zone for licence in status '${lic.status}'`);
@@ -61,7 +61,7 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const body = cancellationBody.parse(req.body);
-    const lic = await licRepo.findById(body.licenceId, ctx.tenantId);
+    const lic = await licRepo.findById(body.licenceId, ctx.tenantId, ownerScope(ctx));
     if (!lic) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     // Pre-accept status guard (previously missing here — see PR description):
     // renewal/zone-transfer above both already reject a non-"active" licence
@@ -80,7 +80,7 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const body = surrenderBody.parse(req.body);
-    const lic = await licRepo.findById(body.licenceId, ctx.tenantId);
+    const lic = await licRepo.findById(body.licenceId, ctx.tenantId, ownerScope(ctx));
     if (!lic) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     // Same pre-accept status guard as cancellation above — see that comment.
     if (lic.status !== "active") {
@@ -93,6 +93,9 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, VENDOR_ROLES);
     const q = licenceIdQuery.parse(req.query);
+    // DEF-21: the licence must be visible to the caller (owner-scoped), else 404.
+    const owned = await licRepo.findById(q.licenceId, ctx.tenantId, ownerScope(ctx));
+    if (!owned) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
     const records = await repo.listByLicence(q.licenceId, ctx.tenantId);
     return reply.send({
       data: records,

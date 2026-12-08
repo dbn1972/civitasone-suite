@@ -53,7 +53,7 @@ async function approvedRegistrationForTenantA(): Promise<string> {
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "RLS Test Vendor", vendorAadhaar: "123456789055", vendorPhone: "9876544444", category: "food" },
+    payload: { vendorName: "RLS Test Vendor", aadhaarConsent: true, vendorAadhaar: "123456789055", vendorPhone: "9876544444", category: "food" },
   });
   const regId = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
@@ -76,7 +76,7 @@ describe("tenant isolation — registrations", () => {
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "Isolation Vendor", vendorAadhaar: "123456789044", vendorPhone: "9876555555", category: "food" },
+      payload: { vendorName: "Isolation Vendor", aadhaarConsent: true, vendorAadhaar: "123456789044", vendorPhone: "9876555555", category: "food" },
     });
     const id = (create.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${id}`, headers: hdr(ACTOR_A, TENANT_A) })).statusCode === 200);
@@ -94,7 +94,7 @@ describe("tenant isolation — registrations", () => {
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "Isolation Vendor 2", vendorAadhaar: "123456789033", vendorPhone: "9876566666", category: "food" },
+      payload: { vendorName: "Isolation Vendor 2", aadhaarConsent: true, vendorAadhaar: "123456789033", vendorPhone: "9876566666", category: "food" },
     });
     const id = (create.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${id}`, headers: hdr(ACTOR_A, TENANT_A) })).statusCode === 200);

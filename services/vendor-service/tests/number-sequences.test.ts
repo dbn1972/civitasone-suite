@@ -57,7 +57,7 @@ describe("registration number generation — no collisions under concurrency", (
           method: "POST",
           url: "/v1/vendor/registrations",
           headers: hdr(randomUUID(), TENANT_A, ["vendor_user"]),
-          payload: { vendorName: "Concurrent Vendor", vendorAadhaar: "123456789000", vendorPhone: "9876500001", category: "food" },
+          payload: { vendorName: "Concurrent Vendor", aadhaarConsent: true, vendorAadhaar: "123456789000", vendorPhone: "9876500001", category: "food" },
         }),
       ),
     );

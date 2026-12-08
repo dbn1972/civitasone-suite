@@ -40,7 +40,7 @@ async function activeLicence(aadhaar: string): Promise<string> {
     method: "POST",
     url: "/v1/vendor/registrations",
     headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-    payload: { vendorName: "Lifecycle Decision Vendor", vendorAadhaar: aadhaar, vendorPhone: "9876533444", category: "food" },
+    payload: { vendorName: "Lifecycle Decision Vendor", aadhaarConsent: true, vendorAadhaar: aadhaar, vendorPhone: "9876533444", category: "food" },
   });
   const regId = (create.json() as { id: string }).id;
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
@@ -231,7 +231,7 @@ describe("licence status guards used by the lifecycle flow", () => {
       method: "POST",
       url: "/v1/vendor/registrations",
       headers: hdr(ACTOR_A, TENANT_A, ["vendor_user"]),
-      payload: { vendorName: "Unapproved Vendor", vendorAadhaar: "123456789307", vendorPhone: "9876533555", category: "food" },
+      payload: { vendorName: "Unapproved Vendor", aadhaarConsent: true, vendorAadhaar: "123456789307", vendorPhone: "9876533555", category: "food" },
     });
     const regId = (draft.json() as { id: string }).id;
     await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
