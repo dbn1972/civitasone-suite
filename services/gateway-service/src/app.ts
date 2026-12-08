@@ -27,7 +27,7 @@ import { registerScreenManifestRoute } from "./screen-manifest.js";
 import { registerSearchRoute } from "./search-route.js";
 import { proxyFetch, getBreakerStates } from "./upstream-proxy.js";
 import { jwtEdgeVerify } from "./jwt-edge.js";
-import type { CivitasJwtPayload } from "@civitasone/auth";
+import { verifyJwt, type CivitasJwtPayload } from "@civitasone/auth";
 import { canonicalisePath, BAD_PATH_RESPONSE } from "./path-guard.js";
 import { isInternalServicePath } from "./internal-path.js";
 import { checkBodyContentType, UNSUPPORTED_MEDIA_RESPONSE } from "./content-type-guard.js";
@@ -278,6 +278,41 @@ async function proxyHandler(
   // Only the route is taken from the lookup; the remainder is re-derived below from the
   // RAW path so upstreams receive the client's own bytes.
   const { route } = resolved;
+
+  // DEF-05: the module guard (and the ABAC policy check after it) read the tenant from
+  // req.headers["x-tenant-id"], a CLIENT-controlled value. The authoritative re-derivation further
+  // down runs only AFTER the guard, so with GATEWAY_JWT_EDGE_VERIFY=off (or audit after a failed
+  // verify) a caller could name another tenant and be gated as that tenant. Pin the header to a
+  // SERVER-VERIFIED tenant here, BEFORE the guard, in every mode, and drop any client value:
+  //   1. req.jwtPayload.tid (jwtEdgeVerify, verified token);
+  //   2. req.apiKeyAuthenticated (header was overwritten with the verified key record's tenant);
+  //   3. a Bearer token verified locally (covers mode=off, where jwtEdgeVerify is a no-op);
+  //   4. otherwise none: delete the header (guard sees "no tenant context", fails closed per mode).
+  // Public routes (incl. the DEF-02/DEF-07/billing/telephony webhook scope) are exempt: they are
+  // anonymous by design and are handled by their own passthrough rules.
+  if (!isPublic) {
+    const hdrs = req.headers as Record<string, string | undefined>;
+    const jwtPayload = (req as FastifyRequest & { jwtPayload?: CivitasJwtPayload }).jwtPayload;
+    let verifiedTid: string | undefined = jwtPayload?.tid || undefined;
+    if (
+      !verifiedTid &&
+      (req as FastifyRequest & { apiKeyAuthenticated?: boolean }).apiKeyAuthenticated
+    ) {
+      verifiedTid = hdrs["x-tenant-id"] || undefined;
+    }
+    if (!verifiedTid && !jwtPayload) {
+      const auth = req.headers["authorization"];
+      if (auth && auth.toLowerCase().startsWith("bearer ")) {
+        try {
+          verifiedTid = (await verifyJwt(auth.slice(7))).tid || undefined;
+        } catch {
+          verifiedTid = undefined; // unverifiable token -> no tenant
+        }
+      }
+    }
+    if (verifiedTid) hdrs["x-tenant-id"] = verifiedTid;
+    else delete hdrs["x-tenant-id"];
+  }
 
   // V-01: Module-guard enforcement — reject requests for disabled modules before proxying.
   // ST-M01-04b: pass the canonical pathname so the HRMS surface (one gateway
