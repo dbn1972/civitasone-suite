@@ -10,6 +10,7 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as invoiceRepo from "../invoices/repo.js";
 import * as subsRepo from "../subscriptions/repo.js";
+import { processDunningRetry } from "./dunning.js";
 import { assertPayable, assertWithinOutstanding } from "../invoices/domain.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -149,7 +150,7 @@ export function registerPaymentsConsumers(rawQueue: Queue): void {
         // Activate subscription on successful capture
         const sub = await subsRepo.findByTenantTx(tx, tenantId);
         if (sub && sub.status !== "active") {
-          await subsRepo.updateStatus(tx, sub.id, "active", "system");
+          await subsRepo.updateStatus(tx, sub.id, "active", SYSTEM_ACTOR_ID);
         }
 
         await enqueue(tx, {
@@ -174,33 +175,8 @@ export function registerPaymentsConsumers(rawQueue: Queue): void {
   });
 
   // ── billing.dunning.retry ────────────────────────────────────────────────
-  // Re-attempt a failed payment charge via the gateway.
-  queue.subscribe<{ invoiceId: string; tenantId: string; attempt: number }>(COMMANDS.dunningRetry, async (msg) => {
-    const p = msg.payload;
-    await db.transaction(async (tx) => {
-      if (!(await markProcessed(tx, msg.messageId))) return;
-
-      const inv = await invoiceRepo.findByIdTx(tx, p.invoiceId);
-      if (!inv || inv.tenantId !== p.tenantId) return;
-      if (inv.status === "paid") return; // already settled
-
-      // In production, this would call razorpay.retryCharge() or create a new
-      // payment link. For now, record the retry attempt and emit an event so
-      // the dunning scheduler knows the attempt happened.
-      await enqueue(tx, {
-        topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
-        tenantId: p.tenantId, actorId: SYSTEM_ACTOR_ID, correlationId: msg.correlationId,
-        payload: { service: "billing", action: "dunning_retry", resourceType: "invoice", resourceId: p.invoiceId, outcome: "attempted", attempt: p.attempt },
-      });
-
-      // If max retries exhausted, emit dunning.exhausted
-      if (p.attempt >= 3) {
-        await enqueue(tx, {
-          topic: EVENTS.dunningExhausted, eventType: EVENTS.dunningExhausted,
-          tenantId: p.tenantId, actorId: SYSTEM_ACTOR_ID, correlationId: msg.correlationId,
-          payload: { invoiceId: p.invoiceId, attempts: p.attempt },
-        });
-      }
-    });
+  // DEF-29: really charge the outstanding balance through the payment gateway (see dunning.ts).
+  queue.subscribe<{ subscriptionId: string; invoiceId: string; attemptNumber: number }>(COMMANDS.dunningRetry, async (msg) => {
+    await processDunningRetry(msg);
   });
 }
