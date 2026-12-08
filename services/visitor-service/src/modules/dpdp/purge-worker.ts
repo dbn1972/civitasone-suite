@@ -69,6 +69,7 @@ import { groupVisits, groupMembers } from "../group-visit/schema.js";
 import { vehiclePasses } from "../vehicle-pass/schema.js";
 import { printJobs } from "../badge-print/schema.js";
 import { ocrResults } from "../document-scan/schema.js";
+import { consentLog } from "./schema.js";
 import { deleteFromStorage } from "../document-scan/image-cleanup.js";
 import { identityDocHash } from "../blacklist/blind-index.js";
 import type { Db } from "../../shared/db.js";
@@ -239,6 +240,13 @@ export async function processPurgeCycle(
                 sql`${visitRequests.id} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`,
               ),
             );
+
+          // ── consent_log (DEF-13): append-only, keyed by the opaque visit-request id. Unlink the
+          // rows from the erased visit so the consent history keeps no subject reference.
+          await tx
+            .update(consentLog)
+            .set({ visitorRef: sql`'erased-' || gen_random_uuid()::text` })
+            .where(and(eq(consentLog.tenantId, tenantId), inArray(consentLog.visitorRef, ids)));
 
           // ── group_members (via group_visits.visitRequestId) ──────────
           const groupVisitRows = await tx

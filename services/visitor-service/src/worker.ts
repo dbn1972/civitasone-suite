@@ -12,6 +12,7 @@ import { startOvrstayDetection } from "./modules/check-in/overstay-worker.js";
 import { startRecurringPassExpiryCheck } from "./modules/recurring-pass/expiry-worker.js";
 import { startWaitingReminderCheck } from "./modules/check-in/waiting-reminder-worker.js";
 import { startDataRetentionPurge } from "./modules/dpdp/purge-worker.js";
+import { startBiometricPhotoPurge } from "./modules/dpdp/biometric-photo-purge.js";
 import { startNightlyAggregation } from "./modules/analytics/nightly-aggregation-worker.js";
 
 // NOTE: module consumers below are added incrementally as each module is
@@ -188,6 +189,9 @@ const dataRetentionPurge = startDataRetentionPurge(db, scannerDb, {
   logger: log,
 });
 
+// DEF-22: biometric photos are deleted 24h after check-out; sweep hourly.
+const biometricPhotoPurge = startBiometricPhotoPurge(db, scannerDb, { intervalMs: 60 * 60_000, logger: log });
+
 async function shutdown(signal: string): Promise<void> {
   log.info({ signal }, "shutting down");
   clearInterval(purge);
@@ -199,6 +203,7 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(waitingReminder);
   clearInterval(nightlyAggregation);
   clearInterval(dataRetentionPurge);
+  clearInterval(biometricPhotoPurge);
   stopHealthChecker();
   stopImageCleanupWorker();
   await queue.stop();

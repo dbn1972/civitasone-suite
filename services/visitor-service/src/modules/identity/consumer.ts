@@ -9,14 +9,9 @@
  * On face-match failure below threshold (Requirement 8.3): also outbox
  * `securityIncidentCreated` and insert a security_incidents row.
  *
- * Biometric photo deletion (Requirement 8.5): schedules deletion 24h
- * post-checkout by recording the photo reference in a metadata column so
- * the DPDP purge worker can pick it up. Actual deletion is deferred to
- * the DPDP scheduled worker (Task 20.2), not performed inline here, as
- * the 24h timer starts from checkout (not from verification time). The
- * consumer records a `biometricPhotoRef` + `biometricPurgeAfterCheckout`
- * flag on the visit request so the purge job knows to delete the photo
- * 24h after the visitor checks out.
+ * Biometric photo deletion (Requirement 8.5, DEF-22): implemented by
+ * dpdp/biometric-photo-purge.ts — an hourly sweep that deletes visit_requests.photo_ref
+ * (blob + pointer) 24h after the visitor's final check-out and stamps photo_purged_at.
  *
  * Graceful degradation (steering "Error Handling & Resilience"): adapter
  * failures (timeout, circuit open) result in `identityFailed` outbox

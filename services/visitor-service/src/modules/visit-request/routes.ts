@@ -14,6 +14,7 @@
  * queue (Property: a blacklisted identity document never reaches the
  * `pending_approval` state).
  */
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { RequestContext } from "@civitasone/types";
 import { hasAnyRole } from "@civitasone/auth";
@@ -159,10 +160,13 @@ export async function visitRequestRoutes(app: FastifyInstance): Promise<void> {
     // Requirement 18.1: capture explicit consent before any PII write.
     // The visitor implicitly consents by submitting the form; we log which
     // data fields are collected and the stated purposes.
+    // DEF-13: visitor_ref is an OPAQUE reference (the visit-request id minted here and passed to the
+    // create command), never the visitor phone — consent_log is append-only and must hold no PII.
+    const visitRequestId = randomUUID();
     await db.transaction((tx) => logConsent(
       tx,
       ctx.tenantId,
-      body.visitorPhone, // non-PII visitor reference (phone used as identifier before visit ID exists)
+      visitRequestId,
       "visit_management,security,emergency_contact",
       ["name", "phone", "email", "identity_doc"].filter((f) => {
         if (f === "email") return body.visitorEmail !== undefined;
@@ -176,6 +180,7 @@ export async function visitRequestRoutes(app: FastifyInstance): Promise<void> {
     // optional fields) — rebuild the object omitting any undefined-valued
     // optional keys, matching the convention used in modules/blacklist/routes.ts.
     const accepted = await commands.visitRequestCreate(ctx, {
+      id: visitRequestId,
       locationId: body.locationId,
       visitorName: body.visitorName,
       visitorPhone: body.visitorPhone,
