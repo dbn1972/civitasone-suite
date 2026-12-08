@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, timestamp, jsonb, text, char } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 export const roadcutSchema = pgSchema("roadcut");
 
@@ -7,7 +8,7 @@ export const roadcutApplications = roadcutSchema.table("roadcut_applications", {
   tenantId: uuid("tenant_id").notNull(),
   applicationNumber: varchar("application_number", { length: 64 }).notNull().unique(),
   status: varchar("status", { length: 32 }).notNull().default("draft"),
-  applicantName: varchar("applicant_name", { length: 256 }).notNull(),
+  applicantName: encryptedText("applicant_name").notNull(),
   applicantOrg: varchar("applicant_org", { length: 256 }),
   purpose: varchar("purpose", { length: 64 }).notNull(),
   location: jsonb("location").$type<{

@@ -1,0 +1,18 @@
+-- Down-migration for 0006_pii_encryption_at_rest.sql (DEF-11).
+-- Run via scripts/ops/migrate-rollback.sh (single transaction). REFUSES while any column holds
+-- enc:v2 ciphertext: decrypt the data first (a rollback must never leave unreadable ciphertext
+-- in a plaintext-typed column). FORCE RLS is lifted only inside this transaction so the check
+-- sees every tenant, and is re-asserted before it ends.
+
+SET lock_timeout = '5s';
+
+ALTER TABLE shop.applications NO FORCE ROW LEVEL SECURITY;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM shop.applications WHERE owner_name LIKE 'enc:v2:%') THEN
+    RAISE EXCEPTION 'DEF-11 rollback refused: shop.applications holds enc:v2 ciphertext; decrypt it first';
+  END IF;
+END $$;
+ALTER TABLE shop.applications
+  ALTER COLUMN owner_name TYPE varchar(256);
+ALTER TABLE shop.applications FORCE ROW LEVEL SECURITY;
+

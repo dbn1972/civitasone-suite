@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, date, timestamp, jsonb, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 const animalSchema = pgSchema("animal");
 
@@ -6,8 +7,8 @@ export const animalRegistrations = animalSchema.table("animal_registrations", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
   registrationNumber: varchar("registration_number", { length: 64 }).notNull().unique(),
-  ownerName: text("owner_name").notNull(),
-  ownerPhone: varchar("owner_phone", { length: 20 }).notNull(),
+  ownerName: encryptedText("owner_name").notNull(),
+  ownerPhone: encryptedText("owner_phone").notNull(),
   ownerAddress: jsonb("owner_address").$type<{ line1: string; line2?: string; city: string; pin: string }>().notNull(),
   animalType: varchar("animal_type", { length: 32 }).notNull(),
   breed: varchar("breed", { length: 64 }),

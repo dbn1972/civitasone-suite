@@ -1,3 +1,4 @@
+import { assertPiiKeyConfigured } from "./shared/pii-crypto.js";
 import { pino } from "pino";
 import { startRelay } from "./shared/outbox.js";
 import { db, sqlClient } from "./shared/db.js";
@@ -8,6 +9,9 @@ import { registerBookingConsumers } from "./modules/bookings/consumer.js";
 import { registerRecordConsumers } from "./modules/records/consumer.js";
 
 const log = pino({ name: "crematorium-worker" });
+
+// DEF-11: fail closed at boot if the PII key is missing.
+assertPiiKeyConfigured();
 
 registerFacilityConsumers(queue);
 registerBookingConsumers(queue);

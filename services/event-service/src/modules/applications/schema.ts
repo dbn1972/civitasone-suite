@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, boolean, timestamp, jsonb, date } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 export const eventSchema = pgSchema("event");
 
@@ -7,9 +8,9 @@ export const eventApplications = eventSchema.table("event_applications", {
   tenantId: uuid("tenant_id").notNull(),
   applicationNumber: varchar("application_number", { length: 64 }).notNull().unique(),
   status: varchar("status", { length: 32 }).notNull().default("draft"),
-  organiserName: varchar("organiser_name", { length: 256 }).notNull(),
+  organiserName: encryptedText("organiser_name").notNull(),
   organiserOrg: varchar("organiser_org", { length: 256 }),
-  organiserPhone: varchar("organiser_phone", { length: 15 }).notNull(),
+  organiserPhone: encryptedText("organiser_phone").notNull(),
   eventType: varchar("event_type", { length: 32 }).notNull(),
   venueName: varchar("venue_name", { length: 256 }).notNull(),
   venueAddress: jsonb("venue_address").$type<{

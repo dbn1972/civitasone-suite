@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, timestamp, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 const marketSchema = pgSchema("market");
 
@@ -9,8 +10,8 @@ export const marketLifecycleRequests = marketSchema.table("market_lifecycle_requ
   requestNumber: text("request_number").notNull().unique(),
   requestType: varchar("request_type", { length: 32 }).notNull(),
   status: varchar("status", { length: 32 }).notNull().default("submitted"),
-  transfereeName: text("transferee_name"),
-  transfereeAadhaar: varchar("transferee_aadhaar", { length: 12 }),
+  transfereeName: encryptedText("transferee_name"),
+  transfereeAadhaar: encryptedText("transferee_aadhaar"),
   reason: text("reason"),
   approvedBy: uuid("approved_by"),
   completedAt: timestamp("completed_at", { withTimezone: true }),

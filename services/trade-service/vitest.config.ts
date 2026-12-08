@@ -19,6 +19,8 @@ export default defineConfig({
     env: {
       JWT_ALGORITHM: "HS256",
       JWT_SECRET: "test_secret_for_civitasone_32chr",
+      // DEF-11: citizen name/phone/Aadhaar columns are sealed with enc:v2; tests need a (non-secret) key.
+      PII_ENC_KEY: "test-municipal-pii-key-not-for-prod-0001",
       DATABASE_URL:
         process.env.DATABASE_URL ??
         (process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true"
