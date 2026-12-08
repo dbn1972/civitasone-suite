@@ -13,6 +13,9 @@ import { runWithTenant } from "@civitasone/db";
 
 const ADMIN  = ["platform_admin", "super_admin", "tenant_admin"];
 const PLAT   = ["platform_admin", "super_admin"];
+// DEF-20: fields only a platform role may change. These mirror the PLAT-only dedicated endpoints
+// (PATCH /modules, /feature-flags, /billing); PATCH /config must not be a back door to them.
+const PLATFORM_ONLY_CONFIG_FIELDS = ["modules", "featureFlags", "billing"] as const;
 
 function safeParse<O>(schema: z.ZodType<O, z.ZodTypeDef, unknown>, data: unknown): O {
   const result = schema.safeParse(data);
@@ -54,6 +57,13 @@ export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void>
     // config; only platform roles may target another tenant.
     if (ctx.tenantId !== tenantId && !ctx.roles.some((r) => PLAT.includes(r))) throw new HttpError(403, "FORBIDDEN", "cross-tenant");
     const body = safeParse(configBody, req.body);
+    // DEF-20: a tenant_admin must not self-grant modules / feature flags / billing via this route.
+    if (!ctx.roles.some((r) => PLAT.includes(r))) {
+      const forbidden = PLATFORM_ONLY_CONFIG_FIELDS.filter((f) => f in (body as Record<string, unknown>));
+      if (forbidden.length > 0) {
+        throw new HttpError(403, "FORBIDDEN", `platform role required to change: ${forbidden.join(", ")}`);
+      }
+    }
     await runWithTenant(tenantId, () =>
       db.transaction(async (tx) => {
         // UAT W8-C: the tenant must exist, read in the same tenant-scoped transaction. Previously an unknown
