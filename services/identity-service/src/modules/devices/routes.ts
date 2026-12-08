@@ -59,8 +59,8 @@ export async function deviceRoutes(app: FastifyInstance): Promise<void> {
     if (!device || !repo.trustTokenMatches(device.trustTokenHash, headers["x-device-trust-token"])) {
       return reply.code(403).send({ code: "DEVICE_NOT_TRUSTED", message: "device verification failed" });
     }
-    const stepUpToken = randomUUID();
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-    sendValidated(reply, stepUpResponseSchema, { stepUpToken, expiresAt });
+    // DEF-23: persist (hash only) so guarded routes can validate the token later.
+    const issued = await repo.issueStepUpToken(ctx.tenantId, ctx.actorId, headers["x-device-id"]);
+    sendValidated(reply, stepUpResponseSchema, { stepUpToken: issued.token, expiresAt: issued.expiresAt.toISOString() });
   });
 }

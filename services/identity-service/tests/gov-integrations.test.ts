@@ -17,13 +17,13 @@ async function hit(m: string, u: string, a?: string, p?: unknown) {
 }
 describe("Aadhaar eKYC", () => {
   it("POST otp-init → 202|503", async () => { expect([202, 503]).toContain(await hit("POST", "/identity/gov/aadhaar/otp-init", admin, { aadhaarNumber: "123456789012" })); });
-  it("POST otp-verify → 200|503", async () => { expect([200, 503]).toContain(await hit("POST", "/identity/gov/aadhaar/otp-verify", admin, { txnId: randomUUID(), otp: "123456" })); });
+  it("POST otp-verify → 401(step-up)|503", async () => { expect([401, 503]).toContain(await hit("POST", "/identity/gov/aadhaar/otp-verify", admin, { txnId: randomUUID(), otp: "123456" })); });
   it("400 bad aadhaar", async () => { expect(await hit("POST", "/identity/gov/aadhaar/otp-init", admin, { aadhaarNumber: "bad" })).toBe(400); });
   it("401 without auth", async () => { expect(await hit("POST", "/identity/gov/aadhaar/otp-init")).toBe(401); });
 });
 describe("GSTN", () => {
-  it("POST generate-irn → 202|503", async () => { expect([202, 503]).toContain(await hit("POST", "/identity/gov/gstn/generate-irn", admin, { invoiceId: randomUUID(), gstin: "29AABCT1234A1ZH" })); });
-  it("POST generate-eway → 202|503", async () => { expect([202, 503]).toContain(await hit("POST", "/identity/gov/gstn/generate-eway", admin, { invoiceId: randomUUID(), transporterId: "T1", vehicleNo: "KA01AB1234" })); });
+  it("POST generate-irn → 401(step-up)|503", async () => { expect([401, 503]).toContain(await hit("POST", "/identity/gov/gstn/generate-irn", admin, { invoiceId: randomUUID(), gstin: "29AABCT1234A1ZH" })); });
+  it("POST generate-eway → 401(step-up)|503", async () => { expect([401, 503]).toContain(await hit("POST", "/identity/gov/gstn/generate-eway", admin, { invoiceId: randomUUID(), transporterId: "T1", vehicleNo: "KA01AB1234" })); });
   it("GET verify/:gstin → 200|503", async () => { expect([200, 503]).toContain(await hit("GET", "/identity/gov/gstn/verify/29AABCT1234A1ZH", admin)); });
 });
 describe("NIC", () => {
@@ -35,7 +35,7 @@ describe("UMANG", () => {
 });
 describe("Bharat BillPay", () => {
   it("POST fetch-billers → 200|503", async () => { expect([200, 503]).toContain(await hit("POST", "/identity/gov/bbps/fetch-billers", admin, { category: "electricity" })); });
-  it("POST pay-bill → 202|503", async () => { expect([202, 503]).toContain(await hit("POST", "/identity/gov/bbps/pay-bill", admin, { billerId: "ELEC001", amountMinor: 150000, paymentMode: "upi" })); });
+  it("POST pay-bill → 401(step-up)|503", async () => { expect([401, 503]).toContain(await hit("POST", "/identity/gov/bbps/pay-bill", admin, { billerId: "ELEC001", amountMinor: 150000, paymentMode: "upi" })); });
 });
 describe("DigiLocker", () => {
   it("POST authorize → 200|503", async () => { expect([200, 503]).toContain(await hit("POST", "/identity/gov/digilocker/authorize", admin)); });

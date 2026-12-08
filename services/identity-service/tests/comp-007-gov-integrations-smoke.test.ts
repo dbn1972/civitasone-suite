@@ -60,14 +60,26 @@ describe("COMP-007: gov-integrations -- fail-closed guarantee", () => {
     expect(res.json().code).toBe("NOT_CONFIGURED");
   });
 
-  it("GSTN IRN generation also fails closed (503) with no GSTN_API_KEY set", async () => {
-    expect(process.env.GSTN_API_KEY).toBeUndefined();
+  it("GSTN IRN generation is step-up guarded (401 without a step-up token, DEF-23)", async () => {
     const app = await buildApp();
     const res = await app.inject({
       method: "POST",
       url: "/identity/gov/gstn/generate-irn",
       headers: { authorization: `Bearer ${makeToken()}` },
       payload: { invoiceId: "11111111-1111-4111-8111-111111111111", gstin: "27AAAAA0000A1Z5" },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(401);
+    expect(res.json().code).toBe("STEP_UP_REQUIRED");
+  });
+
+  it("GSTN verify also fails closed (503) with no GSTN_API_KEY set", async () => {
+    expect(process.env.GSTN_API_KEY).toBeUndefined();
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/identity/gov/gstn/verify/27AAAAA0000A1Z5",
+      headers: { authorization: `Bearer ${makeToken()}` },
     });
     await app.close();
     expect(res.statusCode).toBe(503);
