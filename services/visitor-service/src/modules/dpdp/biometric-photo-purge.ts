@@ -51,6 +51,12 @@ export async function processBiometricPhotoPurge(
   const { delayMs = 24 * HOUR_MS, batchSize = 500, logger } = opts;
   const cutoff = new Date((opts.now ?? new Date()).getTime() - delayMs).toISOString();
 
+  // deleteFromStorage is a silent no-op without S3_BUCKET; never record a purge that deleted nothing.
+  if (!process.env.S3_BUCKET) {
+    logger?.warn({ event: "biometric_photo_purge_skipped_no_storage" }, "S3_BUCKET not configured; biometric photo purge skipped, photo_ref retained");
+    return { purgedCount: 0 };
+  }
+
   const eligible = await scannerDb
     .select({ id: visitRequests.id, tenantId: visitRequests.tenantId, photoRef: visitRequests.photoRef })
     .from(visitRequests)

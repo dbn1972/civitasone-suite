@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 
+process.env.S3_BUCKET = "test-bucket";
 const deleted: string[] = [];
 vi.mock("../src/modules/document-scan/image-cleanup.js", () => ({
   deleteFromStorage: vi.fn(async (key: string) => {
@@ -110,6 +111,23 @@ describe("DEF-22 biometric photo purge", () => {
   });
 });
 
+describe("DEF-22 storage unconfigured", () => {
+  it("does not stamp or null the photo when S3_BUCKET is unset", async () => {
+    const id = randomUUID();
+    await visit(id, "photos/nos3.jpg");
+    const p = await pass(id); await event(p, "in", 51); await event(p, "out", 50);
+    const saved = process.env.S3_BUCKET; delete process.env.S3_BUCKET;
+    try {
+      const res = await processBiometricPhotoPurge(db, scannerDb);
+      expect(res.purgedCount).toBe(0);
+    } finally { process.env.S3_BUCKET = saved; }
+    const row = await photoOf(id);
+    expect(row.photoRef).toBe("photos/nos3.jpg");
+    expect(row.photoPurgedAt).toBeNull();
+    expect(deleted).not.toContain("photos/nos3.jpg");
+  });
+});
+
 describe("DEF-13 consent_log", () => {
   it("refuses a PII visitor_ref and stores only an opaque ref", async () => {
     await expect(w((tx) => logConsent(tx, T, PHONE, "visit_management", ["phone"]))).rejects.toThrow(/opaque/);
@@ -134,8 +152,11 @@ describe("DEF-13 consent_log", () => {
       ]);
     });
     const ddl = readFileSync(new URL("../migrations/0021_consent_log_scrub_biometric_purge.sql", import.meta.url), "utf8");
-    await sqlClient.unsafe(ddl);
-    await sqlClient.unsafe(ddl); // idempotent
+    const conn = await sqlClient.reserve(); // BEGIN/COMMIT in the file needs one dedicated connection
+    try {
+      await conn.unsafe(ddl);
+      await conn.unsafe(ddl); // idempotent
+    } finally { conn.release(); }
     const refs: string[] = (await r((tx) => tx.select().from(consentLog).where(eq(consentLog.tenantId, T)))).map((x: any) => x.visitorRef);
     expect(refs).toHaveLength(3);
     expect(refs.filter((x) => /^legacy-[0-9a-f-]{36}$/.test(x))).toHaveLength(2);
