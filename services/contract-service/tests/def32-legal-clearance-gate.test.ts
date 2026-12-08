@@ -74,10 +74,12 @@ describe("DEF-32 gate decision (pure)", () => {
     try { expect(legalClearanceThresholdMinor()).toBe(42n); } finally { delete process.env.LEGAL_CLEARANCE_THRESHOLD_MINOR; }
   });
   it("throws LEGAL_CLEARANCE_REQUIRED only for a high-value, uncleared contract of a tenant with Legal", () => {
-    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, cleared: false })).toThrow(/LEGAL_CLEARANCE_REQUIRED/);
-    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, cleared: true })).not.toThrow();
-    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: false, cleared: false })).not.toThrow();
-    expect(() => assertLegalCleared({ valueMinor: LOW, tenantHasLegal: true, cleared: false })).not.toThrow();
+    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, clearedValueMinor: null })).toThrow(/LEGAL_CLEARANCE_REQUIRED/);
+    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, clearedValueMinor: HIGH })).not.toThrow();
+    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: false, clearedValueMinor: null })).not.toThrow();
+    expect(() => assertLegalCleared({ valueMinor: LOW, tenantHasLegal: true, clearedValueMinor: null })).not.toThrow();
+    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, clearedValueMinor: HIGH - 1n })).toThrow(/LEGAL_CLEARANCE_REQUIRED/);
+    expect(() => assertLegalCleared({ valueMinor: HIGH, tenantHasLegal: true, clearedValueMinor: HIGH * 3n })).not.toThrow();
   });
 });
 
@@ -98,10 +100,10 @@ describe("DEF-32 contract activation gated on legal.contract_review.cleared", ()
 
   const activate = (tenantId: string, id: string, sub = CHECKER) =>
     app.inject({ method: "POST", url: `/v1/contract/contracts/${id}/activate`, headers: as(tenantId, sub), payload: {} });
-  const clear = async (tenantId: string, contractRef: string, reviewId = randomUUID()) => {
+  const clear = async (tenantId: string, contractRef: string, reviewId = randomUUID(), valueMinor = HIGH.toString()) => {
     await q.publish(CONSUMED_EVENTS.legalContractCleared, {
       messageId: randomUUID(), type: CONSUMED_EVENTS.legalContractCleared, tenantId, actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0",
-      payload: { reviewId, contractRef, valueMinor: HIGH.toString() },
+      payload: { reviewId, contractRef, valueMinor },
     });
     await q.drain();
     return reviewId;
@@ -127,6 +129,22 @@ describe("DEF-32 contract activation gated on legal.contract_review.cleared", ()
     await clear(WITH_LEGAL, c.contractNo);
     const ok = await activate(WITH_LEGAL, c.id);
     expect(ok.statusCode).toBe(202);
+    await q.drain();
+    expect(await status(WITH_LEGAL, c.id)).toBe("active");
+  });
+
+  it("value coverage: a clearance for less than the contract value keeps activation blocked (409); one that covers it activates", async () => {
+    const big = HIGH * 50n;
+    const c = await seed(WITH_LEGAL, big);
+    await clear(WITH_LEGAL, c.contractNo, randomUUID(), "10000000"); // a Rs 1 lakh matter
+    const refused = await activate(WITH_LEGAL, c.id);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("LEGAL_CLEARANCE_REQUIRED");
+    await q.drain();
+    expect(await status(WITH_LEGAL, c.id)).toBe("approved");
+
+    await clear(WITH_LEGAL, c.contractNo, randomUUID(), big.toString());
+    expect((await activate(WITH_LEGAL, c.id)).statusCode).toBe(202);
     await q.drain();
     expect(await status(WITH_LEGAL, c.id)).toBe("active");
   });

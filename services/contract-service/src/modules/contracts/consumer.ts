@@ -8,7 +8,7 @@ import * as repo from "./repo.js";
 import { assertCanAmend, assertAmendmentApproverDistinct, assertTransitionAllowed, assertDistinctMakerChecker, computeMilestonePenalty, assertBondTransition, DomainError, FINISHED_CONTRACT_STATUSES } from "./domain.js";
 import { assertActorMeetsLevel, cumulativeAmendmentBasis } from "../approvals/domain.js";
 import { loadMatrix } from "./commands.js";
-import { assertLegalCleared, hasLegalModule, isContractClearedTx, legalClearanceThresholdMinor } from "./legal-gate.js";
+import { assertLegalCleared, hasLegalModule, clearedValueTx, legalClearanceThresholdMinor } from "./legal-gate.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 
 /** Postgres unique_violation (23505), as raised directly or wrapped in `cause`. */
@@ -151,7 +151,7 @@ export function registerContractConsumers(rawQueue: Queue): void {
       // DEF-32: legal clearance for a high-value contract (authoritative re-check under the row lock).
       assertLegalCleared({
         valueMinor: contract.valueMinor, tenantHasLegal,
-        cleared: tenantHasLegal && contract.valueMinor >= legalClearanceThresholdMinor() ? await isContractClearedTx(tx, msg.tenantId, contract) : false,
+        clearedValueMinor: tenantHasLegal && contract.valueMinor >= legalClearanceThresholdMinor() ? await clearedValueTx(tx, msg.tenantId, contract) : null,
       });
       await recheckLevel((msg.payload as { actorRoles?: string[] }).actorRoles, contract.valueMinor, msg.tenantId, "activate"); // DEF-36
       await repo.updateContract(tx, p.id, {

@@ -51,11 +51,13 @@ export function registerClearanceConsumers(queue: Queue): void {
   });
 }
 
-/** True when legal-service has cleared this review (durable table, read inside the caller's transaction). */
-export async function isReviewClearedTx(tx: Pick<typeof db, "select">, tenantId: string, reviewId: string): Promise<boolean> {
-  const rows = await tx.select({ reviewId: legalClearances.reviewId }).from(legalClearances)
+/** The value (paise) legal-service cleared this review for, or null if it was never cleared (durable table, read inside the caller's transaction). */
+export async function clearedValueTx(tx: Pick<typeof db, "select">, tenantId: string, reviewId: string): Promise<bigint | null> {
+  const rows = await tx.select({ valueMinor: legalClearances.valueMinor }).from(legalClearances)
     .where(and(eq(legalClearances.tenantId, tenantId), eq(legalClearances.reviewId, reviewId))).limit(1);
-  return rows.length > 0;
+  const v = rows[0]?.valueMinor;
+  if (v === undefined) return null;
+  return /^\d+$/.test(v) ? BigInt(v) : 0n; // an unparseable recorded value covers nothing
 }
 
 /** Clearance for a legal review (cache first, then the durable table), or null if that review was never cleared. */

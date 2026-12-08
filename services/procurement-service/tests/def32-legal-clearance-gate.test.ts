@@ -50,10 +50,10 @@ async function approve(tenantId: string, id: string): Promise<void> {
   });
   await memQueue.drain();
 }
-async function clear(tenantId: string, reviewId: string, contractRef = "CON-1"): Promise<void> {
+async function clear(tenantId: string, reviewId: string, contractRef = "CON-1", valueMinor = "2500000000"): Promise<void> {
   await queue.publish(CONSUMED_EVENTS.legalContractCleared, {
     messageId: randomUUID(), type: CONSUMED_EVENTS.legalContractCleared, tenantId, actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0",
-    payload: { reviewId, contractRef, valueMinor: "2500000000" },
+    payload: { reviewId, contractRef, valueMinor },
   });
   await memQueue.drain();
 }
@@ -75,11 +75,13 @@ describe("DEF-32 gate decision (pure)", () => {
     try { expect(legalClearanceThresholdMinor()).toBe(500n); } finally { delete process.env.LEGAL_CLEARANCE_THRESHOLD_MINOR; }
   });
   it("only gates at/above the threshold, only for a tenant with Legal, and needs a cleared review", () => {
-    expect(decideLegalGate({ totalMinor: LOW, tenantHasLegal: true, legalReviewId: null, cleared: false })).toEqual({ ok: true });
-    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: false, legalReviewId: null, cleared: false })).toEqual({ ok: true });
-    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: null, cleared: false })).toMatchObject({ ok: false, code: "LEGAL_CLEARANCE_REQUIRED" });
-    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", cleared: false })).toMatchObject({ ok: false, code: "LEGAL_CLEARANCE_REQUIRED" });
-    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", cleared: true })).toEqual({ ok: true });
+    expect(decideLegalGate({ totalMinor: LOW, tenantHasLegal: true, legalReviewId: null, clearedValueMinor: null })).toEqual({ ok: true });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: false, legalReviewId: null, clearedValueMinor: null })).toEqual({ ok: true });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: null, clearedValueMinor: null })).toMatchObject({ ok: false, code: "LEGAL_CLEARANCE_REQUIRED" });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", clearedValueMinor: null })).toMatchObject({ ok: false, code: "LEGAL_CLEARANCE_REQUIRED" });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", clearedValueMinor: HIGH })).toEqual({ ok: true });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", clearedValueMinor: HIGH - 1n })).toMatchObject({ ok: false });
+    expect(decideLegalGate({ totalMinor: HIGH, tenantHasLegal: true, legalReviewId: "r", clearedValueMinor: HIGH * 5n })).toEqual({ ok: true });
   });
 });
 
@@ -117,6 +119,21 @@ describe("DEF-32 PO approval gate", () => {
     await clear(WITH_LEGAL, reviewId);
     await approve(WITH_LEGAL, id);
     expect((await poRow(WITH_LEGAL, id)).status).toBe("approved");
+  });
+
+  it("value coverage: a review cleared for less than the PO total does not clear it; one that covers it does", async () => {
+    const reviewId = randomUUID();
+    const id = await seedPo(WITH_LEGAL, HIGH + 1000n, reviewId);
+    await clear(WITH_LEGAL, reviewId, "CON-SMALL", "10000000"); // cleared for Rs 1 lakh only
+    await approve(WITH_LEGAL, id);
+    expect((await poRow(WITH_LEGAL, id)).status).toBe("draft");
+    expect((await outbox(WITH_LEGAL, EVENTS.poApprovalRejected)).filter((p) => p.poId === id)[0]).toMatchObject({ code: "LEGAL_CLEARANCE_REQUIRED" });
+
+    const covering = randomUUID();
+    const id2 = await seedPo(WITH_LEGAL, HIGH + 1000n, covering);
+    await clear(WITH_LEGAL, covering, "CON-BIG", String(HIGH + 1000n)); // exactly the PO total: covers it
+    await approve(WITH_LEGAL, id2);
+    expect((await poRow(WITH_LEGAL, id2)).status).toBe("approved");
   });
 
   it("a clearance recorded for another tenant does not clear this tenant's PO", async () => {

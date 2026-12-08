@@ -24,22 +24,30 @@ export const hasLegalModule = (tenantId: string): Promise<boolean> => tenantHasM
 
 type Reader = Pick<typeof db, "select">;
 
-export async function isContractClearedTx(tx: Reader, tenantId: string, contract: { id: string; contractNo: string }): Promise<boolean> {
-  const rows = await tx.select({ reviewId: contractLegalClearances.reviewId }).from(contractLegalClearances)
-    .where(and(eq(contractLegalClearances.tenantId, tenantId), inArray(contractLegalClearances.contractRef, [contract.contractNo, contract.id]))).limit(1);
-  return rows.length > 0;
+/** The largest value (paise) legal has cleared a review of this contract for, or null when none was cleared. */
+export async function clearedValueTx(tx: Reader, tenantId: string, contract: { id: string; contractNo: string }): Promise<bigint | null> {
+  const rows = await tx.select({ valueMinor: contractLegalClearances.valueMinor }).from(contractLegalClearances)
+    .where(and(eq(contractLegalClearances.tenantId, tenantId), inArray(contractLegalClearances.contractRef, [contract.contractNo, contract.id])));
+  if (rows.length === 0) return null;
+  return rows.reduce((max, r) => { const v = /^\d+$/.test(r.valueMinor) ? BigInt(r.valueMinor) : 0n; return v > max ? v : max; }, 0n);
 }
 
 /** Pure decision: throws DomainError LEGAL_CLEARANCE_REQUIRED when the gate applies and no clearance exists. */
-export function assertLegalCleared(input: { valueMinor: bigint; tenantHasLegal: boolean; cleared: boolean }): void {
-  if (!input.tenantHasLegal || input.valueMinor < legalClearanceThresholdMinor() || input.cleared) return;
-  throw new DomainError("LEGAL_CLEARANCE_REQUIRED", "a high-value contract needs legal clearance before it can be activated: request a contract review in Legal and have it cleared");
+export function assertLegalCleared(input: { valueMinor: bigint; tenantHasLegal: boolean; clearedValueMinor: bigint | null }): void {
+  if (!input.tenantHasLegal || input.valueMinor < legalClearanceThresholdMinor()) return;
+  if (input.clearedValueMinor === null) {
+    throw new DomainError("LEGAL_CLEARANCE_REQUIRED", "a high-value contract needs legal clearance before it can be activated: request a contract review in Legal and have it cleared");
+  }
+  // Value coverage: a review cleared for a small matter cannot clear a larger contract.
+  if (input.clearedValueMinor < input.valueMinor) {
+    throw new DomainError("LEGAL_CLEARANCE_REQUIRED", "the legal clearance on record covers a lower value than this contract: have legal clear it for the full contract value");
+  }
 }
 
 /** HTTP pre-check (the consumer re-checks under the row lock): reads the clearance in its own tenant transaction. */
 export async function assertLegalClearedForActivation(tenantId: string, contract: { id: string; contractNo: string; valueMinor: bigint }): Promise<void> {
   if (contract.valueMinor < legalClearanceThresholdMinor()) return;
   const tenantHasLegal = await hasLegalModule(tenantId);
-  const cleared = tenantHasLegal ? await db.transaction((tx) => isContractClearedTx(tx, tenantId, contract)) : false;
-  assertLegalCleared({ valueMinor: contract.valueMinor, tenantHasLegal, cleared });
+  const clearedValueMinor = tenantHasLegal ? await db.transaction((tx) => clearedValueTx(tx, tenantId, contract)) : null;
+  assertLegalCleared({ valueMinor: contract.valueMinor, tenantHasLegal, clearedValueMinor });
 }
