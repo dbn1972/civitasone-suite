@@ -6,6 +6,10 @@
 
 SET lock_timeout = '5s';
 
+-- Explicit transaction: atomic even if run with plain psql -f (a refused rollback must never
+-- leave the table at NO FORCE ROW LEVEL SECURITY).
+BEGIN;
+
 ALTER TABLE event.event_applications NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM event.event_applications WHERE organiser_name LIKE 'enc:v2:%' OR organiser_phone LIKE 'enc:v2:%') THEN
@@ -17,3 +21,4 @@ ALTER TABLE event.event_applications
   ALTER COLUMN organiser_phone TYPE varchar(15);
 ALTER TABLE event.event_applications FORCE ROW LEVEL SECURITY;
 
+COMMIT;

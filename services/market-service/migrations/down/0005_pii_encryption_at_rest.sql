@@ -6,6 +6,10 @@
 
 SET lock_timeout = '5s';
 
+-- Explicit transaction: atomic even if run with plain psql -f (a refused rollback must never
+-- leave the table at NO FORCE ROW LEVEL SECURITY).
+BEGIN;
+
 ALTER TABLE market.market_allotments NO FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM market.market_allotments WHERE allottee_phone LIKE 'enc:v2:%' OR allottee_aadhaar LIKE 'enc:v2:%') THEN
@@ -27,3 +31,4 @@ ALTER TABLE market.market_lifecycle_requests
   ALTER COLUMN transferee_aadhaar TYPE varchar(12);
 ALTER TABLE market.market_lifecycle_requests FORCE ROW LEVEL SECURITY;
 
+COMMIT;
