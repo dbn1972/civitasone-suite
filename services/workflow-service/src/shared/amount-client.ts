@@ -54,9 +54,11 @@ function procurement(refType: string): Reader {
 
 const payrollRun: Reader = async (tenantId, refId) => {
   try {
-    const res = await fetch(`${url("PAYROLL_SERVICE_URL", "http://127.0.0.1:3013")}/v1/payroll/runs/totals?limit=100`, { headers: internal(tenantId), signal: TIMEOUT() });
+    // By id (never a scan of the newest N runs: an older run would be unresolvable and dead-letter forever).
+    const res = await fetch(`${url("PAYROLL_SERVICE_URL", "http://127.0.0.1:3013")}/v1/payroll/runs/${encodeURIComponent(refId)}`, { headers: internal(tenantId), signal: TIMEOUT() });
     if (!res.ok) return UNAVAILABLE;
-    const row = rowsOf(await res.json()).find((r) => r.id === refId);
+    const row = (await res.json()) as Record<string, unknown> | null;
+    if (row?.id !== refId) return UNAVAILABLE;
     // Authority is over the money the run pays out: gross.
     const m = minorOf(row?.grossMinor ?? row?.netMinor);
     return m === null ? UNAVAILABLE : { kind: "amount", minor: abs(m) };

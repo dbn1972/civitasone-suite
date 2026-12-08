@@ -120,7 +120,8 @@ beforeEach(() => {
     fetchCalls.push(u);
     if (down) return new Response("nope", { status: 503 });
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
-    if (u.includes("/v1/payroll/runs/totals")) return json([...amounts].map(([id, v]) => ({ id, grossMinor: v, netMinor: v })));
+    const pr = /\/v1\/payroll\/runs\/([0-9a-f-]{36})$/.exec(u);
+    if (pr) return amounts.has(pr[1]!) ? json({ id: pr[1], grossMinor: amounts.get(pr[1]!), netMinor: amounts.get(pr[1]!) }) : new Response("{}", { status: 404 });
     const m = /pending-disposals\/([0-9a-f-]+)\/amount/.exec(u);
     if (m) return amounts.has(m[1]!) ? json({ data: { amountMinor: amounts.get(m[1]!) } }) : new Response("{}", { status: 404 });
     if (u.includes("/v1/procurement/approvals/ref-summaries")) {
@@ -170,6 +171,31 @@ describe("DEF-35 — the task engine enforces authority limits on approve (amoun
     const id = await raise(tenant, "payroll_run", refId, { amountMinor: "1" });
     await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
     expect((await tasksFor(tenant, id))[0]).toMatchObject({ status: "pending", role_ref: "finance_head" });
+  });
+
+  it("BYPASS CLOSED: a creator-chosen context.authorityType cannot steer a financial record out of the financial matrix", async () => {
+    for (const refType of ["payroll_run", "asset_disposal", "procurement_po"]) {
+      const tenant = newTenant(); await provision(tenant); await setup(tenant); // financial limits ONLY
+      const refId = randomUUID(); amounts.set(refId, "5000000");
+      const id = await raise(tenant, refType, refId, { authorityType: "administrative" });
+      await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
+      expect((await tasksFor(tenant, id))[0], refType).toMatchObject({ status: "pending", role_ref: "finance_head" });
+      expect((await getInstance(tenant, id))?.status, refType).toBe("active");
+      expect(await outbox(tenant, DISPATCH.payrollRunApprove)).toEqual([]);
+      expect(await outbox(tenant, DISPATCH.assetDisposeApprove)).toEqual([]);
+    }
+  });
+
+  it("an administrative-only tenant makes no owning-service call for a financial record (no financial limits to apply)", async () => {
+    const tenant = newTenant(); await provision(tenant);
+    await sqlAsTenant(tenant, sql`INSERT INTO workflow.authority_limits
+      (tenant_id, scope_type, scope_ref, authority_type, currency, max_amount, effective_from, status, created_by)
+      VALUES (${tenant}, 'role', 'finance_officer', 'administrative', 'INR', 1, '2000-01-01', 'active', ${randomUUID()})`);
+    const refId = randomUUID(); amounts.set(refId, "99999999999");
+    const id = await raise(tenant, "payroll_run", refId);
+    await complete(tenant, id, randomUUID(), "approve", human(["finance_officer"]));
+    expect(fetchCalls.filter((u) => u.includes("payroll"))).toEqual([]);
+    expect((await getInstance(tenant, id))?.status).toBe("completed");
   });
 
   it("over every limit in the chain: refused (task stays pending, not escalated)", async () => {

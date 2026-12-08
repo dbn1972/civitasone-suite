@@ -18,6 +18,8 @@ describe("DEF-35 authority enforcement helpers", () => {
     expect(authorityTypeOf({})).toBe("financial");
     expect(authorityTypeOf({ authorityType: "administrative" })).toBe("administrative");
     expect(authorityTypeOf({ authorityType: "bogus" })).toBe("financial");
+    // a financial ref type ignores the creator-controlled context entirely
+    expect(authorityTypeOf({ authorityType: "administrative" }, true)).toBe("financial");
   });
   it("actor scopes = each role + the user", () => {
     expect(actorScopesOf("u1", ["a", "b"]).scopes).toEqual([

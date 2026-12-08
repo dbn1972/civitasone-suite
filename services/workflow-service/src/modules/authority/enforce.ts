@@ -51,7 +51,13 @@ export function contextAmount(ctx: Record<string, unknown> | null | undefined): 
   return { kind: "invalid" };
 }
 
-export function authorityTypeOf(ctx: Record<string, unknown> | null | undefined): AuthorityType {
+/**
+ * The authority domain. For a FINANCIAL ref type it is always "financial": the ref type comes from the task row,
+ * the creator controls `context` (POST /v1/workflow/instances accepts any object), so a creator-chosen
+ * `context.authorityType` must never steer a payroll run / disposal / PO into a matrix with no limits.
+ */
+export function authorityTypeOf(ctx: Record<string, unknown> | null | undefined, financial = false): AuthorityType {
+  if (financial) return "financial";
   return ctx?.authorityType === "administrative" ? "administrative" : "financial";
 }
 
@@ -77,7 +83,7 @@ export async function checkTaskAuthority(
     onDate: string;
   },
 ): Promise<TaskAuthorityOutcome> {
-  const authorityType = authorityTypeOf(input.instance.context);
+  const authorityType = authorityTypeOf(input.instance.context, input.financial === true);
   const limits = (await repo.activeLimitsTx(tx, input.tenantId)).filter((l) => l.authorityType === authorityType);
   if (limits.length === 0) return { kind: "not_governed" };
 

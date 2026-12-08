@@ -84,7 +84,7 @@ export function registerTasksConsumers(queue: Queue): void {
     // never a silent pass.
     let remoteAmount: Extract<RemoteAmount, { kind: "amount" }> | undefined;
     if ((msg.payload.decision ?? "approve") === "approve" && msg.payload.authz && msg.payload.refId && isFinancialRefType(msg.payload.refType)
-        && (await authorityRepo.activeLimits(msg.tenantId)).length > 0) {
+        && (await authorityRepo.activeLimits(msg.tenantId)).some((l) => l.authorityType === "financial")) {
       const r = await resolveRefAmount(msg.tenantId, msg.payload.refType as string, msg.payload.refId);
       if (r.kind === "unavailable") throw new Error("authority amount unavailable from the owning service; will retry");
       remoteAmount = r;
