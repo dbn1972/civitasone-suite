@@ -38,15 +38,13 @@ const SERVICES_DIR = join(REPO_ROOT, "services");
  * upstream or return an explicit "unverified / stub" marker in its payload.
  * Removing an entry after a real fix is required — a stale entry fails the gate.
  */
-const KNOWN_FABRICATIONS: Record<string, string[]> = {
-  "identity-service/src/modules/gov-integrations/routes.ts": [
-    // P1 — most severe: any 6-digit OTP returns verified:true for Aadhaar eKYC.
-    "aadhaar/otp-verify",
-    "validate-pan",
-    "digilocker/pull-document",
-    "gstn/verify",
-  ],
-};
+// Previously-tracked fabrications were all removed by #2715 (DEF-17/23): the
+// identity-service gov-integration adapters (Aadhaar OTP, PAN, DigiLocker, GSTN)
+// now fail closed — 503 NOT_CONFIGURED when a key/URL is missing, 502 PROVIDER_ERROR
+// on a failed/non-2xx upstream call, never a hardcoded verified:true. The scanner
+// below now finds zero fabrications, so the baseline is empty. A NEW fabrication
+// will fail the "no NEW route hardcodes a verdict" assertion, as intended.
+const KNOWN_FABRICATIONS: Record<string, string[]> = {};
 
 /**
  * A verdict field is a claim about an EXTERNAL authority's answer. Hardcoding it
