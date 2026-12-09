@@ -6,11 +6,19 @@ import { COMMANDS } from "../../topics.js";
 import { HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import { isReviewerSubmitter } from "./domain.js";
+import * as schemeRepo from "../scheme/repo.js";
+import { schemeWindowViolation, approvedAmountViolation } from "../scheme/domain.js";
 import type { SubmitApplicationBody, ScoreApplicationBody, ApproveApplicationBody, RejectApplicationBody, WithdrawApplicationBody, AssignReviewerBody } from "./validators.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
 
 export async function submitApplication(ctx: RequestContext, schemeId: string, body: SubmitApplicationBody): Promise<Accepted> {
+  // DEF-27: the scheme must exist, be active and be inside its open/close window at the moment of submission. The
+  // consumer re-asserts this in its own transaction (the scheme can close between the 202 and the consumer).
+  const scheme = await schemeRepo.findSchemeById(schemeId, ctx.tenantId);
+  if (!scheme) throw new HttpError(404, "SCHEME_NOT_FOUND", "scheme not found");
+  const closed = schemeWindowViolation(scheme, new Date());
+  if (closed) throw new HttpError(409, closed.code, closed.message);
   const id = randomUUID();
   // grantNo is allocated gaplessly inside the consumer transaction (per-tenant, per-FY counter).
   await queue.publish(COMMANDS.applicationSubmit, {
@@ -57,6 +65,14 @@ export async function approveApplication(ctx: RequestContext, id: string, body: 
   if (!app) throw new HttpError(404, "NOT_FOUND", "application not found");
   if (app.submittedBy && app.submittedBy === ctx.actorId) {
     throw new HttpError(403, "SOD_VIOLATION", "approver must be different from the submitter (separation of duties)");
+  }
+  // DEF-27: the approved amount is checked against the request and the scheme limits, and the scheme must still be
+  // active with the application's submission inside its window. Re-asserted in the consumer transaction.
+  const scheme = await schemeRepo.findSchemeById(app.schemeId, ctx.tenantId);
+  if (scheme) {
+    const blocked = schemeWindowViolation(scheme, app.submittedAt ?? new Date())
+      ?? approvedAmountViolation(app.amountRequestedMinor, BigInt(body.amountApprovedMinor), scheme);
+    if (blocked) throw new HttpError(422, blocked.code, blocked.message);
   }
   await queue.publish(COMMANDS.applicationApprove, {
     messageId: idempotentId({ idempotencyKey: `application-approve:${id}`, tenantId: ctx.tenantId }),

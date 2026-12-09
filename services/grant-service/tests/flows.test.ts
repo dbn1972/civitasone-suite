@@ -561,11 +561,12 @@ describe("Disbursement settlement + completed-only sum + PFMS reconcile", () => 
       wrap(COMMANDS.disbursementInitiate, { id: DISB, tenantId: TENANT, installmentId: INST, mode: "PFMS" }));
     await settle();
     await q.publish(CONSUMED_EVENTS.financePaid,
-      wrap(CONSUMED_EVENTS.financePaid, { disbursementId: DISB, outcome: "success" }));
+      wrap(CONSUMED_EVENTS.financePaid, { disbursementId: DISB, outcome: "success", railReference: "SBIN526123456789" }));
     await settle();
     const d = await scopedQuery(TENANT, (tx) =>
       tx.select().from(grantDisbursements).where(eq(grantDisbursements.id, DISB)));
     expect(d[0]!.status).toBe("completed");
+    expect(d[0]!.railReference).toBe("SBIN526123456789");
     expect(d[0]!.disbursedAt).not.toBeNull();
     const pfms = await scopedQuery(TENANT, (tx) =>
       tx.select().from(grantPfmsRecords).where(eq(grantPfmsRecords.disbursementId, DISB)));

@@ -114,6 +114,20 @@ describe("registerCaseRegistry consumer — idempotency", () => {
     expect(topics).toContain("audit.event.record");
   });
 
+  it("DEF-16: the caseRegistered payload carries what workflow's case registry reads (id/sourceRefId/title)", async () => {
+    const { register, deliver } = makeHarness();
+    registerCaseRegistryConsumers(register);
+
+    const caseId = randomUUID();
+    await deliver("court.case.register", buildMessage(caseId, randomUUID(), randomUUID()));
+
+    const ev = (enqueue as ReturnType<typeof vi.fn>).mock.calls
+      .map((c) => c[1] as { topic: string; payload: Record<string, unknown> })
+      .find((c) => c.topic === "court.case.registered")!;
+    expect(ev.payload).toMatchObject({ caseId, id: caseId, sourceRefId: caseId, title: "Rao v. State", status: "filed" });
+    expect(ev.payload.metadata).toMatchObject({ cnrNumber: expect.any(String) });
+  });
+
   it("treats a redelivery of the same messageId as a no-op", async () => {
     const { register, deliver } = makeHarness();
     registerCaseRegistryConsumers(register);

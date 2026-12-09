@@ -334,7 +334,11 @@ export function registerArrearsConsumers(queue: Queue): void {
           tenantId: msg.tenantId,
           actorId: msg.actorId,
           correlationId: msg.correlationId,
-          payload: { writeOffId, assesseeId: writeOff.assesseeId, amountMinor: writeOff.amountMinor.toString() },
+          payload: {
+            writeOffId, assesseeId: writeOff.assesseeId, amountMinor: writeOff.amountMinor.toString(),
+            // DEF-25: finance books the write-off against the receivable; the demand ties it to the ledger line.
+            ...(writeOff.demandId ? { demandId: writeOff.demandId } : {}),
+          },
         });
       }
 
@@ -735,6 +739,18 @@ export function registerArrearsConsumers(queue: Queue): void {
           referenceType: "waiver",
           narration: `Waiver approved (${row.waiverType}): ${reason ?? "no remarks"}`,
           createdBy: msg.actorId,
+        });
+        // DEF-25: finance releases the waived amount from the receivable (Dr contra-revenue / Cr receivable).
+        await enqueue(tx, {
+          topic: EVENTS.waiverApplied,
+          eventType: EVENTS.waiverApplied,
+          tenantId: msg.tenantId,
+          actorId: msg.actorId,
+          correlationId: msg.correlationId,
+          payload: {
+            waiverId, demandId: row.demandId, assesseeId: demandRow.assesseeId,
+            amountMinor: row.amountMinor.toString(), waiverType: row.waiverType,
+          },
         });
         await cache.invalidate(`${SERVICE}:${msg.tenantId}:dcb:${demandRow.assesseeId}`);
       }

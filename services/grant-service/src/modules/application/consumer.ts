@@ -6,7 +6,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as schemeRepo from "../scheme/repo.js";
-import { checkEligibility } from "../scheme/domain.js";
+import { checkEligibility, schemeWindowViolation, approvedAmountViolation } from "../scheme/domain.js";
 import * as beneficiaryRepo from "../beneficiary/repo.js";
 import { assertTransition, isReviewerSubmitter } from "./domain.js";
 
@@ -24,6 +24,23 @@ export function registerApplicationConsumers(queue: Queue): void {
       id: string; tenantId: string; schemeId: string;
       beneficiaryId: string; purpose: string; amountRequestedMinor: number; currency?: string;
     };
+
+    // DEF-27: scheme status + open/close window, re-asserted here (the command-side check can be stale by the time the
+    // consumer runs). A refused submission is an auditable rejection event, never a silently inserted application.
+    const scheme = await schemeRepo.findSchemeById(p.schemeId, p.tenantId);
+    const windowBlock = scheme ? schemeWindowViolation(scheme, new Date()) : { code: "SCHEME_NOT_FOUND", message: "scheme not found" };
+    if (windowBlock) {
+      await db.transaction(async (tx) => {
+        if (!(await markProcessed(tx, msg.messageId))) return;
+        await enqueue(tx, {
+          topic: EVENTS.applicationRejected, eventType: EVENTS.applicationRejected,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { applicationId: p.id, reason: `${windowBlock.code}: ${windowBlock.message}` },
+        });
+        await audit(tx, msg, "submit_blocked", "grant_application", p.id, "failure", { code: windowBlock.code });
+      });
+      return;
+    }
 
     // Eligibility check — runs before DB write
     const criteria = await schemeRepo.findCriteriaByScheme(p.schemeId, p.tenantId);
@@ -128,6 +145,21 @@ export function registerApplicationConsumers(queue: Queue): void {
           payload: { applicationId: p.id, reason: "SOD_VIOLATION: approver must differ from submitter" },
         });
         await audit(tx, msg, "approve", "grant_application", p.id, "failure");
+        return;
+      }
+      // DEF-27: amount vs request and scheme limits; scheme still active with the submission inside its window.
+      const scheme = await schemeRepo.findSchemeByIdTx(tx, app.schemeId, app.tenantId);
+      const blocked = scheme
+        ? (schemeWindowViolation(scheme, app.submittedAt ?? new Date())
+            ?? approvedAmountViolation(app.amountRequestedMinor, BigInt(p.amountApprovedMinor), scheme))
+        : null; // unknown scheme: fall through, like the command and the release gates
+      if (blocked) {
+        await enqueue(tx, {
+          topic: EVENTS.applicationRejected, eventType: "grant.application.approval_blocked",
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { applicationId: p.id, reason: `${blocked.code}: ${blocked.message}` },
+        });
+        await audit(tx, msg, "approve", "grant_application", p.id, "failure", { code: blocked.code });
         return;
       }
       assertTransition(app.status, "approved");

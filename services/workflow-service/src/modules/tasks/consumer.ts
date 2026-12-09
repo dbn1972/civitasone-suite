@@ -30,6 +30,9 @@ import type { TaskView } from "./schema.js";
 import { checkMandatoryDocs } from "./doc-gate.js";
 import { registerCloseByRefConsumer } from "./close-by-ref.js";
 import { isStrictSodRefType } from "./sod.js";
+import { checkTaskAuthority } from "../authority/enforce.js";
+import * as authorityRepo from "../authority/repo.js";
+import { isFinancialRefType, resolveRefAmount, type RemoteAmount } from "../../shared/amount-client.js";
 import { REWORK_PREFIX, isReworkTask } from "./rework.js";
 import type { InstanceRow } from "../instances/schema.js";
 
@@ -74,6 +77,17 @@ export function registerTasksConsumers(queue: Queue): void {
       : ({ ok: true } as const);
     if (!docGate.ok && docGate.reason === "unavailable") {
       throw new Error("mandatory-document checklist unavailable; will retry");
+    }
+    // DEF-35 — the amount of a FINANCIAL record (payroll run, asset disposal, procurement) is read from the
+    // owning service BEFORE the transaction (never an HTTP call under the instance row lock). Only when this is a
+    // human approve and the tenant has configured authority limits at all; unavailable => retry/dead-letter,
+    // never a silent pass.
+    let remoteAmount: Extract<RemoteAmount, { kind: "amount" }> | undefined;
+    if ((msg.payload.decision ?? "approve") === "approve" && msg.payload.authz && msg.payload.refId && isFinancialRefType(msg.payload.refType)
+        && (await authorityRepo.activeLimits(msg.tenantId)).some((l) => l.authorityType === "financial")) {
+      const r = await resolveRefAmount(msg.tenantId, msg.payload.refType as string, msg.payload.refId);
+      if (r.kind === "unavailable") throw new Error("authority amount unavailable from the owning service; will retry");
+      remoteAmount = r;
     }
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
@@ -204,6 +218,42 @@ export function registerTasksConsumers(queue: Queue): void {
         }
       }
 
+      // DEF-35 — delegation-of-power: an APPROVE by a human actor is checked against the CAP-025 authority
+      // matrix for the instance's amount (instance.context.amountMinor). Over the actor's limit it is
+      // escalated to the covering office, or refused when none covers it; the task stays pending and
+      // does not advance. Engine/system completions (no `authz`) are not an actor's decision.
+      if (decision === "approve" && instance && p.authz) {
+        const auth = await checkTaskAuthority(tx, { tenantId: p.tenantId, actorId: msg.actorId, roles: p.authz.roles, instance, remote: remoteAmount, financial: isFinancialRefType(instance.refType), onDate: todayIST() });
+        if (auth.kind === "escalate" || auth.kind === "exceeded" || auth.kind === "invalid_amount") {
+          const escalated = auth.kind === "escalate" && await repo.escalateToScopeTx(tx, p.id, p.tenantId, auth.to, msg.actorId);
+          await historyRepo.record(tx, {
+            tenantId: p.tenantId, instanceId: p.instanceId, taskId: p.id,
+            fromNode: p.nodeKey ?? instance.currentNode ?? null, toNode: null,
+            action: escalated ? "authority_escalated" : "blocked", decision, actorId: msg.actorId,
+            detail: {
+              reason: auth.kind === "invalid_amount" ? "authority_amount_invalid" : auth.kind === "exceeded" && auth.noLimit ? "no_authority_limit" : "authority_limit_exceeded",
+              amountMinor: auth.kind === "invalid_amount" ? null : auth.amount.toString(),
+              actorMaxMinor: auth.kind === "invalid_amount" ? null : auth.decision.actorMax.toString(),
+              ...(escalated && auth.kind === "escalate" ? { escalatedTo: auth.to } : {}),
+            },
+          });
+          await enqueue(tx as Parameters<typeof enqueue>[0], {
+            topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
+            tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+            payload: { service: "workflow", action: escalated ? "task.complete.escalated" : "task.complete.denied", resourceType: "workflow_task", resourceId: p.id, outcome: "denied", reason: auth.kind === "invalid_amount" ? "AUTHORITY_AMOUNT_INVALID" : auth.kind === "exceeded" && auth.noLimit ? "NO_AUTHORITY_LIMIT" : "AUTHORITY_LIMIT_EXCEEDED" },
+          });
+          if (escalated && auth.kind === "escalate") {
+            await enqueue(tx as Parameters<typeof enqueue>[0], {
+              topic: EVENTS.authorityEscalated, eventType: EVENTS.authorityEscalated,
+              tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+              payload: { taskId: p.id, instanceId: p.instanceId, refType: instance.refType, refId: instance.refId, amountMinor: auth.amount.toString(), actorMaxMinor: auth.decision.actorMax.toString(), escalatedTo: auth.to },
+            });
+          }
+          await notifyLateDecision(tx, msg, p, decision, escalated ? "authority_escalated" : auth.kind === "invalid_amount" ? "authority_amount_invalid" : auth.kind === "exceeded" && auth.noLimit ? "authority_none" : "authority_exceeded");
+          return; // do not mark complete, do not advance
+        }
+      }
+
       // H2 — optimistic-locked completion (no-op on already-completed task).
       const updated = await repo.markCompleted(tx, p.id, p.tenantId, msg.actorId, decision, sodOverride);
       if (!updated) {
@@ -282,6 +332,10 @@ export function registerTasksConsumers(queue: Queue): void {
           // F102: an inbox reject rejects the indent / cancels the PO.
           procurement_indent: { topic: DISPATCH.indentReject, idKey: "id" },
           procurement_po: { topic: DISPATCH.poReject, idKey: "id" },
+          // DEF-31: a rejected payroll run / asset disposal rejects the owning record too
+          // (previously the instance closed "rejected" and the run/disposal stayed approvable).
+          payroll_run: { topic: DISPATCH.payrollRunReject, idKey: "id" },
+          asset_disposal: { topic: DISPATCH.assetDisposeReject, idKey: "pendingId" },
         };
         const rejectCfg = instance.refType ? procurementReject[instance.refType] : undefined;
         if (rejectCfg && instance.refId) {
@@ -1339,7 +1393,15 @@ async function notifyLateDecision(tx: unknown, msg: CommandEnvelope, p: Complete
   const t = tx as Parameters<typeof enqueue>[0];
   const text = reason === "already_decided"
     ? "it had already been decided by another officer"
-    : `the workflow is ${reason.replace(/^instance_/, "")}`;
+    : reason === "authority_escalated"
+      ? "the amount exceeds your approval authority and it was escalated to the officer whose limit covers it"
+      : reason === "authority_amount_invalid"
+        ? "the amount on the record could not be read, so your approval authority cannot be checked"
+        : reason === "authority_none"
+        ? "you hold no approval authority limit for this amount"
+        : reason === "authority_exceeded"
+        ? "the amount exceeds your approval authority and no higher office is configured to cover it"
+        : `the workflow is ${reason.replace(/^instance_/, "")}`;
   await enqueue(t, {
     topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
     tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,

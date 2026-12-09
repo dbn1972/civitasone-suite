@@ -73,6 +73,8 @@ export const EVENTS = {
 export const CONSUMED_EVENTS = {
   // eOffice (estab-service) award decision callback — source_ref_type "contract_award".
   awardFileDecided: "contract.award.file_decided",
+  // DEF-32: legal-service clears a contract review; recorded durably and read by the activation gate.
+  legalContractCleared: "legal.contract_review.cleared",
 } as const;
 
 export const SERVICE = "contract";

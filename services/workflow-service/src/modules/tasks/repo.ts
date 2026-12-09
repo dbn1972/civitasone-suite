@@ -395,6 +395,30 @@ export async function insert(tx: Writer, row: TaskInsert): Promise<void> {
   await tx.insert(tasks).values(row);
 }
 
+/**
+ * DEF-35 — authority escalation: re-route a PENDING task to the office whose limit covers the amount.
+ * A role/designation target sets role_ref and clears the assignee (any holder may claim); a user target
+ * assigns that user. Optimistic-locked like every other task write; false when the task moved meanwhile.
+ */
+export async function escalateToScopeTx(
+  tx: Writer,
+  id: string,
+  tenantId: string,
+  to: { scopeType: "role" | "designation" | "user"; scopeRef: string },
+  actorId: string,
+): Promise<boolean> {
+  const row = await findByIdTx(tx, id, tenantId);
+  if (!row || row.status !== "pending") return false;
+  const patch = to.scopeType === "user"
+    ? { assigneeId: to.scopeRef }
+    : { roleRef: to.scopeRef, assigneeId: null as string | null };
+  const updated = await tx.update(tasks).set({
+    ...patch, escalatedAt: new Date(), escalationCount: row.escalationCount + 1,
+    updatedBy: actorId, updatedAt: new Date(), version: row.version + 1,
+  }).where(and(eq(tasks.id, id), eq(tasks.status, "pending"), eq(tasks.version, row.version))).returning({ id: tasks.id });
+  return updated.length > 0;
+}
+
 /** Reopen a prior task for return/rework. */
 export async function reopen(tx: Writer, id: string, actorId: string): Promise<void> {
   await tx.update(tasks)

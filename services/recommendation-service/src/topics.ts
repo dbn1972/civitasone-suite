@@ -50,7 +50,14 @@ export const EVENTS = {
   outcomeAttributed: "recommendation.outcome.attributed",
 } as const;
 
-export const CONSUMED_EVENTS = {} as const;
+export const CONSUMED_EVENTS = {
+  /**
+   * DEF-04: cdp-service erased a data principal (DPDP erasure).
+   * Payload: { dsarId, profileId, erasedAt }. Every row keyed to `profileId` is purged
+   * (modules/nba/erasure-consumer.ts). Idempotent: a re-delivery finds nothing.
+   */
+  profileErased: "cdp.profile.erased",
+} as const;
 
 export const SERVICE = "recommendation";
 export const RESOURCE = "recommendation";

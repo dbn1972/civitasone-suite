@@ -94,7 +94,7 @@ export const COMMANDS = {
  * All event payloads include at minimum: { caseId?, tenantId, occurredAt } plus the fields below.
  */
 export const EVENTS = {
-  /** payload: { caseId, cnr, caseType, courtId, status: "filed" } */
+  /** payload: { caseId, id, sourceRefId, title, cnrNumber, courtId, status, metadata } — id/sourceRefId/title feed workflow's case registry (DEF-16) */
   caseRegistered:             "court.case.registered",
   /** payload: { caseId, from, to, reason?, disposalType? } */
   caseStatusChanged:          "court.case.status_changed",

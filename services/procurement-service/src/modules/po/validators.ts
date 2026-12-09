@@ -43,6 +43,8 @@ export const createPoBody = z.object({
   indentRef:       zTrimmedText(128, { label: "indent reference" }),
   sanctionRef:     z.string().optional(),
   rateContractRef: z.string().optional(),
+  // DEF-32: the legal-service contract review that clears this PO (required to approve a high-value PO).
+  legalReviewId:   z.string().uuid().optional(),
   // D4c #28: required (one of the two) only when the vendor has NO empanelment
   // record - the awarded tender the vendor won, or a GeM order reference.
   tenderId:        z.string().uuid().optional(),

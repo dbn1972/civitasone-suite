@@ -49,3 +49,34 @@ export function formatReleaseNo(id: string, when: Date | string | null | undefin
   const year = Number.isNaN(d.getTime()) ? new Date().getUTCFullYear() : d.getUTCFullYear();
   return `REL-${year}-${id.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 }
+
+/**
+ * DEF-26: is `ref` a REAL payment-rail reference (bank UTR, PFMS transaction id, cheque number) rather than the
+ * correlation key this service generates (`PFMS-MOCK-<id>`, `<mode>-<id>`) or placeholder text? A disbursement is
+ * only marked paid on a real one. Pure.
+ */
+export function isRealRailReference(ref: unknown, d: { id: string; pfmsTxnId?: string | null }): ref is string {
+  if (typeof ref !== "string") return false;
+  const r = ref.trim();
+  if (r.length < 6 || r.length > 64) return false;
+  if (!/^[A-Za-z0-9][A-Za-z0-9/_.-]*$/.test(r)) return false;
+  const lower = r.toLowerCase();
+  if (d.pfmsTxnId && lower === d.pfmsTxnId.toLowerCase()) return false;
+  if (lower.includes(d.id.toLowerCase())) return false;
+  if (/^(pfms-mock|mock|test|dummy|synthetic|undefined|null|n\/a)/.test(lower)) return false;
+  if (/^(pfms|dbt|cheque|rtgs|neft|grant)[-_][0-9a-f]{8}-[0-9a-f]{4}-/.test(lower)) return false;
+  return true;
+}
+
+/**
+ * DEF-26: sandbox-only escape hatch so non-production environments without a live rail can still complete a release.
+ * FAIL CLOSED: it needs GRANT_ALLOW_UNVERIFIED_RAIL_REF=true AND an explicit sandbox deployment (NODE_ENV development|test,
+ * or PFMS_SANDBOX=true when NODE_ENV is not production -- the same allowlist finance uses for PFMS). A stray flag on a
+ * production (or unset-NODE_ENV) deployment is ignored.
+ */
+export function allowUnverifiedRailReference(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.GRANT_ALLOW_UNVERIFIED_RAIL_REF !== "true") return false;
+  const nodeEnv = env.NODE_ENV ?? "";
+  if (nodeEnv === "production") return false;
+  return nodeEnv === "development" || nodeEnv === "test" || env.PFMS_SANDBOX === "true";
+}

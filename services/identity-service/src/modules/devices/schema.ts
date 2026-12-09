@@ -64,4 +64,15 @@ export const processedMutations = syncSchema.table("processed_mutations", {
   createdAt:        timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const schema = { registeredDevices, mailboxCursors, entityChangelog, processedMutations };
+/** Migration 0035 (DEF-23): server-side step-up tokens. Only the SHA-256 of the token is stored; short TTL; RLS-forced. */
+export const stepUpTokens = devicesSchema.table("step_up_tokens", {
+  id:        uuid("id").primaryKey(),
+  tenantId:  uuid("tenant_id").notNull(),
+  userId:    uuid("user_id").notNull(),
+  deviceId:  uuid("device_id").notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const schema = { registeredDevices, mailboxCursors, entityChangelog, processedMutations, stepUpTokens };
