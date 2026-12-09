@@ -564,6 +564,22 @@ importers:
         specifier: ^3.2.6
         version: 3.2.7(@types/node@20.19.43)(jiti@1.21.7)(jsdom@24.1.0)(tsx@4.22.4)
 
+  packages/pii-crypto:
+    dependencies:
+      drizzle-orm:
+        specifier: ^0.30.0
+        version: 0.30.10(@opentelemetry/api@1.9.1)(@types/react@18.3.31)(postgres@3.4.9)(react@18.3.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.43
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.6
+        version: 3.2.7(@types/node@20.19.43)(jiti@1.21.7)(jsdom@24.1.0)(tsx@4.22.4)
+
   packages/plugin-sdk:
     dependencies:
       zod:
@@ -1155,6 +1171,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -1924,6 +1943,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -2322,6 +2344,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -3644,6 +3669,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -4912,6 +4940,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -5049,6 +5080,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -5542,6 +5576,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue
@@ -5685,6 +5722,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue

@@ -20,6 +20,8 @@ export default defineConfig({
     env: {
       JWT_ALGORITHM: "HS256",
       JWT_SECRET: "test_secret_for_civitasone_32chr",
+      // DEF-11: citizen name/phone/Aadhaar columns are sealed with enc:v2; tests need a (non-secret) key.
+      PII_ENC_KEY: "test-municipal-pii-key-not-for-prod-0001",
       QUEUE_DRIVER: "memory",
       CACHE_DRIVER: "memory",
       // Same convention as every other DB-backed service's vitest config

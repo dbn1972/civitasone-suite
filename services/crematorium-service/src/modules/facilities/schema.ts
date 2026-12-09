@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, timestamp, jsonb, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 export const crematoriumSchema = pgSchema("crematorium");
 
@@ -11,8 +12,8 @@ export const crematoriumFacilities = crematoriumSchema.table("crematorium_facili
   ward: varchar("ward", { length: 64 }),
   totalSlots: integer("total_slots").notNull(),
   operatingHours: jsonb("operating_hours").$type<{ open: string; close: string; days?: string[] }>(),
-  contactPerson: text("contact_person"),
-  contactPhone: varchar("contact_phone", { length: 20 }),
+  contactPerson: encryptedText("contact_person"),
+  contactPhone: encryptedText("contact_phone"),
   status: varchar("status", { length: 32 }).notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

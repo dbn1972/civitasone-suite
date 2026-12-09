@@ -1,3 +1,4 @@
+import { assertPiiKeyConfigured } from "./shared/pii-crypto.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerOpsRoutes, dbPing } from "@civitasone/observability";
 import { createTenantTxHook, tenantStorage } from "@civitasone/db";
@@ -18,6 +19,8 @@ import { registrationRoutes } from "./modules/registration/routes.js";
 const INTERNAL_PROXY_TRUST = "loopback,linklocal,uniquelocal";
 
 export async function buildApp(): Promise<FastifyInstance> {
+  // DEF-11: fail closed at boot if the PII key is missing — never fall back to cleartext.
+  assertPiiKeyConfigured();
   const app = Fastify({
     // SEC: explicit request-body cap (1 MiB) -- bounds zod collection validation (GHSA-mrhx-c7xc-m3w5); guarded by scripts/ci/fastify-bodylimit-guard.mjs
     bodyLimit: 1_048_576,

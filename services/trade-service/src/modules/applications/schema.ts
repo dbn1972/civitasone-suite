@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, boolean, timestamp, jsonb, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 export const tradeSchema = pgSchema("trade");
 
@@ -10,7 +11,7 @@ export const tradeApplications = tradeSchema.table("trade_applications", {
   businessName: varchar("business_name", { length: 256 }).notNull(),
   tradeCategory: varchar("trade_category", { length: 64 }).notNull(),
   subCategory: varchar("sub_category", { length: 64 }),
-  ownerName: varchar("owner_name", { length: 256 }).notNull(),
+  ownerName: encryptedText("owner_name").notNull(),
   premisesAddress: jsonb("premises_address").$type<{
     line1: string;
     line2?: string;

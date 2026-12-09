@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, date, timestamp, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 const marketSchema = pgSchema("market");
 
@@ -7,9 +8,9 @@ export const marketAllotments = marketSchema.table("market_allotments", {
   tenantId: uuid("tenant_id").notNull(),
   allotmentNumber: varchar("allotment_number", { length: 64 }).notNull().unique(),
   propertyId: uuid("property_id").notNull(),
-  allotteeName: text("allottee_name").notNull(),
-  allotteePhone: varchar("allottee_phone", { length: 20 }),
-  allotteeAadhaar: varchar("allottee_aadhaar", { length: 12 }),
+  allotteeName: encryptedText("allottee_name").notNull(),
+  allotteePhone: encryptedText("allottee_phone"),
+  allotteeAadhaar: encryptedText("allottee_aadhaar"),
   allotmentType: varchar("allotment_type", { length: 32 }).notNull(),
   allotmentDate: date("allotment_date"),
   agreementStartDate: date("agreement_start_date"),

@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, integer, bigint, boolean, date, timestamp, text } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 const crematoriumSchema = pgSchema("crematorium");
 
@@ -7,10 +8,10 @@ export const crematoriumBookings = crematoriumSchema.table("crematorium_bookings
   tenantId: uuid("tenant_id").notNull(),
   bookingNumber: varchar("booking_number", { length: 64 }).notNull().unique(),
   facilityId: uuid("facility_id").notNull(),
-  applicantName: text("applicant_name").notNull(),
-  applicantPhone: varchar("applicant_phone", { length: 20 }).notNull(),
+  applicantName: encryptedText("applicant_name").notNull(),
+  applicantPhone: encryptedText("applicant_phone").notNull(),
   applicantRelation: varchar("applicant_relation", { length: 32 }),
-  deceasedName: text("deceased_name").notNull(),
+  deceasedName: encryptedText("deceased_name").notNull(),
   deceasedAge: integer("deceased_age"),
   deceasedGender: varchar("deceased_gender", { length: 16 }),
   deathCertificateRef: text("death_certificate_ref"),
