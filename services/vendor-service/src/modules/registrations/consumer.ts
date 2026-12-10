@@ -8,7 +8,7 @@ import { tenantScoped } from "../../shared/tenant-queue.js";
 import { emitMunicipalNotification, MUNICIPAL_EVENT_TYPES } from "../../shared/cross-events.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { sealPii } from "../../shared/pii-crypto.js";
+import { sealPii, maskName, displayName } from "../../shared/pii-crypto.js";
 import { calculateFeeMinor, generateRegistrationNumber } from "./domain.js";
 
 const log = pino({ name: "vendor.registrations.consumer" });
@@ -49,10 +49,11 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
         tenantId: msg.tenantId,
         registrationNumber,
         status: "draft",
-        vendorName: p.vendorName,
+        // Sealed at rest (route already sealed; idempotent for direct command publishers).
+        vendorName: sealPii(p.vendorName),
         // DEF-10: ciphertext at rest (route already sealed it; seal is idempotent).
         vendorAadhaar: sealPii(p.vendorAadhaar),
-        vendorPhone: p.vendorPhone,
+        vendorPhone: sealPii(p.vendorPhone),
         vendorPhoto: p.vendorPhoto ?? null,
         category: p.category,
         preferredZone: p.preferredZone ?? null,
@@ -85,7 +86,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
         payload: {
           registrationId: p.id,
           registrationNumber,
-          vendorName: p.vendorName,
+          vendorName: maskName(sealPii(p.vendorName)),
           feeMinor: String(feeMinor),
           feeCurrency: "INR",
         },
@@ -125,7 +126,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.applicationSubmitted,
-          recipient: reg.vendorName,
+          recipient: displayName(reg.vendorName),
           recipientId: p.id,
           variables: { registrationId: p.id, registrationNumber: reg.registrationNumber },
         });
@@ -167,7 +168,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: reg.vendorName,
+          recipient: displayName(reg.vendorName),
           recipientId: p.id,
           variables: { registrationId: p.id, registrationNumber: reg.registrationNumber, status: "withdrawn" },
         });

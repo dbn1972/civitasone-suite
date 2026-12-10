@@ -172,3 +172,13 @@ export const MUNICIPAL_PII_TARGETS: Readonly<Record<string, readonly BackfillTar
   shop: [{ schema: "shop", table: "applications", columns: ["owner_name"] }],
   trade: [{ schema: "trade", table: "trade_applications", columns: ["owner_name"] }],
 };
+
+/**
+ * vendor-service registrations (PII-at-rest fix). Kept apart from
+ * MUNICIPAL_PII_TARGETS: vendor seals via explicit sealPii (not encryptedText
+ * columns) and is backfilled by scripts/ops/backfill-vendor-pii.mjs. Includes
+ * vendor_aadhaar so legacy pre-DEF-10 plaintext rows are sealed too.
+ */
+export const VENDOR_PII_TARGETS: readonly BackfillTarget[] = [
+  { schema: "vendor", table: "vendor_registrations", columns: ["vendor_name", "vendor_phone", "vendor_aadhaar"] },
+];

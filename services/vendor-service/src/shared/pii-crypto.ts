@@ -116,3 +116,37 @@ export function maskAadhaar(stored: string): string {
   }
   return `${"X".repeat(Math.max(plain.length - 4, 8))}${plain.slice(-4)}`;
 }
+
+function decryptOrNull(stored: string): string | null {
+  try {
+    return decryptPii(stored);
+  } catch {
+    return null;
+  }
+}
+
+/** Display mask for a phone number: last 4 digits only (ciphertext or legacy plaintext). */
+export function maskPhone(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return `${"*".repeat(Math.max(plain.length - 4, 4))}${plain.slice(-4)}`;
+}
+
+/**
+ * Display mask for a vendor name: first letter of each word, the rest starred
+ * ("Ramesh Kumar" -> "R*** K***"). Undecryptable values are fully masked.
+ */
+export function maskName(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return plain.trim().split(/\s+/).map((w) => `${w.charAt(0)}***`).join(" ");
+}
+
+/**
+ * Plaintext name for server-side use only (notification recipient line); never
+ * returned to API callers. Undecryptable values degrade to a generic label
+ * rather than failing the whole state transition.
+ */
+export function displayName(stored: string): string {
+  return decryptOrNull(stored) ?? "Vendor";
+}

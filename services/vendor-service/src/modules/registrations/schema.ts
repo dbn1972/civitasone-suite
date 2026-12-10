@@ -7,10 +7,12 @@ export const vendorRegistrations = vendorSchema.table("vendor_registrations", {
   tenantId: uuid("tenant_id").notNull(),
   registrationNumber: varchar("registration_number", { length: 64 }).notNull().unique(),
   status: varchar("status", { length: 32 }).notNull().default("draft"),
-  vendorName: varchar("vendor_name", { length: 256 }).notNull(),
+  // DEF-PII: enc:v2 envelope (or legacy plaintext on un-backfilled rows); widened from varchar(256).
+  vendorName: text("vendor_name").notNull(),
   // DEF-10: holds an enc:v2 envelope (or legacy 12-digit plaintext on old rows).
   vendorAadhaar: text("vendor_aadhaar").notNull(),
-  vendorPhone: varchar("vendor_phone", { length: 15 }).notNull(),
+  // DEF-PII: enc:v2 envelope (or legacy plaintext); widened from varchar(15).
+  vendorPhone: text("vendor_phone").notNull(),
   vendorPhoto: text("vendor_photo"),
   category: varchar("category", { length: 32 }).notNull(),
   preferredZone: text("preferred_zone"),

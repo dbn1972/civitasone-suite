@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveContext, requireRole, ownerScope, HttpError } from "../../shared/context.js";
-import { encryptPii, isPiiKeyConfigured, maskAadhaar } from "../../shared/pii-crypto.js";
+import { encryptPii, isPiiKeyConfigured, maskAadhaar, maskName, maskPhone } from "../../shared/pii-crypto.js";
 import type { VendorRegistrationRow } from "./schema.js";
 import { cache } from "../../shared/infra.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
+import { logPiiAccess } from "../../shared/pii-access.js";
 
 const VENDOR_ROLES = ["vendor_user", "vendor_admin", "super_admin"];
 
@@ -37,9 +38,9 @@ const idParam = z.object({ id: z.string().uuid() });
 
 const AADHAAR_CONSENT_NOTICE = "VENDOR-AADHAAR-v1";
 
-/** DEF-10: never return the stored value (ciphertext or legacy plaintext); mask to last 4. */
+/** DEF-10: never return the stored value (ciphertext or legacy plaintext); Aadhaar/phone masked to last 4, name to initials. */
 export function toPublic(row: VendorRegistrationRow): VendorRegistrationRow {
-  return { ...row, vendorAadhaar: maskAadhaar(row.vendorAadhaar) };
+  return { ...row, vendorName: maskName(row.vendorName), vendorPhone: maskPhone(row.vendorPhone), vendorAadhaar: maskAadhaar(row.vendorAadhaar) };
 }
 
 export async function registrationRoutes(app: FastifyInstance): Promise<void> {
@@ -56,6 +57,8 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(202).send(await commands.createRegistration(ctx, {
       ...rest,
       // Sealed here so the plaintext never reaches the queue / outbox.
+      vendorName: encryptPii(body.vendorName),
+      vendorPhone: encryptPii(body.vendorPhone),
       vendorAadhaar: encryptPii(body.vendorAadhaar),
       consent: { purpose: "vendor_registration_aadhaar", noticeVersion: AADHAAR_CONSENT_NOTICE, grantedAt: new Date().toISOString() },
     }));
@@ -67,6 +70,7 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
     const q = listQuery.parse(req.query);
     // DEF-21: owner filter applied in SQL (rows AND count), so no id/count leak.
     const { rows, total } = await repo.list(ctx.tenantId, { ...q, ownerId: ownerScope(ctx) });
+    await logPiiAccess(ctx, "vendor_registration", rows.map((r) => r.id), "registration_list");
     return reply.send({
       data: rows.map(toPublic),
       meta: { page: q.page ?? 1, pageSize: q.pageSize ?? 20, total },
@@ -83,6 +87,7 @@ export async function registrationRoutes(app: FastifyInstance): Promise<void> {
       ? await repo.findById(id, ctx.tenantId, owner)
       : await cache.getOrLoad(cache.makeKey(ctx.tenantId, "registration", id), () => repo.findById(id, ctx.tenantId));
     if (!row) throw new HttpError(404, "REGISTRATION_NOT_FOUND", "Registration not found");
+    await logPiiAccess(ctx, "vendor_registration", [row.id], "registration_read");
     return reply.send({ data: toPublic(row) });
   });
 
