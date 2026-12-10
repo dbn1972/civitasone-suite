@@ -48,9 +48,11 @@ async function ctxTenant(headers: Record<string, string>): Promise<{ status: num
 
 function devEnv(extra: Record<string, string | undefined> = {}): string {
   const secret = randomBytes(24).toString("hex");
-  process.env = { ...ORIGINAL_ENV, NODE_ENV: "development", INTERNAL_SERVICE_SECRET: randomBytes(16).toString("hex"), JWT_SECRET: secret };
+  process.env = { ...ORIGINAL_ENV, NODE_ENV: "development", ALLOW_HEADER_TENANT: "true", INTERNAL_SERVICE_SECRET: randomBytes(16).toString("hex"), JWT_SECRET: secret };
   delete process.env.JWT_ALGORITHM;
   delete process.env.DEPLOY_ENV;
+  delete process.env.ALLOW_HEADER_TENANT; // opt-in set explicitly per test via extra / below
+  process.env.ALLOW_HEADER_TENANT = "true";
   for (const [k, v] of Object.entries(extra)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   return secret;
 }

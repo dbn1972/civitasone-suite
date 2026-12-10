@@ -32,8 +32,9 @@ describe("V4-E-03 x-tenant-id header fallback (toRequestContext)", () => {
     const ctx = toRequestContext(payloadNoTid as never, "c-1", TENANT_FROM_HEADER);
     expect(ctx.tenantId).toBe("");
   });
-  it.each(["development", "test"])("still honours it when NODE_ENV=%s", (env) => {
+  it.each(["development", "test"])("still honours it when NODE_ENV=%s (development needs the N-X8 opt-in)", (env) => {
     setEnv(env);
+    process.env.ALLOW_HEADER_TENANT = "true";
     expect(toRequestContext(payloadNoTid as never, "c-1", TENANT_FROM_HEADER).tenantId).toBe(TENANT_FROM_HEADER);
   });
 });

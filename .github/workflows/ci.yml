@@ -1484,6 +1484,7 @@ jobs:
       JWT_SECRET: civitasone-dev-secret
       JWT_ALGORITHM: HS256
       NODE_ENV: development
+      ALLOW_HEADER_TENANT: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

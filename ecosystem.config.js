@@ -194,6 +194,9 @@ pthCQsCWknmFVyjDWGco5Yw=
 
 const AUTH_ENV = {
   JWT_ALGORITHM,
+  // N-X8: header-tenant selection for tid-less HS256 dev tokens is opt-in only;
+  // passed through from the operator env, never defaulted on.
+  ...(process.env.ALLOW_HEADER_TENANT ? { ALLOW_HEADER_TENANT: process.env.ALLOW_HEADER_TENANT } : {}),
   KEYCLOAK_URL,
   KEYCLOAK_REALM,
   DEVICE_TRUST_SECRET,
