@@ -3223,6 +3223,24 @@ export const VendorTdsEntrySchema = z.object({
 });
 export const VendorTdsEntryListSchema = z.array(VendorTdsEntrySchema);
 
+// DEF-39: TDS section->rate reference with CA-verification state (GET /v1/finance/tds/section-rates).
+export const TdsSectionRateSlabSchema = z.object({
+  ratePct: z.number(),
+  effectiveFrom: z.string(),
+  effectiveTo: z.string().nullable(),
+  note: z.string().nullable(),
+  caVerified: z.boolean(),
+  caVerifiedBy: z.string().nullable(),
+  caVerifiedAt: z.string().nullable(),
+  caReference: z.string().nullable(),
+});
+export const TdsSectionRateSchema = z.object({
+  section: z.string(),
+  label: z.string(),
+  slabs: z.array(TdsSectionRateSlabSchema),
+});
+export const TdsSectionRateListSchema = z.array(TdsSectionRateSchema);
+
 export const PfmsBatchSummarySchema = z.object({
   id: z.string(),
   pfmsId: z.string(),

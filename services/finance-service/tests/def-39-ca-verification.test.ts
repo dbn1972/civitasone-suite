@@ -1,0 +1,64 @@
+/**
+ * DEF-39 — statutory TDS rate reads carry a CA-verification flag (default unverified); the guarded setter reflects on read.
+ */
+import { describe, it, expect, afterAll } from "vitest";
+import { signToken } from "@civitasone/auth";
+import { buildApp } from "../src/app.js";
+import { sqlClient } from "../src/shared/db.js";
+
+const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
+const TENANT = "aaaaaaaa-1111-4000-8000-0000000000d3";
+const ACTOR = "00000000-0000-4000-8000-0000000000a1";
+
+const tok = (roles: string[]) => signToken({ sub: ACTOR, tid: TENANT, roles, sid: "sess-d39" }, SECRET);
+const auth = (roles: string[]) => ({ authorization: `Bearer ${tok(roles)}` });
+
+afterAll(async () => {
+  await sqlClient.end();
+});
+
+describe("DEF-39 TDS section-rates CA-verification flag", () => {
+  it("every slab is returned with caVerified=false by default, and setting it reflects on read", async () => {
+    const app = await buildApp();
+    try {
+      const before = await app.inject({ method: "GET", url: "/v1/finance/tds/section-rates", headers: auth(["finance_officer"]) });
+      expect(before.statusCode).toBe(200);
+      const sections = before.json().data as { section: string; slabs: { ratePct: number; caVerified: boolean }[] }[];
+      expect(sections.length).toBeGreaterThan(0);
+      for (const s of sections) for (const slab of s.slabs) expect(slab.caVerified).toBe(false);
+
+      // a finance_officer cannot set it
+      const denied = await app.inject({
+        method: "PUT", url: "/v1/finance/tds/section-rates/194J/ca-verification",
+        headers: auth(["finance_officer"]), payload: { ratePct: 10, caVerified: true, caReference: "CA/2026/001" },
+      });
+      expect(denied.statusCode).toBe(403);
+
+      const set = await app.inject({
+        method: "PUT", url: "/v1/finance/tds/section-rates/194J/ca-verification",
+        headers: auth(["finance_admin"]), payload: { ratePct: 10, caVerified: true, caReference: "CA/2026/001" },
+      });
+      expect(set.statusCode).toBe(200);
+
+      const after = await app.inject({ method: "GET", url: "/v1/finance/tds/section-rates", headers: auth(["finance_officer"]) });
+      const j = (after.json().data as any[]).find((s) => s.section === "194J");
+      const ten = j.slabs.find((s: any) => s.ratePct === 10);
+      const two = j.slabs.find((s: any) => s.ratePct === 2);
+      expect(ten.caVerified).toBe(true);
+      expect(ten.caVerifiedBy).toBe(ACTOR);
+      expect(ten.caReference).toBe("CA/2026/001");
+      expect(ten.caVerifiedAt).toBeTruthy();
+      expect(two.caVerified).toBe(false);
+
+      // unknown slab rejected
+      const bad = await app.inject({
+        method: "PUT", url: "/v1/finance/tds/section-rates/194J/ca-verification",
+        headers: auth(["finance_admin"]), payload: { ratePct: 3.3, caVerified: true },
+      });
+      expect(bad.statusCode).toBe(400);
+    } finally {
+      await sqlClient.unsafe(`DELETE FROM gl.statutory_rate_verifications WHERE tenant_id = '${TENANT}'`).catch(() => undefined);
+      await app.close();
+    }
+  });
+});
