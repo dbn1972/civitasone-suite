@@ -58,6 +58,7 @@ const tenantsToClean = [FRESH, LEGACY];
 const countHead = (tenantId: string) =>
   scoped(tenantId, (tx: any) => tx.select().from(financeHeads).where(and(eq(financeHeads.tenantId, tenantId), eq(financeHeads.code, "0075"))));
 
+// FLAKY-SKIP: env-gated on DATABASE_URL, which vitest.config.ts always provides (REL-035 fails startup otherwise), so this runs in CI; the guard only sees the skipIf (expires: 2026-12-13)
 describe.skipIf(!DB)("0075 for a freshly onboarded tenant (real DB)", () => {
   afterAll(async () => {
     for (const t of tenantsToClean) {
@@ -92,6 +93,7 @@ describe.skipIf(!DB)("0075 for a freshly onboarded tenant (real DB)", () => {
 
   // The migration enumerates tenants across FORCE RLS, so it only backfills when run by a role that bypasses RLS (the
   // owner / superuser). That needs its own connection: set FINANCE_TEST_OWNER_DATABASE_URL to run this case.
+  // FLAKY-SKIP: requires FINANCE_TEST_OWNER_DATABASE_URL (a BYPASSRLS owner DSN) to run migration 0192 backfill as owner; CI DB role is NOBYPASSRLS so this never executes there (expires: 2026-12-13)
   it.skipIf(!process.env.FINANCE_TEST_OWNER_DATABASE_URL)("migration 0192 backfills an already-onboarded tenant lacking 0075, and is idempotent", async () => {
     // a legacy tenant: has a chart (one head) but no 0075
     await scoped(LEGACY, (tx: any) =>
