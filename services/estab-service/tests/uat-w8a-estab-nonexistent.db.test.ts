@@ -26,6 +26,7 @@ import { buildApp } from "../src/app.js";
 import { db, sqlClient } from "../src/shared/db.js";
 import { queue } from "../src/shared/infra.js";
 import { estabFiles, estabNotings } from "../src/modules/files/schema.js";
+import { estabFileRecord } from "../src/modules/records/schema.js";
 import { estabDfa } from "../src/modules/dfa/schema.js";
 import { estabFacilitiesCatalog, estabBookings } from "../src/modules/booking/schema.js";
 
@@ -56,6 +57,8 @@ beforeAll(async () => {
       id: FILE, tenantId: TENANT, fileNo: `W8A/${FILE.slice(0, 8)}`, subject: "w8a file", dept: "estab",
       currentWith: ACTOR, createdBy: ACTOR, updatedBy: ACTOR,
     });
+    // EST-D8: a file closes only with a record category, so the "real records still get 202" case needs one.
+    await tx.insert(estabFileRecord).values({ tenantId: TENANT, fileId: FILE, recordCategory: "B", createdBy: ACTOR });
     await tx.insert(estabNotings).values({
       id: NOTING, tenantId: TENANT, fileId: FILE, seq: 1, officerId: ACTOR, body: "w8a noting",
       createdBy: ACTOR, updatedBy: ACTOR,
@@ -82,6 +85,7 @@ afterAll(async () => {
     await tx.delete(estabFacilitiesCatalog).where(eq(estabFacilitiesCatalog.id, FACILITY));
     await tx.delete(estabDfa).where(eq(estabDfa.id, DFA));
     await tx.delete(estabNotings).where(eq(estabNotings.id, NOTING));
+    await tx.delete(estabFileRecord).where(eq(estabFileRecord.fileId, FILE));
     await tx.delete(estabFiles).where(eq(estabFiles.id, FILE));
   })).catch(() => undefined);
   await app.close();

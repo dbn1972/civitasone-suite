@@ -22,6 +22,7 @@ import {
   isMoveAllowed, isAccessAllowed, isActiveOperator, assertDepartmentInMaster,
   clearanceRankFor, tenantHasOperators, CLASSIFICATION_RANK,
 } from "../operators/eligibility.js";
+import { findRecord } from "../records/repo.js";
 import { actorHoldsOpenFileTask } from "../../shared/workflow-client.js";
 import { computeAllowedActions, isNotingAuthor, latestUnsigned } from "./allowedActions.js";
 import { assertMayHandOverFrom } from "../handover/scope.js";
@@ -239,6 +240,11 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
     await assertFileClassAccess(ctx, id, "close_denied_role");
     const body = closeFileBody.parse(req.body);
     await assertFileExists(ctx.tenantId, id);
+    // EST-D8: a file closes only once a record category is assigned (RRS disposal regime). The consumer
+    // enforces it too; checking here makes the refusal a synchronous 409 instead of an async-rejected 202.
+    if (!(await findRecord(ctx.tenantId, id))) {
+      throw new HttpError(409, "RECORD_CATEGORY_REQUIRED", "assign a record category to this file before closing it");
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.closeFile(ctx, id, body));
   });
 
