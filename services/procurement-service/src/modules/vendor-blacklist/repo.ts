@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../shared/db.js";
+import * as vendorRepo from "../vendor/repo.js";
 import { vendorBlacklist, type VendorBlacklistRow, type VendorBlacklistInsert } from "./schema.js";
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select">;
@@ -87,6 +88,20 @@ export async function isCentrallyDebarredTx(tx: Writer, pan: string | null | und
       sql`upper(${vendorBlacklist.pan}) = upper(${pan})`,
     )).limit(1);
   return rows.length > 0;
+}
+
+/**
+ * Single source of truth for "may this vendor take part in a tender": true when
+ * ANY of (1) an active tenant blacklist row, (2) an active central CVC/PAN
+ * debarment, (3) the vendor row itself is vendorType "blacklisted". Same three
+ * clauses the PO gate evaluates (po/consumer.ts, po/routes.ts). Used at bid
+ * entry, technical qualification and financial-envelope open.
+ */
+export async function isVendorBarredTx(tx: Writer, tenantId: string, vendorId: string): Promise<boolean> {
+  if (await isBlacklistedTx(tx, tenantId, vendorId)) return true;
+  const vendor = await vendorRepo.findVendorByIdTx(tx, vendorId, tenantId);
+  if (vendor?.vendorType === "blacklisted") return true;
+  return isCentrallyDebarredTx(tx, vendor?.pan);
 }
 
 /** List active central (government-wide) debarments — visible to every tenant. */
