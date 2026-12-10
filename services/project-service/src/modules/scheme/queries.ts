@@ -174,6 +174,24 @@ export async function listSchemeSummaries(tenantId: string, limit: number) {
   }));
 }
 
+/**
+ * PRJ-04: DB status -> list status. Previously every non-disbursed/utilised
+ * row (incl. pending and returned) was labelled "sanctioned", so a release
+ * still awaiting maker-checker approval looked sanctioned with no approver.
+ * Only approved (sanctioned_by/at set by the checker) is "sanctioned".
+ */
+export function mapFundReleaseStatus(
+  status: string | null | undefined,
+): "pending" | "sanctioned" | "returned" | "released" | "utilized" {
+  switch (status) {
+    case "disbursed": return "released";
+    case "utilised": return "utilized";
+    case "approved": return "sanctioned";
+    case "returned": return "returned";
+    default: return "pending";
+  }
+}
+
 export async function listFundReleaseSummaries(tenantId: string, limit: number) {
   const rows = await cache.getOrLoad(
     cache.makeKey(tenantId, "fund_releases", `list:${limit}`),
@@ -193,6 +211,6 @@ export async function listFundReleaseSummaries(tenantId: string, limit: number) 
     amount: minorToAmount(row.amountMinor),
     releaseDate: toDateOnly(row.disbursedAt ?? row.createdAt),
     releasedBy: row.sanctionedBy ?? undefined,
-    status: (row.status === "disbursed" ? "released" : row.status === "utilised" ? "utilized" : "sanctioned") as "sanctioned" | "released" | "utilized",
+    status: mapFundReleaseStatus(row.status),
   }));
 }

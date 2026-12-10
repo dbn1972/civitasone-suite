@@ -1718,7 +1718,7 @@ export type FundReleaseSummary = {
   releasedBy?: string;
   installmentNo?: number;
   remarks?: string;
-  status: "sanctioned" | "released" | "utilized";
+  status: "pending" | "sanctioned" | "returned" | "released" | "utilized";
 };
 
 export type SchemeSummary = {

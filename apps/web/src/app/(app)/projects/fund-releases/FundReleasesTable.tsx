@@ -19,7 +19,9 @@ const DISBURSE_ELIGIBLE = new Set(["sanctioned"]);
 // money out favourably (good). 'released' IS keyed globally as 'mut' (its
 // guarantee-return meaning elsewhere), so an explicit override is needed here.
 const FUND_STATUS_VARIANT: Record<string, "good" | "warn" | "bad" | "mut" | "info"> = {
+  pending: "warn",
   sanctioned: "warn",
+  returned: "bad",
   released: "good",
   utilized: "good",
   utilised: "good",
