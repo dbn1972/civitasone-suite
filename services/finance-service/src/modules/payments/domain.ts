@@ -32,6 +32,55 @@ export function assertPayerNotPasser(billStatus: string, passerId: string | null
   }
 }
 
+/** Minimal bill shape the SoD helpers need (a BillRow satisfies it). */
+export type BillActorFields = {
+  status: string;
+  createdBy?: string | null;
+  updatedBy?: string | null;
+  sectionPassedBy?: string | null;
+  accountsPassedBy?: string | null;
+};
+
+/**
+ * D-F3: every officer who passed a bill at any stage. Since migration 0193 the per-stage columns are authoritative; a bill
+ * passed before it has none, so while status is "passed" the last actor (updated_by) is treated as its passer, exactly as
+ * assertPayerNotPasser always did.
+ */
+export function passerIds(bill: BillActorFields): string[] {
+  const ids = [bill.sectionPassedBy, bill.accountsPassedBy].filter((v): v is string => !!v);
+  if (ids.length === 0 && bill.status === "passed" && bill.updatedBy) ids.push(bill.updatedBy);
+  return [...new Set(ids)];
+}
+
+/** D-F7: true when `viewerId` lodged the bill or passed it at any stage (so may not release it). */
+export function isLodgerOrPasser(bill: BillActorFields, viewerId: string): boolean {
+  if (!viewerId) return false;
+  return bill.createdBy === viewerId || passerIds(bill).includes(viewerId);
+}
+
+/** D-F3: the releaser may not have passed the bill at ANY stage (section or accounts), not only the last one. */
+export function assertPayerNotAnyPasser(bill: BillActorFields, payerId: string): void {
+  if (payerId && passerIds(bill).includes(payerId)) {
+    throw new DomainError(
+      "PAYER_IS_PASSER",
+      "the officer who passed a bill may not also release its payment (segregation of duties)",
+    );
+  }
+}
+
+/**
+ * D-F8: a release must pay the bill's FULL net (part-payment is not supported). Checked at the route (422) before the command
+ * is published; the consumer repeats it as defence in depth.
+ */
+export function assertPaymentEqualsNet(paymentMinor: bigint, netMinor: bigint): void {
+  if (paymentMinor !== netMinor) {
+    throw new DomainError(
+      "PAYMENT_AMOUNT_MISMATCH",
+      `payment ${paymentMinor} paise does not equal bill net ${netMinor} paise; the full net amount must be paid (part-payment is not supported)`,
+    );
+  }
+}
+
 /**
  * C25 / GAP-FINANCE-EXPENDITURE-ADVANCES-03 (owner-approved 2026-11-26): roles that may see the AMOUNT, SETTLED amount and
  * BALANCE of a personal (employee) advance -- finance_officer / finance_admin (the register's operators; super_admin as the

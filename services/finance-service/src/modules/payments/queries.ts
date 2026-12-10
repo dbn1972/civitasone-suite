@@ -173,10 +173,33 @@ export async function listPayments(tenantId: string, limit: number, offset: numb
  * anyway (assertDistinctMakerChecker / assertPayerNotPasser in the initiate
  * consumer stay the authority). The passer is `updatedBy` while status=passed.
  */
-function billActors(row: { status: string; createdBy: string | null; updatedBy: string | null }): { createdBy?: string; passedBy?: string } {
+type BillActorRow = {
+  status: string; createdBy: string | null; updatedBy: string | null;
+  sectionPassedBy?: string | null; sectionPassedAt?: Date | string | null;
+  accountsPassedBy?: string | null; accountsPassedAt?: Date | string | null;
+  releasedBy?: string | null; releasedAt?: Date | string | null;
+};
+const iso = (d: Date | string): string => (d instanceof Date ? d.toISOString() : new Date(d).toISOString());
+
+/**
+ * D-F3: the full lodged / section-passed / accounts-passed / released actor record (ids + times), always shown once
+ * recorded, whatever the bill's status now is. passedBy keeps its old meaning (the passer while status=passed).
+ */
+export function billActors(row: BillActorRow): {
+  createdBy?: string; passedBy?: string;
+  sectionPassedBy?: string; sectionPassedAt?: string; accountsPassedBy?: string; accountsPassedAt?: string;
+  releasedBy?: string; releasedAt?: string;
+} {
+  const passer = row.accountsPassedBy ?? row.updatedBy;
   return {
     ...(row.createdBy ? { createdBy: row.createdBy } : {}),
-    ...(mapBillStatus(row.status) === "passed" && row.updatedBy ? { passedBy: row.updatedBy } : {}),
+    ...(mapBillStatus(row.status) === "passed" && passer ? { passedBy: passer } : {}),
+    ...(row.sectionPassedBy ? { sectionPassedBy: row.sectionPassedBy } : {}),
+    ...(row.sectionPassedAt ? { sectionPassedAt: iso(row.sectionPassedAt) } : {}),
+    ...(row.accountsPassedBy ? { accountsPassedBy: row.accountsPassedBy } : {}),
+    ...(row.accountsPassedAt ? { accountsPassedAt: iso(row.accountsPassedAt) } : {}),
+    ...(row.releasedBy ? { releasedBy: row.releasedBy } : {}),
+    ...(row.releasedAt ? { releasedAt: iso(row.releasedAt) } : {}),
   };
 }
 
@@ -189,12 +212,16 @@ function mapBillStatus(status: string): "pending" | "passed" | "paid" | "rejecte
   return "pending";
 }
 
-export async function listBillSummaries(tenantId: string, limit: number, offset = 0) {
-  const rows = await cache.getOrLoad(
-    cache.makeKey(tenantId, "bills", `list:${limit}:${offset}`),
-    () => repo.listBillsByTenant(tenantId, limit, offset),
-    60,
-  );
+export async function listBillSummaries(tenantId: string, limit: number, offset = 0, releaser?: { viewerId: string }) {
+  // D-F7: the releaser's actionable list (status=passed) is per-viewer, so it bypasses the shared tenant-wide list cache and
+  // is filtered in SQL (passed bills the viewer neither lodged nor passed).
+  const rows = releaser
+    ? await repo.listPassedBillsForReleaser(tenantId, releaser.viewerId, limit, offset)
+    : await cache.getOrLoad(
+      cache.makeKey(tenantId, "bills", `list:${limit}:${offset}`),
+      () => repo.listBillsByTenant(tenantId, limit, offset),
+      60,
+    );
   const list = rows ?? [];
   // GAP2-FINANCE-BILLS-VENDORNAME-01: resolve the payee from the vendor master
   // (batched), not a 4-entry seed fixture. An unresolved vendor shows an honest
@@ -330,7 +357,6 @@ export async function getBillDetail(id: string, tenantId: string) {
     // only (the same identity the services stamp as created_by / updated_by); the server re-checks every action.
     // The passer is the last approver recorded in updated_by while the bill is passed (see assertPayerNotPasser).
     createdBy: row.createdBy,
-    passedBy: mapBillStatus(row.status) === "passed" ? row.updatedBy : undefined,
     lineItems: [],
     ...billActors(row),
   };

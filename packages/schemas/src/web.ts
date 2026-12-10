@@ -753,6 +753,13 @@ export const BillSummarySchema = z.object({
   // server's segregation-of-duties check is the authority. Optional for older servers.
   createdBy: z.string().optional(),
   passedBy: z.string().optional(),
+  // D-F3: who performed each stage, recorded permanently (ids only; the web resolves names). Optional for older servers.
+  sectionPassedBy: z.string().optional(),
+  sectionPassedAt: z.string().optional(),
+  accountsPassedBy: z.string().optional(),
+  accountsPassedAt: z.string().optional(),
+  releasedBy: z.string().optional(),
+  releasedAt: z.string().optional(),
 });
 export const BillSummaryListSchema = z.array(BillSummarySchema);
 

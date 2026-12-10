@@ -12,7 +12,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED_EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as budgetRepo from "../budget/repo.js";
-import { normalisePoNumber, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertThreeWayMatchPresent, assertThreeWayMatch, assertBillPassed, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, PAYMENT_SUBMIT_BLOCKED_LIST, assertValidPaymentMode, assertDistinctMakerChecker, assertPayerNotPasser, nextStage, deviationExceedsTolerance, resolveThreeWayTolerancePct, DomainError } from "./domain.js";
+import { normalisePoNumber, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertThreeWayMatchPresent, assertThreeWayMatch, assertBillPassed, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, PAYMENT_SUBMIT_BLOCKED_LIST, assertValidPaymentMode, assertDistinctMakerChecker, assertPayerNotAnyPasser, nextStage, deviationExceedsTolerance, resolveThreeWayTolerancePct, DomainError } from "./domain.js";
 import { minorString } from "@civitasone/schemas/money";
 import * as ucRepo from "./uc-repo.js";
 import { assertUCWithinSanction, assertUCPeriodValid } from "./uc-domain.js";
@@ -571,6 +571,7 @@ export function registerPaymentsConsumers(queue: Queue): void {
     // BUG FIX (cache poisoning): captured from inside the tx and used to prime
     // the cache with the FULL row after commit — see cache.put below.
     let insertedPayment: PaymentRow | undefined;
+    try {
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       // A bank account that is not an active one of this tenant can never become valid by retrying: fail once,
@@ -590,14 +591,15 @@ export function registerPaymentsConsumers(queue: Queue): void {
       assertDistinctMakerChecker(bill.createdBy, msg.actorId);
       // The passer (last approver, recorded in updatedBy while status=passed)
       // must differ from the payer.
-      assertPayerNotPasser(bill.status ?? "pending", bill.updatedBy, msg.actorId);
+      // D-F3: ANY stage's passer (section or accounts) -- the per-stage columns, falling back to updated_by for older bills.
+      assertPayerNotAnyPasser({ ...bill, status: bill.status ?? "pending" }, msg.actorId);
       // C3 FIX: Payment amount conservation invariant.
       // The payment amount MUST equal the bill's net amount (full payment).
       // Part-payments are not yet supported — reject mismatches to prevent
       // amount divergence between AP settlement, GL posting, and cash book.
       const billNet = BigInt(bill.netMinor);
       if (paymentAmount !== billNet) {
-        throw new Error(
+        throw new NonRetryableError(
           `PAYMENT_AMOUNT_MISMATCH: payment ${paymentAmount} paise does not equal bill net ${billNet} paise. ` +
           `Full payment required (part-payment not yet supported).`,
         );
@@ -618,7 +620,8 @@ export function registerPaymentsConsumers(queue: Queue): void {
         ...(p.bankAccountId ? { bankAccountId: p.bankAccountId } : {}),
         status: "initiated", createdBy: msg.actorId, updatedBy: msg.actorId,
       });
-      await repo.updateBill(tx, p.billId, { status: "paid", updatedBy: msg.actorId });
+      // D-F3: the releaser is recorded permanently (updated_by would be overwritten by any later touch).
+      await repo.updateBill(tx, p.billId, { status: "paid", updatedBy: msg.actorId, releasedBy: msg.actorId, releasedAt: new Date() });
       // M2: on payment release, settle the bill's committed appropriation into
       // actual. C1 registered the commitment as the bill's netMinor for the
       // bill's FY allocation; here we drain exactly that amount from committed
@@ -664,6 +667,20 @@ export function registerPaymentsConsumers(queue: Queue): void {
         ...(p.reason ? { reason: p.reason } : {}),
       });
     });
+    } catch (err) {
+      // D-F8: a business refusal (bill no longer 'passed', payer is the passer, ...) can never succeed on retry, and the
+      // losing side of a concurrent double release hits uq_finance_payments_tenant_bill (0054, one payment row per bill). Dead-letter both once instead of
+      // retrying to exhaustion. The throw rolls back the WHOLE transaction (inbox row, payment, bill update), so the loser
+      // leaves the bill exactly as the winner left it.
+      if (err instanceof DomainError) throw new NonRetryableError(`[finance/payments] ${err.message}`, err);
+      const pg = err as { code?: string; constraint_name?: string; constraint?: string; cause?: { code?: string; constraint_name?: string; constraint?: string } };
+      const code = pg.code ?? pg.cause?.code;
+      const constraint = pg.constraint_name ?? pg.constraint ?? pg.cause?.constraint_name ?? pg.cause?.constraint ?? "";
+      if (code === "23505" && /uq_finance_payments_tenant_bill/.test(constraint)) {
+        throw new NonRetryableError(`[finance/payments] PAYMENT_ALREADY_EXISTS: a payment already exists for bill ${p.billId}`, err);
+      }
+      throw err;
+    }
     // BUG FIX (cache poisoning): previously cached a PARTIAL placeholder
     // ({id, status}) with no tenantId field. getPayment()'s tenant-isolation
     // guard (`row.tenantId !== tenantId`) then always saw `undefined !==

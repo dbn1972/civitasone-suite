@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type { FastifyInstance } from "fastify";
 import { listQuerySchema } from "@civitasone/schemas/common";
 import { paymentsListSchema, BillSummaryListSchema, BillDetailSchema, AdvanceSummaryListSchema, UCSummaryListSchema, PaymentsSummarySchema } from "@civitasone/schemas/web";
@@ -11,7 +12,7 @@ import * as queries from "./queries.js";
 import * as repo from "./repo.js";
 import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
-import { DomainError, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, assertPayerNotPasser, assertDistinctMakerChecker, maskAdvanceBeneficiaries, maskAdvanceBalances } from "./domain.js";
+import { DomainError, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, assertPayerNotAnyPasser, assertBillPassed, assertPaymentEqualsNet, assertDistinctMakerChecker, maskAdvanceBeneficiaries, maskAdvanceBalances } from "./domain.js";
 import * as mastersRepo from "../masters/repo.js";
 import { assertBillDdoConfigured } from "../masters/ddo-commands.js";
 import * as ucRepo from "./uc-repo.js";
@@ -79,6 +80,8 @@ function requireSampleDataRoutes(): void {
   if (!isSampleDataRoutesEnabled()) throw new HttpError(404, "NOT_FOUND", "route not found");
 }
 
+const billListQuery = listQuerySchema.extend({ status: z.enum(["passed"]).optional() });
+
 const FINANCE_ROLES  = ["finance_officer", "finance_admin", "super_admin"];
 const APPROVER_ROLES = ["accounts_officer", "finance_admin", "super_admin"];
 // accounts_officer approves/rejects bills (APPROVER_ROLES), so must be able to read the bill screen they act on.
@@ -115,8 +118,10 @@ export async function paymentsRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/finance/bills", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, READER_ROLES);
-    const q = listQuerySchema.parse(req.query);
-    sendValidated(reply, BillSummaryListSchema, await queries.listBillSummaries(ctx.tenantId, q.limit, q.offset));
+    const q = billListQuery.parse(req.query);
+    // D-F7: ?status=passed is the releaser's work-list -- the bills the viewer lodged or passed are excluded (SoD: they
+    // could not release them). Other callers keep the tenant-wide list.
+    sendValidated(reply, BillSummaryListSchema, await queries.listBillSummaries(ctx.tenantId, q.limit, q.offset, q.status === "passed" ? { viewerId: ctx.actorId } : undefined));
   });
 
   app.get("/v1/finance/bills/:id", async (req, reply) => {
@@ -337,14 +342,31 @@ export async function paymentsRoutes(app: FastifyInstance): Promise<void> {
     // gets an immediate 409, not a silent 202. The payer must be neither the officer who lodged the bill (maker !=
     // checker) nor the officer who passed it (passer != payer).
     const bill = await repo.findBillByIdAndTenant(body.billId, ctx.tenantId);
-    if (bill) {
-      try {
-        assertDistinctMakerChecker(bill.createdBy, ctx.actorId);
-        assertPayerNotPasser(bill.status, bill.updatedBy, ctx.actorId);
-      } catch (err) { toDomain(err, 409); }
+    // D-F8: the payment is validated HERE, before the command is published -- not left to the worker, which refused it only
+    // after a false 202 (and could leave a bill inconsistent). The consumer keeps the same checks as defence in depth.
+    if (!bill) throw new HttpError(404, "NOT_FOUND", "bill not found", [{ field: "billId", message: "This bill was not found in this office.", code: "NOT_FOUND" }]);
+    try {
+      assertDistinctMakerChecker(bill.createdBy, ctx.actorId);
+      assertPayerNotAnyPasser(bill, ctx.actorId);
+    } catch (err) { toDomain(err, 409); }
+    if (bill.status === "paid") {
+      throw new HttpError(409, "BILL_ALREADY_PAID", "this bill has already been paid", [{ field: "billId", message: "A payment has already been released for this bill.", code: "BILL_ALREADY_PAID" }]);
+    }
+    try {
+      assertBillPassed(bill.status);
+    } catch (err) { toDomain(err, 409); }
+    const existing = await repo.findPaymentForBill(ctx.tenantId, bill.id);
+    if (existing) {
+      throw new HttpError(409, "PAYMENT_ALREADY_EXISTS", `a payment (${existing.status}) already exists for this bill`, [{ field: "billId", message: "A payment for this bill is already released or in progress.", code: "PAYMENT_ALREADY_EXISTS" }]);
+    }
+    try {
+      assertPaymentEqualsNet(BigInt(body.amountMinor), BigInt(bill.netMinor));
+    } catch (err) {
+      if (err instanceof DomainError) throw new HttpError(422, err.code, err.message, [{ field: "amountMinor", message: "Enter the bill's full net amount; part and excess payments are not accepted.", code: err.code }]);
+      throw err;
     }
     // UAT T-PERIOD D-03 (GFR): no payment against a head that has no budget provision for the FY it is charged to.
-    if (bill) attachBudgetWarnings(reply, await assertProvisionHttp(ctx.tenantId, [bill.headId], bill.billDate ?? todayIST(new Date(bill.createdAt)), "payment"));
+    attachBudgetWarnings(reply, await assertProvisionHttp(ctx.tenantId, [bill.headId], bill.billDate ?? todayIST(new Date(bill.createdAt)), "payment"));
     // UAT T-EDGE TE-09: one payment per X-Idempotency-Key (same body replays, other body 422).
     return sendAccepted(reply, acceptedResponseSchema, await idempotentCreate(ctx, "finance.payment.initiate", body, () => commands.initiatePayment(ctx, body)));
   });
@@ -402,7 +424,18 @@ export async function paymentsRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({
       beneficiary: vendor ? { vendorId: vendor.id, name: vendor.name } : null,
       bill: bill ? { id: bill.id, billNo: bill.billNo } : null,
-      approvedBy: released?.actorId ?? null,
+      // D-F3: approvedBy = who released (the bill's recorded releaser, else the payment's release event / initiator).
+      approvedBy: bill?.releasedBy ?? released?.actorId ?? payment.createdBy ?? null,
+      // D-F3: the whole chain of custody -- lodged / section-passed / accounts-passed / released -- ids only.
+      actors: {
+        lodgedBy: bill?.createdBy ?? null,
+        sectionPassedBy: bill?.sectionPassedBy ?? null,
+        sectionPassedAt: bill?.sectionPassedAt ?? null,
+        accountsPassedBy: bill?.accountsPassedBy ?? null,
+        accountsPassedAt: bill?.accountsPassedAt ?? null,
+        releasedBy: bill?.releasedBy ?? payment.createdBy ?? null,
+        releasedAt: bill?.releasedAt ?? payment.createdAt ?? null,
+      },
       events: events.map((e) => ({ status: e.status, actorId: e.actorId ?? null, note: e.note ?? null, at: e.createdAt })),
     });
   });
