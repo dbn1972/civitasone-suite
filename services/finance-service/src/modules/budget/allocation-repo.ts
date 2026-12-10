@@ -169,3 +169,33 @@ export async function moveAllocationGuarded(tx: Exec, fromId: string, toId: stri
   `);
   return true;
 }
+
+/**
+ * UAT D-F1: the budget allocation (finance_budget_allocation) is what a user sets; the journal / payment / bill-posting
+ * provision control (budget/provision.ts, gl/consumer.ts) reads the BE/RE row in budget.finance_budgets. Without this a
+ * head with an allocation but no hand-seeded BE row was refused NO_BUDGET_PROVISION. Called in the same transaction as
+ * every allocation write so the two never diverge for an allocation-driven head:
+ *  - no BE/RE row for (head, FY): create one, BE = RE = the allocation, utilised 0 (idempotent: ON CONFLICT DO NOTHING);
+ *  - a row exists and is still "pristine" (BE = RE = the PREVIOUS allocation, i.e. never revised by a supplementary grant
+ *    or an RE re-appropriation): move BE and RE with the allocation, never below what is already utilised;
+ *  - a row that was revised, or hand-seeded with different figures, is left alone: BE/RE stays the formal GFR instrument.
+ * `previousMinor` is the allocation before this write (null when the allocation is new).
+ */
+export async function syncBudgetProvisionTx(
+  tx: Writer, p: { tenantId: string; headId: string; fy: string; previousMinor: bigint | null; newMinor: bigint; actorId: string },
+): Promise<void> {
+  const ex = tx as unknown as Exec;
+  await ex.execute(sql`
+    INSERT INTO budget.finance_budgets (tenant_id, head_id, fy, be_minor, re_minor, created_by, updated_by)
+    VALUES (${p.tenantId}::uuid, ${p.headId}::uuid, ${p.fy}, ${p.newMinor}, ${p.newMinor}, ${p.actorId}::uuid, ${p.actorId}::uuid)
+    ON CONFLICT (tenant_id, head_id, fy) DO NOTHING
+  `);
+  if (p.previousMinor === null || p.previousMinor === p.newMinor) return;
+  await ex.execute(sql`
+    UPDATE budget.finance_budgets
+       SET be_minor = GREATEST(${p.newMinor}, utilised_minor), re_minor = GREATEST(${p.newMinor}, utilised_minor),
+           updated_by = ${p.actorId}::uuid, updated_at = now(), version = version + 1
+     WHERE tenant_id = ${p.tenantId}::uuid AND head_id = ${p.headId}::uuid AND fy = ${p.fy}
+       AND be_minor = ${p.previousMinor} AND re_minor = ${p.previousMinor}
+  `);
+}

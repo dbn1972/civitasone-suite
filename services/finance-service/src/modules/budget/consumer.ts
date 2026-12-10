@@ -265,7 +265,7 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
   });
   // ── F3 CQRS: allocation / distribution / formulation ──────────────────────
   sub(COMMANDS.budgetAllocationUpsert, async (msg) => {
-    const { upsertAllocation } = await import("./allocation-repo.js");
+    const { upsertAllocation, syncBudgetProvisionTx } = await import("./allocation-repo.js");
     const p = msg.payload as {
       id: string; tenantId: string; headId: string; fy: string; allocatedMinor: number;
     };
@@ -285,6 +285,11 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
         id: p.id, tenantId: p.tenantId, headId: p.headId, fy: p.fy,
         allocatedMinor: BigInt(p.allocatedMinor),
         createdBy: msg.actorId, updatedBy: msg.actorId,
+      });
+      // D-F1: the allocation authorises spend: keep the BE/RE provision row the journal control reads in step with it.
+      await syncBudgetProvisionTx(tx, {
+        tenantId: p.tenantId, headId: p.headId, fy: p.fy, previousMinor: existing?.allocatedMinor ?? null,
+        newMinor: BigInt(p.allocatedMinor), actorId: msg.actorId,
       });
       await audit(tx as Parameters<typeof enqueue>[0], msg, "upsert", "budget_allocation", p.id);
     });
@@ -311,6 +316,12 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
       }
       const moved = await allocRepo.moveAllocationGuarded(tx, from.id, to!.id, BigInt(p.amountMinor));
       if (!moved) throw new DomainError("REAPPROPRIATION_EXCEEDS_BALANCE", "re-appropriation exceeds source available balance");
+      // D-F1: a head that gained its first allocation through re-appropriation still needs its BE/RE provision row
+      // (create-if-missing only: re-appropriating an existing BE/RE row stays its own formal instrument).
+      const legs: Array<[string, bigint]> = [[p.fromHeadId, from.allocatedMinor - BigInt(p.amountMinor)], [p.toHeadId, to!.allocatedMinor + BigInt(p.amountMinor)]];
+      for (const [headId, bal] of legs) {
+        await allocRepo.syncBudgetProvisionTx(tx, { tenantId: p.tenantId, headId, fy: p.fy, previousMinor: null, newMinor: bal, actorId: msg.actorId });
+      }
       await allocRepo.logReappropriation(tx, {
         id: p.logId, tenantId: p.tenantId, fy: p.fy,
         fromHeadId: p.fromHeadId, toHeadId: p.toHeadId,
