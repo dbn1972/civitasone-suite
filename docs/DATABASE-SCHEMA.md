@@ -445,7 +445,7 @@ Each table below was matched as `<pgSchema var>.table("name", {...})` or `pgTabl
 | `fee.receipt_counters` | 4 | `src/modules/fee-payment/schema.ts` |
 | `fee.refunds` | 14 | `src/modules/fee-payment/schema.ts` |
 | `fee.schedules` | 14 | `src/modules/fee-payment/schema.ts` |
-| `grievance.citizen_escalations` | 12 | `src/modules/grievance/schema.ts` |
+| `grievance.citizen_escalations` | 13 | `src/modules/grievance/schema.ts` |
 | `grievance.citizen_grievance_actions` | 11 | `src/modules/grievance/schema.ts` |
 | `grievance.citizen_grievances` | 19 | `src/modules/grievance/schema.ts` |
 | `helpdesk.citizen_ticket_notes` | 11 | `src/modules/helpdesk/schema.ts` |

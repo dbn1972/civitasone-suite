@@ -50,6 +50,8 @@ export const citizenEscalations = grievanceSchema.table("citizen_escalations", {
   level:       integer("level").notNull().default(1),
   reason:      text("reason").notNull(),
   escalatedTo: uuid("escalated_to"),
+  /** Migration 0051: department queue the escalation is routed to (always set). */
+  escalatedToRef: text("escalated_to_ref"),
   status:      varchar("status", { length: 24 }).notNull().default("open"),
   createdAt:   timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:   timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -57,3 +57,21 @@ export function shouldAutoEscalate(status: string, updatedAt: Date, slaDays: num
   threshold.setDate(threshold.getDate() + slaDays);
   return now > threshold;
 }
+
+/**
+ * CIT-SELF: who an escalation is routed to. The complainant is never a valid
+ * target (neither explicitly nor via a stale assignee). `escalatedTo` is the
+ * named officer when one is known (explicit, else the current assignee);
+ * `escalatedToRef` is ALWAYS populated with the department queue so an escalation
+ * of a queued (unassigned) grievance still has a routing target.
+ */
+export function resolveEscalationTarget(a: {
+  explicit?: string | null | undefined; assignedTo?: string | null | undefined;
+  citizenId?: string | null | undefined; departmentRef?: string | null | undefined;
+}): { escalatedTo: string | null; escalatedToRef: string } {
+  const notComplainant = (v?: string | null): string | null => (v && v !== a.citizenId ? v : null);
+  return {
+    escalatedTo: notComplainant(a.explicit) ?? notComplainant(a.assignedTo),
+    escalatedToRef: a.departmentRef ?? "dept:general",
+  };
+}

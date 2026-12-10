@@ -41,7 +41,12 @@ export async function grievanceRoutes(app: FastifyInstance): Promise<void> {
     const { id } = idParam.parse(req.params);
     const body = assignGrievanceBody.parse(req.body);
     // UAT W8-D (P1): 404 for a grievance this tenant does not have, before publishing.
-    if (!(await repo.findGrievanceInTenant(id, ctx.tenantId))) throw new HttpError(404, "NOT_FOUND", "grievance not found");
+    const existing = await repo.findGrievanceInTenant(id, ctx.tenantId);
+    if (!existing) throw new HttpError(404, "NOT_FOUND", "grievance not found");
+    // CIT-SELF: the complainant can never be the handling officer of their own grievance.
+    if (existing.citizenId === body.assignedTo) {
+      throw new HttpError(422, "INVALID_ASSIGNEE", "a grievance cannot be assigned to its own complainant");
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.assignGrievance(ctx, id, body));
   });
 
@@ -71,7 +76,11 @@ export async function grievanceRoutes(app: FastifyInstance): Promise<void> {
     const { id } = idParam.parse(req.params);
     const body = escalateGrievanceBody.parse(req.body);
     // UAT W8-D (P1): 404 for a grievance this tenant does not have, before publishing.
-    if (!(await repo.findGrievanceInTenant(id, ctx.tenantId))) throw new HttpError(404, "NOT_FOUND", "grievance not found");
+    const existing = await repo.findGrievanceInTenant(id, ctx.tenantId);
+    if (!existing) throw new HttpError(404, "NOT_FOUND", "grievance not found");
+    if (body.escalatedTo && existing.citizenId === body.escalatedTo) {
+      throw new HttpError(422, "INVALID_ESCALATION_TARGET", "a grievance cannot be escalated to its own complainant");
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.escalateGrievance(ctx, id, body));
   });
 
