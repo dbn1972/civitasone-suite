@@ -87,8 +87,8 @@ beforeEach(() => {
 
 describe("receipt channel classification", () => {
   it("cash-style channels are immediate; gateway and unknown channels need confirmation", () => {
-    for (const c of ["counter", "cheque", "dd", "pos"]) expect(requiresGatewayConfirmation(c)).toBe(false);
-    for (const c of ["bbps", "online", "upi", "netbanking", "card", "made-up"]) expect(requiresGatewayConfirmation(c)).toBe(true);
+    for (const c of ["counter", "cheque", "dd", "pos", "online", "upi", "netbanking", "card"]) expect(requiresGatewayConfirmation(c)).toBe(false);
+    for (const c of ["bbps", "made-up"]) expect(requiresGatewayConfirmation(c)).toBe(true);
   });
   it("route validator accepts only the known channel set", () => {
     const base = { assesseeId: crypto.randomUUID(), demandId: crypto.randomUUID(), amountMinor: "1", reference: "R1" };
@@ -100,11 +100,14 @@ describe("receipt channel classification", () => {
     expect(financialYearOf(new Date("2026-12-10T00:00:00Z"))).toBe("2026-27");
     expect(financialYearOf(new Date("2027-03-31T00:00:00Z"))).toBe("2026-27");
     expect(financialYearOf(new Date("2027-04-01T00:00:00Z"))).toBe("2027-28");
+    // IST boundary: 18:30 UTC on 31-Mar is already 00:00 1-Apr in India.
+    expect(financialYearOf(new Date("2027-03-31T18:29:59Z"))).toBe("2026-27");
+    expect(financialYearOf(new Date("2027-03-31T18:30:00Z"))).toBe("2027-28");
   });
 });
 
-describe("receiptCreate: gateway-backed channels are never captured from a typed reference", () => {
-  for (const channel of ["bbps", "online", "upi", "netbanking", "card"]) {
+describe("receiptCreate: bbps (gateway-backed) is never captured from a typed reference", () => {
+  for (const channel of ["bbps"]) {
     it(`${channel}: parks a pending BBPS pay row; no receipt, no DCB reduction, no captured event`, async () => {
       await handlers["revenue.receipt.create"]!(msg(receiptPayload(channel, "MADE-UP-REF-1")));
 
@@ -123,7 +126,19 @@ describe("receiptCreate: gateway-backed channels are never captured from a typed
   }
 });
 
-describe("receiptCreate: over-the-counter channels keep immediate capture", () => {
+describe("receiptCreate: officer-recorded channels capture immediately", () => {
+  for (const channel of ["counter", "cheque", "dd", "pos", "online", "upi", "netbanking", "card"]) {
+    it(`${channel}: receipt + DCB entry + captured event + receipt_no, nothing parked`, async () => {
+      await handlers["revenue.receipt.create"]!(msg(receiptPayload(channel, `REF-${channel}`)));
+      expect(inserts.find((i) => i.table === "receipts")!.values).toMatchObject({ channel, receiptNo: "RCT-2026-27-00000001" });
+      expect(inserts.some((i) => i.table === "dcb_entries")).toBe(true);
+      expect(inserts.some((i) => i.table === "bbps_transactions")).toBe(false);
+      expect(enqueued.map((e) => e.topic)).toContain("revenue.receipt.captured");
+    });
+  }
+});
+
+describe("receiptCreate: counter (cash) detail", () => {
   it("counter (cash) captures immediately with a receipt number", async () => {
     await handlers["revenue.receipt.create"]!(msg(receiptPayload("counter", "CASH-1")));
 

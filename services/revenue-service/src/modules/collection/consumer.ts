@@ -59,12 +59,12 @@ export function registerCollectionConsumers(queue: Queue): void {
         balance,
       );
 
-      // MUN-09 / DEF-02: a gateway-backed channel (bbps, online, upi, netbanking,
-      // card, or any unknown channel) is NEVER captured from a typed reference.
-      // Reuse the DEF-02 mechanism: park a `pending` pay row keyed on the
-      // reference as the bbps txn id. bbpsConfirmPayment - published only by the
-      // signature-verified gateway callback - is the sole path that then books
-      // the receipt, DCB collection and revenue.receipt.captured.
+      // MUN-09 / DEF-02: bbps (the only channel with a signature-verified
+      // confirmation path) is NEVER captured from a typed reference. Park a
+      // `pending` pay row keyed on the reference as the bbps txn id;
+      // bbpsConfirmPayment - published only by the verified gateway callback -
+      // is the sole path that then books the receipt, DCB collection and
+      // revenue.receipt.captured. Officer-recorded channels capture immediately.
       if (requiresGatewayConfirmation(channel)) {
         const parked = await tx.insert(bbpsTransactions).values({
           tenantId: msg.tenantId,
