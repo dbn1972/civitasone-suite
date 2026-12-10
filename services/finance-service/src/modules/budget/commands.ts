@@ -55,7 +55,8 @@ export async function createBudget(ctx: RequestContext, body: CreateBudgetBody):
   const existing = await repo.findBudget(body.headId, body.fy, ctx.tenantId);
   if (existing) {
     if (existing.id === id) return { id, status: "accepted", correlationId: ctx.correlationId };
-    throw new HttpError(409, "BUDGET_EXISTS", `A budget for this head already exists for FY ${body.fy}. Edit or re-appropriate the existing budget instead.`, [
+    // D-F1: a row the allocation derived (BE = RE = allocation, unused) is replaced by the formal BE, not refused.
+    if (!(await repo.isAdoptableBudget(ctx.tenantId, body.headId, body.fy))) throw new HttpError(409, "BUDGET_EXISTS", `A budget for this head already exists for FY ${body.fy}. Edit or re-appropriate the existing budget instead.`, [
       { field: "headId", message: `This head already has a budget for FY ${body.fy}.`, code: "BUDGET_EXISTS" },
     ], { existingBudgetId: existing.id });
   }

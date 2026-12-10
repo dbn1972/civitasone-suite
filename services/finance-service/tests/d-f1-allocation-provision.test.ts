@@ -16,6 +16,9 @@ import { queue } from "../src/shared/infra.js";
 import { scoped } from "./_tenant.js";
 import { registerBudgetConsumers } from "../src/modules/budget/consumer.js";
 import { financeHeads, financeBudgets } from "../src/modules/budget/schema.js";
+import { financeBudgetAllocation } from "../src/modules/budget/allocation-schema.js";
+import { planBudgetProvision, applyBudgetProvision } from "../scripts/backfill-budget-provision.js";
+import postgres from "postgres";
 import { currentFyIST } from "../src/shared/ist-date.js";
 import { COMMANDS } from "../src/topics.js";
 import * as budgetRepo from "../src/modules/budget/repo.js";
@@ -26,7 +29,7 @@ const T = randomUUID();
 const MAKER = "00000000-aaaa-4000-8000-0000000f0101";
 const CHECK = "00000000-aaaa-4000-8000-0000000f0102";
 const FY = currentFyIST();
-const H = { a: randomUUID(), b: randomUUID(), none: randomUUID() };
+const H = { a: randomUUID(), b: randomUUID(), none: randomUUID(), c: randomUUID(), d: randomUUID(), e: randomUUID(), f: randomUUID(), g: randomUUID() };
 const as = (sub: string, roles: string[]) => ({ authorization: `Bearer ${signToken({ sub, tid: T, roles, sid: `s-${sub.slice(-3)}` }, SECRET)}` });
 type Sent = { topic: string; env: Record<string, unknown> };
 let sent: Sent[] = [];
@@ -68,6 +71,7 @@ beforeAll(async () => {
       { id: H.a, tenantId: T, code: "2202", name: "General Education", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
       { id: H.b, tenantId: T, code: "2210", name: "Medical", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
       { id: H.none, tenantId: T, code: "2215", name: "Water", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
+      ...(["c", "d", "e", "f", "g"] as const).map((k, i) => ({ id: H[k], tenantId: T, code: `23${i}0`, name: `Head ${k}`, level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER })),
     ]);
   });
 });
@@ -110,5 +114,82 @@ describe("D-F1: an allocation alone authorises spend (no manual BE seed)", () =>
   });
   it("a head with no allocation stays refused", async () => {
     await expect(provision(H.none)).rejects.toMatchObject({ code: NO_BUDGET_PROVISION });
+  });
+});
+
+const createBe = async (headId: string, beMinor: number) => {
+  const res = await app.inject({ method: "POST", url: "/v1/finance/budgets", headers: as(MAKER, ["finance_officer"]), payload: { headId, fy: FY, beMinor } });
+  if (res.statusCode === 202) { await deliver(); expect(lastDlq).toHaveLength(0); }
+  return res;
+};
+const reappropriate = async (fromHeadId: string, toHeadId: string, amountMinor: number) => {
+  sent.push({ topic: COMMANDS.budgetAllocationReappropriate, env: { messageId: randomUUID(), type: COMMANDS.budgetAllocationReappropriate, tenantId: T, actorId: CHECK, correlationId: "df1-r", schemaVersion: "1.0",
+    payload: { id: randomUUID(), tenantId: T, fy: FY, fromHeadId, toHeadId, amountMinor, reason: "D-F1", toAllocId: randomUUID(), logId: randomUUID() } } });
+  await deliver();
+  expect(lastDlq).toHaveLength(0);
+};
+
+describe("D-F1: the formal BE create adopts a derived row", () => {
+  it("allocate a head, then a formal BE different from the allocation is accepted and sets the real BE/RE", async () => {
+    await setAllocation(H.c, 2000000);
+    expect((await createBe(H.c, 5000000)).statusCode).toBe(202);
+    const b = await budgetOf(H.c);
+    expect(b?.beMinor).toBe(5000000n);
+    expect(b?.reMinor).toBe(5000000n);
+  });
+  it("a second formal BE (row no longer matches the allocation) is refused 409 BUDGET_EXISTS", async () => {
+    const res = await createBe(H.c, 6000000);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("BUDGET_EXISTS");
+  });
+  it("a derived row that has been drawn on (utilised > 0) keeps the 409", async () => {
+    await setAllocation(H.d, 2000000);
+    const b = (await budgetOf(H.d))!;
+    expect(await scoped(T, (tx) => budgetRepo.incrementBudgetUtilisedGuarded(tx, b.id, 100n, MAKER))).toBe(true);
+    expect((await createBe(H.d, 5000000)).statusCode).toBe(409);
+  });
+  it("a BE=RE row that differs from the allocation (hand-seeded) keeps the 409 and is left alone by allocation changes", async () => {
+    await scoped(T, async (tx) => { await tx.insert(financeBudgets).values({ tenantId: T, headId: H.e, fy: FY, beMinor: 900000n, reMinor: 900000n, createdBy: MAKER, updatedBy: MAKER }); });
+    await setAllocation(H.e, 1000000);
+    expect((await createBe(H.e, 5000000)).statusCode).toBe(409);
+    await setAllocation(H.e, 1200000);
+    expect((await budgetOf(H.e))?.reMinor).toBe(900000n);
+  });
+});
+
+describe("D-F1: allocation re-appropriation moves pristine rows on both legs", () => {
+  it("destination follows up, source follows down, and a head that is new gets a row", async () => {
+    await setAllocation(H.f, 3000000);
+    await setAllocation(H.g, 2000000);
+    await reappropriate(H.f, H.g, 1000000);
+    expect((await budgetOf(H.f))?.reMinor).toBe(2000000n);
+    expect((await budgetOf(H.g))?.reMinor).toBe(3000000n);
+    expect((await budgetOf(H.g))?.beMinor).toBe(3000000n);
+    const g = (await budgetOf(H.g))!;
+    expect(await scoped(T, (tx) => budgetRepo.incrementBudgetUtilisedGuarded(tx, g.id, 3000000n, MAKER))).toBe(true);
+  });
+  it("a zero allocation creates no existence-only row", async () => {
+    await setAllocation(H.none, 0);
+    expect(await budgetOf(H.none)).toBeUndefined();
+  });
+});
+
+describe("D-F1: backfill script for allocations written before the fix", () => {
+  it("plans and applies a row only for an allocation without one, seeding utilised from actual; idempotent", async () => {
+    const hd = randomUUID();
+    await scoped(T, async (tx) => {
+      await tx.insert(financeHeads).values({ id: hd, tenantId: T, code: "2399", name: "Old", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER });
+      await tx.insert(financeBudgetAllocation).values({ tenantId: T, headId: hd, fy: FY, allocatedMinor: 800000n, actualMinor: 300000n, createdBy: MAKER, updatedBy: MAKER });
+    });
+    const sql = postgres(process.env.DATABASE_URL as string, { max: 1 });
+    try {
+      const plans = (await planBudgetProvision(sql, [T])).filter((x) => x.headId === hd);
+      expect(plans).toHaveLength(1);
+      expect(await applyBudgetProvision(sql, plans)).toBe(1);
+      const b = await budgetOf(hd);
+      expect([b?.beMinor, b?.reMinor, b?.utilisedMinor]).toEqual([800000n, 800000n, 300000n]);
+      expect((await planBudgetProvision(sql, [T])).filter((x) => x.headId === hd)).toHaveLength(0);
+      expect(await applyBudgetProvision(sql, plans)).toBe(0);
+    } finally { await sql.end(); }
   });
 });

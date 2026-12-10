@@ -85,6 +85,14 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
       assertValidFY(p.fy);
       // B23: a (tenant, head, fy) duplicate that slips past the route check (two concurrent creates) can never
       // succeed on retry: refuse it once, as a permanent error, instead of 5 retries into the DLQ.
+      // D-F1: the formal BE replaces a pristine row the allocation derived (otherwise the unique index refuses a second row).
+      const adopted = await repo.adoptDerivedBudgetTx(tx as unknown as Parameters<typeof repo.adoptDerivedBudgetTx>[0], {
+        tenantId: p.tenantId, headId: p.headId, fy: p.fy, beMinor: BigInt(p.beMinor), actorId: msg.actorId,
+      });
+      if (adopted) {
+        await audit(tx as Parameters<typeof enqueue>[0], msg, "create", "budget", p.id);
+        return;
+      }
       try {
         await repo.insertBudget(tx as Parameters<typeof repo.insertBudget>[0], {
           id: p.id, tenantId: p.tenantId, headId: p.headId, fy: p.fy,
@@ -317,10 +325,13 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
       const moved = await allocRepo.moveAllocationGuarded(tx, from.id, to!.id, BigInt(p.amountMinor));
       if (!moved) throw new DomainError("REAPPROPRIATION_EXCEEDS_BALANCE", "re-appropriation exceeds source available balance");
       // D-F1: a head that gained its first allocation through re-appropriation still needs its BE/RE provision row
-      // (create-if-missing only: re-appropriating an existing BE/RE row stays its own formal instrument).
-      const legs: Array<[string, bigint]> = [[p.fromHeadId, from.allocatedMinor - BigInt(p.amountMinor)], [p.toHeadId, to!.allocatedMinor + BigInt(p.amountMinor)]];
-      for (const [headId, bal] of legs) {
-        await allocRepo.syncBudgetProvisionTx(tx, { tenantId: p.tenantId, headId, fy: p.fy, previousMinor: null, newMinor: bal, actorId: msg.actorId });
+      // (same pristine-follow rule as the allocation upsert on both legs; the formal RE re-appropriation is untouched).
+      const amt = BigInt(p.amountMinor);
+      const legs: Array<[string, bigint, bigint]> = [
+        [p.fromHeadId, from.allocatedMinor, from.allocatedMinor - amt], [p.toHeadId, to!.allocatedMinor, to!.allocatedMinor + amt],
+      ];
+      for (const [headId, before, after] of legs) {
+        await allocRepo.syncBudgetProvisionTx(tx, { tenantId: p.tenantId, headId, fy: p.fy, previousMinor: before, newMinor: after, actorId: msg.actorId });
       }
       await allocRepo.logReappropriation(tx, {
         id: p.logId, tenantId: p.tenantId, fy: p.fy,

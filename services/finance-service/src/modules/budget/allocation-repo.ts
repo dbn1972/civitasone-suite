@@ -185,7 +185,8 @@ export async function syncBudgetProvisionTx(
   tx: Writer, p: { tenantId: string; headId: string; fy: string; previousMinor: bigint | null; newMinor: bigint; actorId: string },
 ): Promise<void> {
   const ex = tx as unknown as Exec;
-  await ex.execute(sql`
+  // a zero allocation draws nothing: do not create an existence-only row for it
+  if (p.newMinor > 0n) await ex.execute(sql`
     INSERT INTO budget.finance_budgets (tenant_id, head_id, fy, be_minor, re_minor, created_by, updated_by)
     VALUES (${p.tenantId}::uuid, ${p.headId}::uuid, ${p.fy}, ${p.newMinor}, ${p.newMinor}, ${p.actorId}::uuid, ${p.actorId}::uuid)
     ON CONFLICT (tenant_id, head_id, fy) DO NOTHING
