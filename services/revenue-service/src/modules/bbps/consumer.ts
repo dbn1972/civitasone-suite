@@ -7,6 +7,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, SERVICE } from "../../topics.js";
 import { bbpsTransactions } from "./schema.js";
 import { receipts } from "../collection/schema.js";
+import { nextReceiptNoTx } from "../collection/receipt-no.js";
 import { dcbEntries } from "../assessment/schema.js";
 import { buildFetchBillResponse, validateBbpsPayment, DomainError } from "./domain.js";
 import { getDcbOutstandingTx, getOutstandingByAssesseeIdTx } from "./repo.js";
@@ -264,6 +265,7 @@ export function registerBbpsConsumers(queue: Queue): void {
         return;
       }
 
+      const receiptNo = await nextReceiptNoTx(tx, msg.tenantId);
       const receiptRows = await tx.insert(receipts).values({
         tenantId: msg.tenantId,
         assesseeId: row.assesseeId,
@@ -271,6 +273,7 @@ export function registerBbpsConsumers(queue: Queue): void {
         amountMinor: paymentAmount,
         channel: row.channel,
         reference: gatewayRef,
+        receiptNo,
         createdBy: msg.actorId,
         updatedBy: msg.actorId,
       }).returning({ id: receipts.id });
@@ -303,6 +306,7 @@ export function registerBbpsConsumers(queue: Queue): void {
         correlationId: msg.correlationId,
         payload: {
           receiptId: receiptId ?? bbpsTxnId,
+          receiptNo,
           assesseeId: row.assesseeId,
           amountMinor,
           channel: row.channel,

@@ -6,7 +6,10 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, SERVICE } from "../../topics.js";
 import { receipts, refunds, adjustments } from "./schema.js";
 import { dcbEntries } from "../assessment/schema.js";
-import { validateReceipt, validateRefund, validateAdjustment, assertMakerChecker, DomainError } from "./domain.js";
+import type { Channel } from "./domain.js";
+import { validateReceipt, validateRefund, validateAdjustment, assertMakerChecker, requiresGatewayConfirmation, DomainError } from "./domain.js";
+import { nextReceiptNoTx } from "./receipt-no.js";
+import { bbpsTransactions } from "../bbps/schema.js";
 import { getDemandBalanceTx, getMovableForDemandTx } from "./repo.js";
 import { eq, and } from "drizzle-orm";
 
@@ -52,9 +55,46 @@ export function registerCollectionConsumers(queue: Queue): void {
 
       // Domain validation
       validateReceipt(
-        { assesseeId, demandId, amountMinor: amount, channel: channel as "online" | "counter" | "cheque" | "dd" | "pos" },
+        { assesseeId, demandId, amountMinor: amount, channel: channel as Channel },
         balance,
       );
+
+      // MUN-09 / DEF-02: a gateway-backed channel (bbps, online, upi, netbanking,
+      // card, or any unknown channel) is NEVER captured from a typed reference.
+      // Reuse the DEF-02 mechanism: park a `pending` pay row keyed on the
+      // reference as the bbps txn id. bbpsConfirmPayment - published only by the
+      // signature-verified gateway callback - is the sole path that then books
+      // the receipt, DCB collection and revenue.receipt.captured.
+      if (requiresGatewayConfirmation(channel)) {
+        const parked = await tx.insert(bbpsTransactions).values({
+          tenantId: msg.tenantId,
+          bbpsTxnId: reference,
+          assesseeId,
+          amountMinor: amount,
+          channel,
+          status: "pending",
+          messageId: msg.messageId,
+          requestType: "pay",
+        }).onConflictDoNothing({
+          target: [bbpsTransactions.tenantId, bbpsTransactions.bbpsTxnId],
+        }).returning({ id: bbpsTransactions.id });
+        await enqueue(tx, {
+          topic: "audit.event.record",
+          eventType: "audit.event.record",
+          tenantId: msg.tenantId,
+          actorId: msg.actorId,
+          correlationId: msg.correlationId,
+          payload: {
+            service: SERVICE, action: "create", resourceType: "receipt",
+            resourceId: parked[0]?.id ?? reference,
+            outcome: parked[0] ? "pending_gateway_confirmation" : "rejected_duplicate_reference",
+            channel, demandId,
+          },
+        });
+        return;
+      }
+
+      const receiptNo = await nextReceiptNoTx(tx, msg.tenantId);
 
       // Insert receipt
       const receiptRows = await tx.insert(receipts).values({
@@ -64,6 +104,7 @@ export function registerCollectionConsumers(queue: Queue): void {
         amountMinor: amount,
         channel,
         reference,
+        receiptNo,
         instrumentNo: instrumentNo ?? null,
         bankName: bankName ?? null,
         createdBy: msg.actorId,
@@ -93,7 +134,7 @@ export function registerCollectionConsumers(queue: Queue): void {
         tenantId: msg.tenantId,
         actorId: msg.actorId,
         correlationId: msg.correlationId,
-        payload: { receiptId, assesseeId, demandId, amountMinor: amountMinor, channel },
+        payload: { receiptId, receiptNo, assesseeId, demandId, amountMinor: amountMinor, channel },
       });
       await enqueue(tx, {
         topic: "audit.event.record",

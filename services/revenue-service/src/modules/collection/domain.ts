@@ -8,7 +8,35 @@ import { DomainError, assertMakerChecker } from "../rate-engine/domain.js";
 
 export { DomainError, assertMakerChecker };
 
-export type Channel = "online" | "counter" | "cheque" | "dd" | "pos";
+/**
+ * MUN-09 / DEF-02: receipt channels split by WHO confirms the money.
+ *
+ * IMMEDIATE (over-the-counter): the officer physically holds the cash / cheque /
+ * demand draft / POS slip, so the receipt is booked on entry (cheque/dd are
+ * cleared later by bank reconciliation, unchanged).
+ *
+ * GATEWAY: the money moves through an external rail (BBPS, online/UPI/net
+ * banking/card). A typed reference proves nothing, so these are never captured
+ * from the request - only the signature-verified gateway callback books them.
+ * Mirrors apps/web/src/lib/revenue/channels.ts (REVENUE_CHANNELS + BBPS_CHANNELS).
+ */
+export const IMMEDIATE_CHANNELS = ["counter", "cheque", "dd", "pos"] as const;
+export const GATEWAY_CHANNELS = ["bbps", "online", "upi", "netbanking", "card"] as const;
+export const ALL_CHANNELS = [...IMMEDIATE_CHANNELS, ...GATEWAY_CHANNELS] as const;
+
+export type Channel = (typeof ALL_CHANNELS)[number];
+
+/** Fail closed: anything that is not a known over-the-counter channel needs gateway confirmation. */
+export function requiresGatewayConfirmation(channel: string): boolean {
+  return !(IMMEDIATE_CHANNELS as readonly string[]).includes(channel);
+}
+
+/** Indian financial year (Apr-Mar) of a date, e.g. 2026-12-10 -> "2026-27". */
+export function financialYearOf(date: Date): string {
+  const y = date.getUTCFullYear();
+  const start = date.getUTCMonth() >= 3 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
 
 export interface ReceiptInput {
   assesseeId: string;

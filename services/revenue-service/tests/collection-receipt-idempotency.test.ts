@@ -52,10 +52,13 @@ vi.mock("../src/modules/assessment/schema.js", () => ({
 
 vi.mock("../src/modules/collection/domain.js", () => ({
   validateReceipt: vi.fn(),
+  requiresGatewayConfirmation: (c: string) => !["counter", "cheque", "dd", "pos"].includes(c),
   validateRefund: vi.fn(),
   validateAdjustment: vi.fn(),
   assertMakerChecker: vi.fn(),
 }));
+
+vi.mock("../src/modules/collection/receipt-no.js", () => ({ nextReceiptNoTx: vi.fn().mockResolvedValue("RCT-2026-27-00000001") }));
 
 vi.mock("../src/modules/collection/repo.js", () => ({
   getDemandBalanceTx: (...args: any[]) => mockGetDemandBalance(...args),

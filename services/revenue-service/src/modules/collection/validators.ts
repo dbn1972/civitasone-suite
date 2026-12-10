@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { bigintString } from "../../shared/validators.js";
+import { ALL_CHANNELS } from "./domain.js";
 
 export const createReceiptBody = z.object({
   assesseeId: z.string().uuid(),
   demandId: z.string().uuid(),
   amountMinor: bigintString,
-  channel: z.string().min(1),
-  reference: z.string().min(1),
+  channel: z.enum(ALL_CHANNELS),
+  // max 50 = bbps_txn_id budget: a gateway-channel reference becomes the BBPS txn id it is confirmed against.
+  reference: z.string().min(1).max(50),
   instrumentNo: z.string().optional(),
   bankName: z.string().optional(),
 });
@@ -44,8 +46,9 @@ export const createBatchReceiptBody = z.object({
   assesseeId: z.string().uuid(),
   demandIds: z.array(z.string().uuid()).min(1).max(20),
   amountMinor: bigintString,
-  channel: z.string().min(1),
-  reference: z.string().min(1),
+  channel: z.enum(ALL_CHANNELS),
+  // max 50 = bbps_txn_id budget: a gateway-channel reference becomes the BBPS txn id it is confirmed against.
+  reference: z.string().min(1).max(50),
   instrumentNo: z.string().optional(),
   bankName: z.string().optional(),
 });
