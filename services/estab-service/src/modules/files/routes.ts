@@ -56,7 +56,7 @@ async function withinClearance<T extends { classification: string }>(
  */
 async function assertFileWritable(tenantId: string, fileId: string): Promise<void> {
   if (isFileReadOnly(await queries.getFileStatus(tenantId, fileId))) {
-    throw new HttpError(409, "FILE_READ_ONLY", "this file is closed or archived; no further noting, submission, signing or movement is possible");
+    throw new HttpError(409, "FILE_READ_ONLY", "this file is closed or archived; no further noting, submission, signing, movement or attachments are possible");
   }
 }
 
@@ -580,6 +580,8 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
     await assertFileClassAccess(ctx, id, "attachment_add_denied_role");
     const body = addAttachmentBody.parse(req.body);
     await assertFileExists(ctx.tenantId, id);
+    // EST-D2: a closed / archived file takes no attachments either (same 409 as noting / sign / move).
+    await assertFileWritable(ctx.tenantId, id);
     return sendAccepted(reply, acceptedResponseSchema, await commands.addAttachment(ctx, id, body));
   });
 
