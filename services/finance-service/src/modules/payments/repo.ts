@@ -1,4 +1,4 @@
-import { and, eq, sql, inArray, notInArray, desc } from "drizzle-orm";
+import { and, eq, ne, or, isNull, isNotNull, sql, inArray, notInArray, desc } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { db, scopedRead } from "../../shared/db.js";
 import { financeHeads } from "../budget/schema.js";
@@ -255,8 +255,16 @@ export async function advanceBillStage(
   tx: Writer,
   args: { id: string; tenantId: string; fromStage: string; toStage: string; toStatus: string; version: number; updatedBy: string },
 ): Promise<number> {
+  // D-F3: record WHO passed WHICH stage (updated_by alone only ever names the last actor). section -> accounts is the
+  // section pass; accounts -> pay is the accounts pass that makes the bill 'passed'.
+  const now = new Date();
+  const stageActor = args.fromStage === "section"
+    ? { sectionPassedBy: args.updatedBy, sectionPassedAt: now }
+    : args.fromStage === "accounts"
+      ? { accountsPassedBy: args.updatedBy, accountsPassedAt: now }
+      : {};
   const rows = await tx.update(financeBills)
-    .set({ stage: args.toStage, status: args.toStatus, updatedBy: args.updatedBy, version: args.version + 1, updatedAt: new Date() })
+    .set({ stage: args.toStage, status: args.toStatus, updatedBy: args.updatedBy, version: args.version + 1, updatedAt: now, ...stageActor })
     .where(and(
       eq(financeBills.id, args.id),
       eq(financeBills.tenantId, args.tenantId),
@@ -292,6 +300,39 @@ export async function getPaymentStatusCounts(tenantId: string): Promise<{ total:
   let total = 0;
   for (const r of rows) { byStatus[r.status] = r.n; total += r.n; }
   return { total, byStatus };
+}
+
+/**
+ * D-F8: a payment against this bill that is still live (anything but failed / cancelled) -- the bill is already paid, or a
+ * release is in flight. The route refuses a second release on it.
+ */
+export async function findLivePaymentForBill(tenantId: string, billId: string): Promise<{ id: string; status: string } | null> {
+  const rows = await scopedRead((tx) => tx.select({ id: financePayments.id, status: financePayments.status })
+    .from(financePayments)
+    .where(and(eq(financePayments.tenantId, tenantId), eq(financePayments.billId, billId), notInArray(financePayments.status, ["failed", "cancelled"])))
+    .limit(1));
+  return rows[0] ?? null;
+}
+
+/**
+ * D-F7: the releaser's actionable list -- passed bills the viewer neither lodged nor passed (at the section or accounts
+ * stage; a bill passed before migration 0193 has no stage columns, so its last actor updated_by stands in). Filtered in SQL
+ * so pagination is exact.
+ */
+export async function listPassedBillsForReleaser(tenantId: string, viewerId: string, limit: number, offset = 0): Promise<BillRow[]> {
+  return scopedRead((tx) => tx.select().from(financeBills)
+    .where(and(
+      eq(financeBills.tenantId, tenantId),
+      inArray(financeBills.status, ["passed", "approved"]),
+      ne(financeBills.createdBy, viewerId),
+      or(isNull(financeBills.sectionPassedBy), ne(financeBills.sectionPassedBy, viewerId)),
+      or(isNull(financeBills.accountsPassedBy), ne(financeBills.accountsPassedBy, viewerId)),
+      // legacy passed bill (no stage columns): updated_by is the passer
+      or(isNotNull(financeBills.sectionPassedBy), isNotNull(financeBills.accountsPassedBy), ne(financeBills.updatedBy, viewerId)),
+    ))
+    .orderBy(financeBills.createdAt)
+    .limit(limit)
+    .offset(offset));
 }
 
 export async function listBillsByTenant(tenantId: string, limit: number, offset = 0): Promise<BillRow[]> {

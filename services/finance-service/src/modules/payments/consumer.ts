@@ -12,7 +12,7 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED_EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as budgetRepo from "../budget/repo.js";
-import { normalisePoNumber, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertThreeWayMatchPresent, assertThreeWayMatch, assertBillPassed, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, PAYMENT_SUBMIT_BLOCKED_LIST, assertValidPaymentMode, assertDistinctMakerChecker, assertPayerNotPasser, nextStage, deviationExceedsTolerance, resolveThreeWayTolerancePct, DomainError } from "./domain.js";
+import { normalisePoNumber, normaliseVendorBillNo, vendorBillNoKey, vendorBillNoUniqueEnabled, assertThreeWayMatchPresent, assertThreeWayMatch, assertBillPassed, assertBillRejectable, assertBillApprovable, assertPaymentSubmittable, PAYMENT_SUBMIT_BLOCKED_LIST, assertValidPaymentMode, assertDistinctMakerChecker, assertPayerNotAnyPasser, nextStage, deviationExceedsTolerance, resolveThreeWayTolerancePct, DomainError } from "./domain.js";
 import { minorString } from "@civitasone/schemas/money";
 import * as ucRepo from "./uc-repo.js";
 import { assertUCWithinSanction, assertUCPeriodValid } from "./uc-domain.js";
@@ -590,7 +590,8 @@ export function registerPaymentsConsumers(queue: Queue): void {
       assertDistinctMakerChecker(bill.createdBy, msg.actorId);
       // The passer (last approver, recorded in updatedBy while status=passed)
       // must differ from the payer.
-      assertPayerNotPasser(bill.status ?? "pending", bill.updatedBy, msg.actorId);
+      // D-F3: ANY stage's passer (section or accounts) -- the per-stage columns, falling back to updated_by for older bills.
+      assertPayerNotAnyPasser({ ...bill, status: bill.status ?? "pending" }, msg.actorId);
       // C3 FIX: Payment amount conservation invariant.
       // The payment amount MUST equal the bill's net amount (full payment).
       // Part-payments are not yet supported — reject mismatches to prevent
@@ -618,7 +619,8 @@ export function registerPaymentsConsumers(queue: Queue): void {
         ...(p.bankAccountId ? { bankAccountId: p.bankAccountId } : {}),
         status: "initiated", createdBy: msg.actorId, updatedBy: msg.actorId,
       });
-      await repo.updateBill(tx, p.billId, { status: "paid", updatedBy: msg.actorId });
+      // D-F3: the releaser is recorded permanently (updated_by would be overwritten by any later touch).
+      await repo.updateBill(tx, p.billId, { status: "paid", updatedBy: msg.actorId, releasedBy: msg.actorId, releasedAt: new Date() });
       // M2: on payment release, settle the bill's committed appropriation into
       // actual. C1 registered the commitment as the bill's netMinor for the
       // bill's FY allocation; here we drain exactly that amount from committed

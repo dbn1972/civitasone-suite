@@ -47,6 +47,15 @@ export const financeBills = paymentsSchema.table("finance_bills", {
   createdBy:   uuid("created_by").notNull(),
   updatedBy:   uuid("updated_by").notNull(),
   version:     integer("version").notNull().default(1),
+  // Migration 0193 (D-F3): who performed each stage of the bill's life. created_by = lodger, updated_by = LAST actor
+  // only; these are the permanent per-stage records. NULL = stage not reached (or a bill passed before 0193, where only
+  // updated_by survives -- see passerIds() in ./domain.ts for the fallback).
+  sectionPassedBy:  uuid("section_passed_by"),
+  sectionPassedAt:  timestamp("section_passed_at", { withTimezone: true }),
+  accountsPassedBy: uuid("accounts_passed_by"),
+  accountsPassedAt: timestamp("accounts_passed_at", { withTimezone: true }),
+  releasedBy:       uuid("released_by"),
+  releasedAt:       timestamp("released_at", { withTimezone: true }),
 });
 
 export const financeGrnMatch = paymentsSchema.table("finance_grn_match", {
