@@ -21,6 +21,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { NonRetryableError } from "@civitasone/queue";
+import { MUNICIPAL_FEE_RECEIPT_HEAD_CODE } from "@civitasone/events";
 import type { CoaTemplate } from "@civitasone/tenant-profile";
 import { financeHeads } from "../budget/schema.js";
 import { GST_HEADS } from "./gst-heads.js";
@@ -100,6 +101,11 @@ function coreHeadsPre(): StandardGlHead[] {
     { code: env("FINANCE_BILLING_REVENUE_CODE", "4010"), name: "Billing Revenue", classification: "income" },
     { code: env("FINANCE_GAIN_LOSS_CODE", "4200"), name: "Gain/Loss on Asset Disposal", classification: "expense" },
     { code: env("FINANCE_FORFEIT_INCOME_CODE", "4300"), name: "Forfeited Deposits Income", classification: "income" },
+    // Municipal Sec-5 cross-service challan (trade / vendor confirmed fee payments): treasury/consumer.ts resolves the
+    // receipt head BY CODE per tenant and hard-errors MISSING_CONTROL_HEAD when absent (migration 0070 seeded it for the
+    // default tenant only; migration 0192 backfills existing tenants). Fixed code, no env override: it must equal what
+    // the producers send as receiptHeadCode.
+    { code: MUNICIPAL_FEE_RECEIPT_HEAD_CODE, name: "Municipal Licence & Permit Fees (Non-Tax Revenue)", classification: "income" },
     // UAT T-PERIOD D-12: sale proceeds of a disposed asset (the only GL effect of a disposal on the cash basis)
     { code: ASSET_SALE_RECEIPT, name: "Sale Proceeds of Assets", classification: "income" },
   ];
