@@ -238,3 +238,38 @@ describe("D-F3 stage actors are persisted by the consumers and reported", () => 
     expect(ctx.json().actors).toMatchObject({ lodgedBy: LODGER, sectionPassedBy: SECTION, accountsPassedBy: ACCOUNTS, releasedBy: RELEASER });
   });
 });
+
+describe("D-F8 concurrent double release is closed by the database", () => {
+  it("two release commands for one bill: exactly one live payment, the loser dead-letters, the bill stays paid once", async () => {
+    const id = await seedBill();
+    const q = new MemoryQueue({ maxAttempts: 3 });
+    registerPaymentsConsumers(q);
+    await q.start();
+    const pids = [randomUUID(), randomUUID()];
+    // bypass the route (which would refuse the second): both commands are already on the queue
+    await Promise.all(pids.map((pid, i) => q.publish(COMMANDS.paymentInitiate, {
+      messageId: pid, type: COMMANDS.paymentInitiate, tenantId: TENANT, actorId: i === 0 ? RELEASER : OTHER, correlationId: CORR, schemaVersion: "1.0",
+      payload: { id: pid, tenantId: TENANT, billId: id, ddoCode: "DDO12345", mode: "NEFT", amountMinor: NET.toString(), reason: REASON },
+    })));
+    await q.drain();
+    await q.stop();
+    const live = await scoped(TENANT, (tx) => tx.select().from(financePayments).where(eq(financePayments.billId, id)));
+    expect(live.length).toBe(1);
+    expect((await readBill(id))?.status).toBe("paid");
+    expect(q.dlq.length).toBe(1);
+    expect(q.dlq[0]?.attempts ?? 1).toBe(1); // non-retryable: not retried to exhaustion
+    expect(q.dlq[0]?.error).toMatch(/BILL_NOT_PASSED|PAYMENT_ALREADY_EXISTS/);
+    expect((await readBill(id))?.releasedBy).toBe(live[0]?.createdBy);
+  });
+
+  it("the DB allows ONE payment row per bill, even after a failed one (uq_finance_payments_tenant_bill, migration 0054)", async () => {
+    const id = await seedBill();
+    const ins = (status: string) => scoped(TENANT, (tx) => tx.insert(financePayments).values({
+      id: randomUUID(), tenantId: TENANT, billId: id, mode: "NEFT", amountMinor: NET, status, createdBy: OTHER, updatedBy: OTHER,
+    }));
+    await ins("failed");
+    await expect(ins("initiated")).rejects.toThrow(/uq_finance_payments_tenant_bill/);
+    // ... so the route refuses it up front rather than letting the worker hit the index
+    expect((await pay(id, RELEASER, NET.toString())).json().code).toBe("PAYMENT_ALREADY_EXISTS");
+  });
+});

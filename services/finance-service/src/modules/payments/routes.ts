@@ -355,9 +355,9 @@ export async function paymentsRoutes(app: FastifyInstance): Promise<void> {
     try {
       assertBillPassed(bill.status);
     } catch (err) { toDomain(err, 409); }
-    const live = await repo.findLivePaymentForBill(ctx.tenantId, bill.id);
-    if (live) {
-      throw new HttpError(409, "PAYMENT_ALREADY_EXISTS", `a payment (${live.status}) already exists for this bill`, [{ field: "billId", message: "A payment for this bill is already released or in progress.", code: "PAYMENT_ALREADY_EXISTS" }]);
+    const existing = await repo.findPaymentForBill(ctx.tenantId, bill.id);
+    if (existing) {
+      throw new HttpError(409, "PAYMENT_ALREADY_EXISTS", `a payment (${existing.status}) already exists for this bill`, [{ field: "billId", message: "A payment for this bill is already released or in progress.", code: "PAYMENT_ALREADY_EXISTS" }]);
     }
     try {
       assertPaymentEqualsNet(BigInt(body.amountMinor), BigInt(bill.netMinor));

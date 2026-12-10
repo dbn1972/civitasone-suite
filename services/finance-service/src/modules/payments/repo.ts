@@ -303,13 +303,13 @@ export async function getPaymentStatusCounts(tenantId: string): Promise<{ total:
 }
 
 /**
- * D-F8: a payment against this bill that is still live (anything but failed / cancelled) -- the bill is already paid, or a
- * release is in flight. The route refuses a second release on it.
+ * D-F8: any payment row for this bill. uq_finance_payments_tenant_bill (migration 0054) allows ONE payment row per bill for
+ * good (a failed one included), so the route refuses a second release up front instead of letting the worker hit the index.
  */
-export async function findLivePaymentForBill(tenantId: string, billId: string): Promise<{ id: string; status: string } | null> {
+export async function findPaymentForBill(tenantId: string, billId: string): Promise<{ id: string; status: string } | null> {
   const rows = await scopedRead((tx) => tx.select({ id: financePayments.id, status: financePayments.status })
     .from(financePayments)
-    .where(and(eq(financePayments.tenantId, tenantId), eq(financePayments.billId, billId), notInArray(financePayments.status, ["failed", "cancelled"])))
+    .where(and(eq(financePayments.tenantId, tenantId), eq(financePayments.billId, billId)))
     .limit(1));
   return rows[0] ?? null;
 }
@@ -323,7 +323,8 @@ export async function listPassedBillsForReleaser(tenantId: string, viewerId: str
   return scopedRead((tx) => tx.select().from(financeBills)
     .where(and(
       eq(financeBills.tenantId, tenantId),
-      inArray(financeBills.status, ["passed", "approved"]),
+      // exactly 'passed': the release route and the consumer (assertBillPassed) refuse anything else
+      eq(financeBills.status, "passed"),
       ne(financeBills.createdBy, viewerId),
       or(isNull(financeBills.sectionPassedBy), ne(financeBills.sectionPassedBy, viewerId)),
       or(isNull(financeBills.accountsPassedBy), ne(financeBills.accountsPassedBy, viewerId)),

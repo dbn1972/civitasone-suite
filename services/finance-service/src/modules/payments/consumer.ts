@@ -571,6 +571,7 @@ export function registerPaymentsConsumers(queue: Queue): void {
     // BUG FIX (cache poisoning): captured from inside the tx and used to prime
     // the cache with the FULL row after commit — see cache.put below.
     let insertedPayment: PaymentRow | undefined;
+    try {
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       // A bank account that is not an active one of this tenant can never become valid by retrying: fail once,
@@ -598,7 +599,7 @@ export function registerPaymentsConsumers(queue: Queue): void {
       // amount divergence between AP settlement, GL posting, and cash book.
       const billNet = BigInt(bill.netMinor);
       if (paymentAmount !== billNet) {
-        throw new Error(
+        throw new NonRetryableError(
           `PAYMENT_AMOUNT_MISMATCH: payment ${paymentAmount} paise does not equal bill net ${billNet} paise. ` +
           `Full payment required (part-payment not yet supported).`,
         );
@@ -666,6 +667,20 @@ export function registerPaymentsConsumers(queue: Queue): void {
         ...(p.reason ? { reason: p.reason } : {}),
       });
     });
+    } catch (err) {
+      // D-F8: a business refusal (bill no longer 'passed', payer is the passer, ...) can never succeed on retry, and the
+      // losing side of a concurrent double release hits uq_finance_payments_tenant_bill (0054, one payment row per bill). Dead-letter both once instead of
+      // retrying to exhaustion. The throw rolls back the WHOLE transaction (inbox row, payment, bill update), so the loser
+      // leaves the bill exactly as the winner left it.
+      if (err instanceof DomainError) throw new NonRetryableError(`[finance/payments] ${err.message}`, err);
+      const pg = err as { code?: string; constraint_name?: string; constraint?: string; cause?: { code?: string; constraint_name?: string; constraint?: string } };
+      const code = pg.code ?? pg.cause?.code;
+      const constraint = pg.constraint_name ?? pg.constraint ?? pg.cause?.constraint_name ?? pg.cause?.constraint ?? "";
+      if (code === "23505" && /uq_finance_payments_tenant_bill/.test(constraint)) {
+        throw new NonRetryableError(`[finance/payments] PAYMENT_ALREADY_EXISTS: a payment already exists for bill ${p.billId}`, err);
+      }
+      throw err;
+    }
     // BUG FIX (cache poisoning): previously cached a PARTIAL placeholder
     // ({id, status}) with no tenantId field. getPayment()'s tenant-isolation
     // guard (`row.tenantId !== tenantId`) then always saw `undefined !==
