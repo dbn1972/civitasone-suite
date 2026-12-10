@@ -17,6 +17,8 @@ export default defineConfig({
                 "REL-035: DATABASE_URL is not set. This test suite no longer silently falls back to the shared, long-lived civitasone-postgres:5435 dev instance outside CI — export DATABASE_URL explicitly (point it at your own disposable Postgres) before running tests.",
               );
             })()),
+      // EST-D7: mock e-sign is dev/test only; explicit opt-in for the suite.
+      DSC_ALLOW_MOCK: "true",
       QUEUE_DRIVER: "memory",
       CACHE_DRIVER: "memory",
     },

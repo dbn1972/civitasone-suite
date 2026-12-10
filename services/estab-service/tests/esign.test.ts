@@ -19,6 +19,7 @@ import { COMMANDS as ESIGN } from "../src/modules/esign/commands.js";
 import { assertSigningAllowed, computeDocHash } from "../src/modules/esign/domain.js";
 import {
   mockAadhaarProvider, mockDscProvider,
+  mockSignaturesAllowed,
   buildEsignRequestXml, resolveAadhaarProvider, cdacAadhaarProvider, emudhraAadhaarProvider,
 } from "../src/modules/esign/providers.js";
 
@@ -237,3 +238,37 @@ async function waitFor(fn: () => Promise<boolean>, ms = 3000) {
   const dl = Date.now()+ms;
   while (Date.now()<dl) { if (await fn()) return; await new Promise(r=>setTimeout(r,40)); }
 }
+
+describe("EST-D7: mock CMS is fail-closed outside explicit dev mode", () => {
+  const saved = { f: process.env.DSC_ALLOW_MOCK, n: process.env.NODE_ENV };
+  afterAll(() => {
+    if (saved.f === undefined) delete process.env.DSC_ALLOW_MOCK; else process.env.DSC_ALLOW_MOCK = saved.f;
+    if (saved.n === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = saved.n;
+  });
+  const forged = "MOCK-CMS." + Buffer.from(JSON.stringify({ mock: true, signerId: "CN=Anyone" })).toString("base64");
+  const h = "a".repeat(64);
+
+  it("rejects a forged MOCK-CMS when DSC_ALLOW_MOCK is off (default)", async () => {
+    delete process.env.DSC_ALLOW_MOCK;
+    process.env.NODE_ENV = "development";
+    expect(mockSignaturesAllowed()).toBe(false);
+    expect((await mockDscProvider.verify({ docHash: h, pkcs7: forged })).valid).toBe(false);
+    expect((await mockAadhaarProvider.verify({ docHash: h, pkcs7: forged })).valid).toBe(false);
+    expect((await cdacAadhaarProvider.verify({ docHash: h, pkcs7: forged })).valid).toBe(false);
+    expect((await cdacAadhaarProvider.verify({ docHash: h, pkcs7: "any-non-empty" })).valid).toBe(false);
+    await expect(mockDscProvider.sign({ docHash: h, signer: { signerId: ACTOR } })).rejects.toThrowError(/MOCK_SIGNER_DISABLED/);
+  });
+  it("rejects the mock in production even with the flag set", async () => {
+    process.env.DSC_ALLOW_MOCK = "true";
+    process.env.NODE_ENV = "production";
+    expect(mockSignaturesAllowed()).toBe(false);
+    expect((await mockDscProvider.verify({ docHash: h, pkcs7: forged })).valid).toBe(false);
+  });
+  it("accepts the mock only when explicitly enabled in development", async () => {
+    process.env.DSC_ALLOW_MOCK = "true";
+    process.env.NODE_ENV = "development";
+    expect(mockSignaturesAllowed()).toBe(true);
+    expect((await mockDscProvider.verify({ docHash: h, pkcs7: forged })).valid).toBe(true);
+    expect((await mockDscProvider.verify({ docHash: h, pkcs7: "junk" })).valid).toBe(false);
+  });
+});
