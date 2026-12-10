@@ -355,6 +355,8 @@ export const CONSUMED_EVENTS = {
   visitorTailgatingDetected:      "visitor.tailgating.detected",
   visitorAntiPassbackViolation:   "visitor.anti_passback.violation",
   visitorEmergencyUnlockTriggered: "visitor.emergency.unlock.triggered",
+  /** VIS-06: visitor PII was purged (DPDP erasure/retention) — scrub the delivery log for those recipients. */
+  visitorDpdpSubjectPurged:       "visitor.dpdp.subject_purged",
 } as const;
 
 export const SERVICE = "notification";

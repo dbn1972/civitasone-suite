@@ -1,4 +1,5 @@
 import { pgSchema, uuid, varchar, text, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 /**
  * V4-G-07: the original send content a retry needs to reproduce the first
@@ -19,7 +20,12 @@ export const notificationDeliveries = deliveriesSchema.table("deliveries", {
   id:         uuid("id").primaryKey().defaultRandom(),
   tenantId:   uuid("tenant_id").notNull(),
   templateId: uuid("template_id").notNull(),
-  recipient:  varchar("recipient", { length: 254 }).notNull(),
+  // VIS-06 (DPDP): a phone/email — sealed at rest (AES-256-GCM envelope, migration 0054). Reads decrypt
+  // transparently; legacy cleartext rows pass through until the backfill seals them. Never equality-match
+  // on this column (random IV) — use `recipientHash`.
+  recipient:  encryptedText("recipient").notNull(),
+  /** VIS-06: keyed blind index of the canonical recipient (see recipient-hash.ts) — erasure lookup key. */
+  recipientHash: varchar("recipient_hash", { length: 64 }),
   recipientId: uuid("recipient_id"),
   channel:    varchar("channel", { length: 32 }).notNull(),
   status:       varchar("status", { length: 24 }).notNull().default("queued"),

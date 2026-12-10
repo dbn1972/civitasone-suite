@@ -70,6 +70,9 @@ import { vehiclePasses } from "../vehicle-pass/schema.js";
 import { printJobs } from "../badge-print/schema.js";
 import { ocrResults } from "../document-scan/schema.js";
 import { consentLog } from "./schema.js";
+import { redactSubjectOutbox, redactPublishedPurgeEvents, phoneForms } from "./outbox-redaction.js";
+import { enqueue } from "../../shared/outbox.js";
+import { EVENTS } from "../../topics.js";
 import { deleteFromStorage } from "../document-scan/image-cleanup.js";
 import { identityDocHash } from "../blacklist/blind-index.js";
 import type { Db } from "../../shared/db.js";
@@ -186,6 +189,11 @@ export async function processPurgeCycle(
         identityDocRef: visitRequests.identityDocRef,
         identityDocType: visitRequests.identityDocType,
         photoRef: visitRequests.photoRef,
+        // VIS-06: decrypted PII needed to find + redact the subject's copies in _outbox.messages
+        // payloads (and to tell notification-service whose deliveries to scrub) BEFORE the UPDATE nulls them.
+        visitorName: visitRequests.visitorName,
+        visitorPhone: visitRequests.visitorPhone,
+        visitorEmail: visitRequests.visitorEmail,
       })
       .from(visitRequests)
       .where(
@@ -221,6 +229,20 @@ export async function processPurgeCycle(
       // cascade has actually been committed durably to Postgres.
       const { photoRefsToDelete, passIdsToRevoke } = await runWithTenant(tenantId, () =>
         db.transaction(async (tx) => {
+          // VIS-06: cleartext PII captured before it is nulled, for outbox redaction.
+          const piiValues: string[] = [];
+          const recipients = new Set<string>();
+          for (const r of eligible) {
+            if (r.visitorName) piiValues.push(r.visitorName);
+            if (r.visitorPhone && r.visitorPhone !== PURGED_SENTINEL) {
+              piiValues.push(...phoneForms(r.visitorPhone));
+              recipients.add(r.visitorPhone);
+            }
+            if (r.visitorEmail) {
+              piiValues.push(r.visitorEmail);
+              recipients.add(r.visitorEmail);
+            }
+          }
           await tx
             .update(visitRequests)
             .set({
@@ -254,6 +276,16 @@ export async function processPurgeCycle(
             .from(groupVisits)
             .where(and(eq(groupVisits.tenantId, tenantId), inArray(groupVisits.visitRequestId, ids)));
           if (groupVisitRows.length > 0) {
+            const members = await tx
+              .select({ memberName: groupMembers.memberName })
+              .from(groupMembers)
+              .where(
+                and(
+                  eq(groupMembers.tenantId, tenantId),
+                  inArray(groupMembers.groupVisitId, groupVisitRows.map((r) => r.id)),
+                ),
+              );
+            for (const m of members) if (m.memberName) piiValues.push(m.memberName);
             await tx
               .update(groupMembers)
               .set({
@@ -280,6 +312,11 @@ export async function processPurgeCycle(
             .where(and(eq(digitalPasses.tenantId, tenantId), inArray(digitalPasses.visitRequestId, ids)));
           if (passRows.length > 0) {
             const passIds = passRows.map((r) => r.id);
+            const drivers = await tx
+              .select({ driverName: vehiclePasses.driverName })
+              .from(vehiclePasses)
+              .where(and(eq(vehiclePasses.tenantId, tenantId), inArray(vehiclePasses.passId, passIds)));
+            for (const d of drivers) if (d.driverName) piiValues.push(d.driverName);
             await tx
               .update(vehiclePasses)
               .set({ driverName: null })
@@ -316,6 +353,29 @@ export async function processPurgeCycle(
                 })
                 .where(and(eq(ocrResults.tenantId, tenantId), inArray(ocrResults.id, matchingOcrIds)));
             }
+          }
+
+          // ── _outbox.messages (VIS-06): redact the subject's PII from every outbox payload that
+          // references them. Only `payload` is rewritten — the relay envelope is untouched.
+          const outboxRowsRedacted = await redactSubjectOutbox(tx, tenantId, { ids, values: piiValues });
+          if (outboxRowsRedacted > 0) {
+            logger?.info(
+              { tenantId, outboxRowsRedacted, event: "dpdp_purge_outbox_redacted" },
+              "DPDP purge: redacted subject PII from outbox payloads",
+            );
+          }
+
+          // Hand-off so notification-service scrubs its delivery log for these recipients. Enqueued
+          // AFTER the redaction above (which skips this topic) in the same tx as the purge itself.
+          if (recipients.size > 0) {
+            await enqueue(tx, {
+              topic: EVENTS.dpdpSubjectPurged,
+              eventType: EVENTS.dpdpSubjectPurged,
+              tenantId,
+              actorId: SYSTEM_ACTOR,
+              correlationId: randomUUID(),
+              payload: { recipients: [...recipients] },
+            });
           }
 
           return {
@@ -379,6 +439,14 @@ export async function processPurgeCycle(
         `DPDP purge failed for tenant=${tenantId}`,
       );
     }
+  }
+
+  // VIS-06: scrub the cleartext recipients out of subject_purged hand-off rows that have been relayed.
+  try {
+    const scrubbed = await redactPublishedPurgeEvents(db);
+    if (scrubbed > 0) logger?.info({ scrubbed, event: "dpdp_purge_events_scrubbed" }, "DPDP purge: scrubbed relayed subject_purged outbox rows");
+  } catch (err) {
+    logger?.warn({ err, event: "dpdp_purge_events_scrub_failed" }, "DPDP purge: failed to scrub relayed subject_purged outbox rows");
   }
 
   logger?.info(
