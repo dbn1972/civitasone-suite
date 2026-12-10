@@ -178,6 +178,16 @@ export async function getFileStatus(tenantId: string, id: string): Promise<strin
 }
 
 /**
+ * Who currently holds the file (its `current_with`), straight from the table (never the cache: a move
+ * guard must not act on a holder a just-processed move has already changed). null when the file does
+ * not exist in this tenant.
+ */
+export async function getFileHolder(tenantId: string, id: string): Promise<string | null> {
+  const row = await repo.findFileById(id, tenantId);
+  return row?.currentWith ?? null;
+}
+
+/**
  * The register list is cached per page size under `{service}:{tenant}:file:list:{limit}` (see
  * listFiles). A consumer that adds a file or changes its status calls this so the next read is
  * fresh instead of up to 60 s stale. It drops the whole `file:list:` family for the tenant (every
