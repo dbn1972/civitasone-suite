@@ -28,7 +28,8 @@ export async function upsertLopDays(
   // every figure is a whole day; the moment a fractional amount arrives, the
   // exact numeric column takes over (lop_days keeps FLOOR as a safe shadow).
   const current = existing[0] ? effectiveLopDays(existing[0]) : 0;
-  const total = Math.round((current + addDays) * 100) / 100;
+  // HR-D3: addDays may be negative (regularisation reversing a prior LOP day); never below zero.
+  const total = Math.max(0, Math.round((current + addDays) * 100) / 100);
   const needsExact = !Number.isInteger(total) || existing[0]?.lopDaysExact != null;
   if (existing[0]) {
     await tx.update(payrollLopLedger)

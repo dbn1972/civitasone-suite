@@ -7,7 +7,7 @@ import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
-import { hrmsOvertimeRequests, hrmsWfhRequests, hrmsShiftChangeRequests, hrmsAttendanceRegularisations, hrmsShifts } from "./schema.js";
+import { hrmsAttendance, hrmsOvertimeRequests, hrmsWfhRequests, hrmsShiftChangeRequests, hrmsAttendanceRegularisations, hrmsShifts } from "./schema.js";
 import * as repo from "./repo.js";
 import { resolveEmployeeForActor } from "../employee/actor-link.js";
 
@@ -185,6 +185,15 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
             // date (e.g. the employee never punched in at all, which is
             // itself a common reason to file a regularisation — so this
             // deliberately does NOT require a pre-existing attendance row).
+            // HR-D3: capture the status being replaced so payroll can reverse
+            // exactly the LOP that status contributed (null = no row existed).
+            const priorRows = await tx.select({ status: hrmsAttendance.status }).from(hrmsAttendance)
+              .where(and(
+                eq(hrmsAttendance.tenantId, p.tenantId),
+                eq(hrmsAttendance.employeeId, updated.employeeId),
+                eq(hrmsAttendance.attendanceDate, updated.date),
+              )).limit(1);
+            const previousStatus = priorRows[0]?.status ?? null;
             await repo.upsertAttendance(tx, {
               id: randomUUID(),
               tenantId: p.tenantId,
@@ -206,6 +215,8 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
                 employeeId: updated.employeeId,
                 actorId: msg.actorId,
                 attendanceDate: updated.date,
+                requestedStatus: updated.requestedStatus,
+                previousStatus,
                 outcome: "approved",
                 timestamp: new Date().toISOString(),
               },
