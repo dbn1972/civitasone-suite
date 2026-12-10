@@ -8,7 +8,38 @@ import { DomainError, assertMakerChecker } from "../rate-engine/domain.js";
 
 export { DomainError, assertMakerChecker };
 
-export type Channel = "online" | "counter" | "cheque" | "dd" | "pos";
+/**
+ * MUN-09 / DEF-02: receipt channels split by WHO confirms the money.
+ *
+ * GATEWAY (bbps only): the only channel with an integrated, signature-verified
+ * confirmation path (POST /v1/revenue/bbps/callback -> bbpsConfirmPayment). A
+ * typed reference proves nothing, so a bbps receipt is parked pending and only
+ * that callback books it. Never gate a channel that has no booker: it would
+ * strand forever.
+ *
+ * IMMEDIATE: officer-recorded entries (cash, cheque, dd, POS slip, and
+ * online/UPI/net-banking/card UTRs keyed in by the officer) booked on entry and
+ * reconciled later by bank reconciliation, exactly like cheque/dd.
+ */
+export const IMMEDIATE_CHANNELS = ["counter", "cheque", "dd", "pos", "online", "upi", "netbanking", "card"] as const;
+export const GATEWAY_CHANNELS = ["bbps"] as const;
+export const ALL_CHANNELS = [...IMMEDIATE_CHANNELS, ...GATEWAY_CHANNELS] as const;
+
+export type Channel = (typeof ALL_CHANNELS)[number];
+
+/** Fail closed: anything that is not a known over-the-counter channel needs gateway confirmation. */
+export function requiresGatewayConfirmation(channel: string): boolean {
+  return !(IMMEDIATE_CHANNELS as readonly string[]).includes(channel);
+}
+
+/** Indian financial year (Apr-Mar, evaluated in Asia/Kolkata) of a date, e.g. 2026-12-10 -> "2026-27". */
+export function financialYearOf(date: Date): string {
+  // Asia/Kolkata is UTC+05:30 with no DST: shift, then read the UTC fields.
+  const ist = new Date(date.getTime() + 5.5 * 60 * 60 * 1000);
+  const y = ist.getUTCFullYear();
+  const start = ist.getUTCMonth() >= 3 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
+}
 
 export interface ReceiptInput {
   assesseeId: string;

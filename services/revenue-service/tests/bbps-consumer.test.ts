@@ -90,6 +90,8 @@ vi.mock("../src/modules/bbps/schema.js", () => ({
   bbpsTransactions: { id: "id", tenantId: "tenant_id", bbpsTxnId: "bbps_txn_id", status: "status", requestType: "request_type", amountMinor: "amount_minor" },
 }));
 
+vi.mock("../src/modules/collection/receipt-no.js", () => ({ nextReceiptNoTx: vi.fn().mockResolvedValue("RCT-2026-27-00000001") }));
+
 vi.mock("../src/modules/collection/schema.js", () => ({
   receipts: { id: "id" },
 }));
