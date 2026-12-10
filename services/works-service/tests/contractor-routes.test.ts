@@ -101,13 +101,13 @@ vi.mock("../src/modules/contractor/repo.js", async (importOriginal) => {
   return {
     ...orig,
     findContractorById: vi.fn(async (_t: string, id: string) =>
-      id === CONTRACTOR_ID ? { id, name: "ABC Constructions", pan: "AAAPZ1234C", active: true } : null),
+      id === CONTRACTOR_ID ? { id, name: "ABC Constructions", pan: "AAAPZ1234C", gst: "27AAAPZ1234C1Z5", email: "ravi.kumar@abc.gov.in", phone: "9876543210", address: "12 MG Road, Pune", active: true } : null),
     // GAP-WORKS-CONTRACTORS-NEW-05: "REG-DUP" belongs to another contractor.
     findContractorByRegistrationNo: vi.fn(async (_t: string, regNo: string, excludeId?: string) =>
       regNo.trim().toLowerCase() === "reg-dup" && excludeId !== "00000000-cccc-4000-8000-0000000000dd"
         ? { id: "00000000-cccc-4000-8000-0000000000dd", name: "Other Co", active: true }
         : null),
-    listContractors: vi.fn(async () => [{ id: CONTRACTOR_ID, name: "ABC Constructions", active: true }]),
+    listContractors: vi.fn(async () => [{ id: CONTRACTOR_ID, name: "ABC Constructions", pan: "AAAPZ1234C", gst: "27AAAPZ1234C1Z5", email: "ravi.kumar@abc.gov.in", phone: "9876543210", address: "12 MG Road, Pune", active: true }]),
     listRatingHistory: vi.fn(async () => [{ id: "r1", rating: 4, ratedBy: "u1", ratedAt: new Date().toISOString(), note: "good work" }]),
   };
 });
@@ -245,5 +245,54 @@ describe("POST /v1/works/contractors/:id/reveal-pan (GAP-DETAIL-02)", () => {
     expect(audit?.payload?.action).toBe("reveal_pan");
     expect(audit?.payload?.reason).toBe("verify TDS on RA bill");
     expect(JSON.stringify(audit)).not.toContain("AAAPZ1234C");
+  });
+});
+
+// -- DEF-40: GSTIN/email/phone/address get the same masking as PAN ----------
+describe("contractor PII field masking (DEF-40)", () => {
+  const CLEAR = ["27AAAPZ1234C1Z5", "ravi.kumar@abc.gov.in", "9876543210", "12 MG Road, Pune"];
+  const detail = (roles: string[]) =>
+    app.inject({ method: "GET", url: `/v1/works/contractors/${CONTRACTOR_ID}`, headers: authHeader(roles) });
+  const list = (roles: string[]) =>
+    app.inject({ method: "GET", url: "/v1/works/contractors", headers: authHeader(roles) });
+
+  for (const role of ["works_viewer", "estimator", "works_operator"]) {
+    it(`detail masks PAN/GSTIN/email/phone/address for ${role}`, async () => {
+      const res = await detail([role]);
+      expect(res.statusCode).toBe(200);
+      const d = res.json().data;
+      expect(d.pan).toBe("AAAPZ****C");
+      expect(d.gst).toBe("27************5");
+      expect(d.email).toBe("r***@abc.gov.in");
+      expect(d.phone).toBe("********10");
+      expect(d.address).toBe("********");
+      for (const c of CLEAR) expect(res.body).not.toContain(c);
+    });
+    it(`list masks PAN/GSTIN/email/phone/address for ${role}`, async () => {
+      const res = await list([role]);
+      expect(res.statusCode).toBe(200);
+      const d = res.json().data[0];
+      expect(d.gst).toBe("27************5");
+      expect(d.email).toBe("r***@abc.gov.in");
+      expect(d.phone).toBe("********10");
+      expect(d.address).toBe("********");
+      for (const c of CLEAR) expect(res.body).not.toContain(c);
+    });
+  }
+
+  for (const role of ["works_admin", "super_admin", "dao", "do"]) {
+    it(`detail returns full values for privileged ${role}`, async () => {
+      const d = (await detail([role])).json().data;
+      expect(d.pan).toBe("AAAPZ1234C");
+      expect(d.gst).toBe("27AAAPZ1234C1Z5");
+      expect(d.email).toBe("ravi.kumar@abc.gov.in");
+      expect(d.phone).toBe("9876543210");
+      expect(d.address).toBe("12 MG Road, Pune");
+    });
+  }
+
+  it("list never carries clear PII even for a privileged role (PAN list precedent, GAP-06)", async () => {
+    const res = await list(["works_admin"]);
+    for (const c of [...CLEAR, "AAAPZ1234C"]) expect(res.body).not.toContain(c);
   });
 });
