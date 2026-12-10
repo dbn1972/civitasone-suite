@@ -184,6 +184,11 @@ export const EVENTS = {
 
   // DPDP lifecycle
   dpdpErasureAccepted:          "visitor.dpdp.erasure_accepted",
+  /**
+   * VIS-06: PII of one or more visitors was purged. Payload `{ recipients: string[] }` (cleartext phones/emails,
+   * scrubbed from the outbox once relayed). notification-service scrubs deliveries addressed to them.
+   */
+  dpdpSubjectPurged:            "visitor.dpdp.subject_purged",
 } as const;
 
 export const CONSUMED_EVENTS = {

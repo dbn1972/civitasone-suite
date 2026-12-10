@@ -32,6 +32,7 @@ import { registerBounceConsumers } from "./modules/bounces/consumer.js";
 import { registerInboxConsumers } from "./modules/inbox/consumer.js";
 import { registerConversationConsumers } from "./modules/conversations/consumer.js";
 import { registerDltConsumers } from "./modules/dlt/consumer.js";
+import { registerDpdpErasureConsumers } from "./modules/dpdp/consumer.js";
 
 const log = pino({ name: "notification-worker" });
 
@@ -78,6 +79,8 @@ registerInboxConsumers(queue);
 registerConversationConsumers(queue);
 // G8: DLT (TRAI) template registry — regulated create/update/delete mutations.
 registerDltConsumers(queue);
+// VIS-06: scrub deliveries.recipient when visitor-service purges a subject (DPDP erasure).
+registerDpdpErasureConsumers(queue);
 await queue.start();
 const relay = startRelay(db, queue);
 // G7: scheduled outbox purge — remove published messages older than 7 days.

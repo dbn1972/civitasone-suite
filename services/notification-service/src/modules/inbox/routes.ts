@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { maskRecipient } from "../../adapters/mask.js";
 import { ZodError, z } from "zod";
 import { listQuerySchema } from "@civitasone/schemas/common";
 import {
@@ -24,7 +25,7 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
       message: d.errorDetail ?? d.error ?? "",
       module: "notification",
       eventType: d.channel,
-      recipient: d.recipient,
+      recipient: maskRecipient(d.recipient), // DPDP: never emit the clear phone/email on inbox reads
       channel: (d.channel === "email" ? "email" : d.channel === "sms" ? "sms" : d.channel === "webhook" ? "webhook" : "in_app") as "email" | "sms" | "in_app" | "webhook",
       status: (d.status === "delivered" || d.status === "sent" ? "sent" : d.status === "failed" ? "failed" : "pending") as "sent" | "pending" | "failed" | "read",
       createdAt: d.createdAt instanceof Date ? d.createdAt.toISOString() : String(d.createdAt),
@@ -62,7 +63,7 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
         message: row.errorDetail ?? row.error ?? "",
         module: "notification",
         eventType: row.channel,
-        recipient: row.recipient,
+        recipient: maskRecipient(row.recipient),
         channel: (row.channel === "email" ? "email" : row.channel === "sms" ? "sms" : row.channel === "webhook" ? "webhook" : "in_app"),
         status: (row.status === "read" ? "read" : row.status === "failed" ? "failed" : row.status === "delivered" || row.status === "sent" ? "sent" : "pending"),
         createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),

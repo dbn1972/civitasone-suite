@@ -1,4 +1,5 @@
 import { eq, and, lte, desc, ne } from "drizzle-orm";
+import { recipientHashOf } from "./recipient-hash.js";
 import { runWithTenant } from "@civitasone/db";
 import { db, readScoped } from "../../shared/db.js";
 import { scannerDb } from "../../shared/scanner-db.js";
@@ -66,7 +67,8 @@ export async function findById(tenantId: string, id: string): Promise<typeof not
 }
 
 export async function insertDelivery(tx: Writer, row: DeliveryInsert): Promise<void> {
-  await tx.insert(notificationDeliveries).values(row);
+  // VIS-06: the blind index is derived here so EVERY insert path stores it next to the sealed recipient.
+  await tx.insert(notificationDeliveries).values({ ...row, recipientHash: recipientHashOf(row.recipient) });
 }
 
 /**
