@@ -123,7 +123,6 @@ export const NO_CONSUMER_BY_DESIGN: Record<string, string> = {
   "grant.application.withdrawn": nc("application withdrawn audit/status fact in the grant lifecycle history"),
   "grant.scheme.closed": nc("scheme closed audit/status fact in the grant lifecycle history"),
   "grant.scheme.updated": nc("scheme updated audit/status fact in the grant lifecycle history"),
-  "hrms.attendance.regularisation.approved": nc("attendance regularisation approved audit/status fact in the hrms lifecycle history"),
   "hrms.attendance.regularisation.rejected": nc("attendance regularisation rejected audit/status fact in the hrms lifecycle history"),
   "inspection.capa.started": nc("capa started audit/status fact in the inspection lifecycle history"),
   "inventory.bin.status_changed": nc("bin status changed audit/status fact in the inventory lifecycle history"),

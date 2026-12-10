@@ -96,6 +96,13 @@ describe("hrms.attendance.regularisation.approved corrects the payroll LOP ledge
     expect(await lopDays(emp2, otherTenantId)).toBe(0);
   });
 
+  it("negative correction with no attendance ledger row writes nothing, so compute still honours the live HRMS feed", async () => {
+    const emp3 = randomUUID();
+    await regularise("03", "present", "absent", undefined, emp3);
+    const map = await runWithTenant(tenantId, () => db.transaction((tx) => getLopForMonthsTx(tx, tenantId, [emp3], month)));
+    expect(map.has(emp3)).toBe(false); // no row => hasLedger false => feed used (payroll/consumer.ts)
+  });
+
   it("ignores legacy events that carry no status information (cannot be applied safely)", async () => {
     const before = await lopDays();
     await send(tenantId, CONSUMED_EVENTS.regularisationApproved, {

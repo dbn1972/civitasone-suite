@@ -27,6 +27,9 @@ export async function upsertLopDays(
   // GAP-HR-LEAVE-APPLY-05: stay on the integer column exactly as before while
   // every figure is a whole day; the moment a fractional amount arrives, the
   // exact numeric column takes over (lop_days keeps FLOOR as a safe shadow).
+  // HR-D3: a negative correction with nothing to correct must be a no-op. Inserting a
+  // 0-day row would flip hasLedger=true and make compute ignore the live HRMS LOP feed.
+  if (addDays < 0 && !existing[0]) return;
   const current = existing[0] ? effectiveLopDays(existing[0]) : 0;
   // HR-D3: addDays may be negative (regularisation reversing a prior LOP day); never below zero.
   const total = Math.max(0, Math.round((current + addDays) * 100) / 100);
