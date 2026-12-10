@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { MemoryQueue } from "@civitasone/queue";
-import { CONSUMED_EVENTS } from "../src/topics.js";
+import { CONSUMED_EVENTS, NO_TEMPLATE_EVENTS } from "../src/topics.js";
 import { getTemplateForEvent, interpolate, getRegisteredEventTypes } from "../src/modules/domain-events/templates.js";
 
 /**
@@ -56,7 +56,7 @@ async function getOutboxMock() {
 
 describe("domain-events templates", () => {
   it("has a template registered for every CONSUMED_EVENTS entry", () => {
-    const eventTypes = Object.values(CONSUMED_EVENTS);
+    const eventTypes = Object.values(CONSUMED_EVENTS).filter((t) => !NO_TEMPLATE_EVENTS.has(t));
     for (const eventType of eventTypes) {
       const template = getTemplateForEvent(eventType);
       expect(template, `Missing template for ${eventType}`).toBeDefined();

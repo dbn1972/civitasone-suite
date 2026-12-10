@@ -6,6 +6,9 @@ import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { sqlClient } from "../src/shared/db.js";
+import { todayIso } from "../src/modules/instruments/domain.js";
+// Relative to now so the 3-month cheque-validity window never expires under the fixture (was a hardcoded date bomb).
+const RECENT_ISSUE_DATE = todayIso(new Date(Date.now() - 7 * 86_400_000));
 import { scoped } from "./_tenant.js";
 import { financeInstruments } from "../src/modules/treasury/schema.js";
 import { registerInstrumentsConsumers } from "../src/modules/instruments/consumer.js";
@@ -24,7 +27,7 @@ async function seed(status: string) {
   const id = randomUUID();
   await scoped(TENANT, (tx) => tx.insert(financeInstruments).values({
     id, tenantId: TENANT, instrumentType: "cheque", instrumentNo: randomUUID().slice(0, 12), bankName: "SBI", payee: "P",
-    amountMinor: 1000n, issueDate: "2026-09-01", status, createdBy: MAKER, updatedBy: MAKER,
+    amountMinor: 1000n, issueDate: RECENT_ISSUE_DATE, status, createdBy: MAKER, updatedBy: MAKER,
   }));
   return id;
 }

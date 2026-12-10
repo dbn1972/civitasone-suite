@@ -30,6 +30,9 @@ import { eq, inArray } from "drizzle-orm";
 import { MemoryQueue } from "@civitasone/queue";
 import { runWithTenant, withTenantScope } from "@civitasone/db";
 import { db } from "../src/shared/db.js";
+import { todayIso } from "../src/modules/instruments/domain.js";
+// Relative to now so the 3-month cheque-validity window never expires under the fixture (was a hardcoded date bomb).
+const RECENT_ISSUE_DATE = todayIso(new Date(Date.now() - 7 * 86_400_000));
 import { registerInstrumentsConsumers } from "../src/modules/instruments/consumer.js";
 import { financeInstruments } from "../src/modules/treasury/schema.js";
 
@@ -107,7 +110,7 @@ describe("instruments consumer -- nested-transaction pool-exhaustion deadlock (r
           tx.insert(financeInstruments).values({
             id, tenantId: TENANT, instrumentType: "cheque", instrumentNo: randomUUID(),
             bankName: "Test Bank", payee: "Test Payee", amountMinor: BigInt(10000),
-            issueDate: "2026-09-01", status: "issued",
+            issueDate: RECENT_ISSUE_DATE, status: "issued",
             createdBy: ACTOR, updatedBy: ACTOR,
           }),
         );

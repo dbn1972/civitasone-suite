@@ -142,7 +142,7 @@ beforeAll(async () => {
   `);
   await asTenant((tx) => tx`
     INSERT INTO leave.hrms_leave_apps (id, tenant_id, employee_id, leave_type_id, alloc_id, from_date, to_date, days_applied, status, created_at, created_by, updated_by)
-    VALUES (${NEWER_APP}, ${TENANT}, ${OUTSIDER_ID}, ${LEAVE_TYPE_ID}, ${OUTSIDER_ALLOC}, '2026-12-20', '2026-12-20', 1, 'pending', '2026-12-01T00:00:00Z', ${SEED_ACTOR}, ${SEED_ACTOR})
+    VALUES (${NEWER_APP}, ${TENANT}, ${OUTSIDER_ID}, ${LEAVE_TYPE_ID}, ${OUTSIDER_ALLOC}, '2026-12-20', '2026-12-20', 1, 'pending', now() + interval '1 day', ${SEED_ACTOR}, ${SEED_ACTOR})
   `);
 
   app = await buildApp();
@@ -217,7 +217,7 @@ describe("GET /v1/hrms/leave-requests — read scope (GAP-HR-SF-16 item 1)", () 
     });
     expect(r.statusCode).toBe(200);
     const ids = (JSON.parse(r.body) as Array<{ id: string }>).map((a) => a.id);
-    // NEWER_APP (created_at 2026-12-01) must sort strictly before OLDER_APP
+    // NEWER_APP (created_at now()+1 day, so it is always newer than the default-now() rows seeded above — a fixed date here expired and flipped the order) must sort strictly before OLDER_APP
     // (created_at 2025-01-01) regardless of insertion order.
     expect(ids.indexOf(NEWER_APP)).toBeGreaterThanOrEqual(0);
     expect(ids.indexOf(OLDER_APP)).toBeGreaterThanOrEqual(0);

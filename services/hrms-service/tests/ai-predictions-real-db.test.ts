@@ -128,7 +128,10 @@ beforeAll(async () => {
     const now = new Date();
     const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const mm = String(nextMonth.getUTCMonth() + 1).padStart(2, "0");
-    for (const y of [2023, 2024, 2025]) {
+    // Relative to now: the route only looks back `CURRENT_DATE - 3 years`, so hardcoded 2023-2025 rows aged out of
+    // that window (one fell outside once the clock passed 2026-12) and the average silently dropped from 3 to 2.
+    const baseYear = nextMonth.getUTCFullYear();
+    for (const y of [baseYear - 3, baseYear - 2, baseYear - 1]) {
       await tx.insert(hrmsLeaveApps).values({
         id: randomUUID(), tenantId: TENANT, employeeId: weakEmployeeId,
         leaveTypeId: randomUUID(), allocId: randomUUID(),
@@ -228,7 +231,7 @@ describe("GET /v1/hrms/ai/leave-prediction (real DB)", () => {
     const body = r.json().data;
     // historical groups by (employee_id, EXTRACT(MONTH FROM from_date)) --
     // month-of-year only, not year -- so weakEmployee's 3 same-month
-    // applications (one per seeded year, 2023/2024/2025) collapse into a
+    // applications (one per seeded year, the 3 years before next month's) collapse into a
     // single row: leave_count=3 total applications, total_days=15 (5 days
     // each). Only weakEmployee has data in this calendar month, so the
     // outer AVG (across employees) just reflects that one row as-is.
