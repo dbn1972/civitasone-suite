@@ -126,7 +126,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.applicationSubmitted,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { registrationId: p.id, registrationNumber: reg.registrationNumber },
         });
@@ -168,7 +168,7 @@ export function registerRegistrationConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { registrationId: p.id, registrationNumber: reg.registrationNumber, status: "withdrawn" },
         });

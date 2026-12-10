@@ -98,7 +98,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       });
       await emitMunicipalNotification(tx, ctxOf(msg), {
         eventType: MUNICIPAL_EVENT_TYPES.permitIssued,
-        recipient: displayName(reg.vendorName),
+        recipient: displayName(reg.vendorName, reg.id),
         recipientId: p.id,
         variables: { licenceId: p.id, licenceNumber, zone: p.zone, spotNumber: p.spotNumber },
       });
@@ -137,7 +137,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { licenceId: p.id, status: "suspended", reason: p.reason },
         });
@@ -174,7 +174,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { licenceId: p.id, status: "cancelled", reason: p.reason },
         });
@@ -238,7 +238,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       });
       await emitMunicipalNotification(tx, ctxOf(msg), {
         eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-        recipient: displayName(reg.vendorName),
+        recipient: displayName(reg.vendorName, reg.id),
         recipientId: reg.id,
         variables: { registrationId: reg.id, status: "fee_paid", transactionId },
       });

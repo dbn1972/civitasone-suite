@@ -28,7 +28,7 @@ async function resolveVendorName(licenceId: string, tenantId: string): Promise<s
   const licence = await licenceRepo.findById(licenceId, tenantId);
   if (!licence) return null;
   const reg = await regRepo.findById(licence.registrationId, tenantId);
-  return reg ? displayName(reg.vendorName) : null;
+  return reg ? displayName(reg.vendorName, reg.id) : null;
 }
 
 const log = pino({ name: "vendor.lifecycle.consumer" });

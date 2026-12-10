@@ -169,7 +169,7 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "approved"),
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.registrationId,
           variables: { registrationId: p.registrationId, registrationNumber: reg.registrationNumber, decision: "approved" },
         });
@@ -182,13 +182,13 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
         await regRepo.markChallanRaised(tx, p.registrationId, msg.tenantId);
         await emitMunicipalFeeChallan(tx, ctxOf(msg), {
           sourceRef: p.registrationId,
-          depositor: reg.vendorName,
+          depositor: displayName(reg.vendorName, reg.id),
           amountMinor: licenceFeeMinor,
           currency: "INR",
         });
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.feeDue,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.registrationId,
           variables: { registrationId: p.registrationId, amountMinor: String(licenceFeeMinor), currency: "INR" },
         });
@@ -217,13 +217,13 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
         const feeMinor = calculateLicenceFeeMinor(reg.category);
         await emitMunicipalFeeChallan(tx, ctxOf(msg), {
           sourceRef: reg.id,
-          depositor: reg.vendorName,
+          depositor: displayName(reg.vendorName, reg.id),
           amountMinor: feeMinor,
           currency: "INR",
         });
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.feeDue,
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: reg.id,
           variables: { registrationId: reg.id, amountMinor: String(feeMinor), currency: "INR" },
         });
@@ -261,7 +261,7 @@ export function registerCommitteeConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: municipalDecisionNotificationEventType(MUNICIPAL_EVENT_TYPES.statusChanged, "rejected"),
-          recipient: displayName(reg.vendorName),
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.registrationId,
           variables: {
             registrationId: p.registrationId,

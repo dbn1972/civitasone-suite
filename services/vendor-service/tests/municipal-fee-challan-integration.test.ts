@@ -235,6 +235,8 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
     expect(challanRow.amountMinor).toBe(calculateLicenceFeeMinor("food"));
     expect(challanRow.amountMinor).not.toBe(regRow!.feeMinor);
     expect(challanRow.depositor).toBe("Ramesh Street Foods");
+    // Regression: the vendor name is sealed at rest; finance must receive the plaintext, never an enc: envelope.
+    expect(challanRow.depositor.startsWith("enc:")).toBe(false);
 
     // ── real GL journal row, correct amount, no precision loss ──
     const journalId = finance.deterministicId(`challan:${challanRow.id}`);

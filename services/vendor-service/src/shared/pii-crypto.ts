@@ -11,8 +11,10 @@
  * an enc: value). Legacy plaintext (no enc: prefix) passes through decryptPii
  * so rows written before this change stay readable.
  */
+import { pino } from "pino";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
+const log = pino({ name: "vendor.pii-crypto" });
 const PREFIX_V2 = "enc:v2:";
 const IV_LEN = 12;
 const TAG_LEN = 16;
@@ -147,6 +149,12 @@ export function maskName(stored: string): string {
  * returned to API callers. Undecryptable values degrade to a generic label
  * rather than failing the whole state transition.
  */
-export function displayName(stored: string): string {
-  return decryptOrNull(stored) ?? "Vendor";
+export function displayName(stored: string, registrationId?: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) {
+    // A key mismatch must be visible, not silently turn every notification/challan into "Vendor".
+    log.warn({ registrationId }, "vendor name could not be decrypted; falling back to generic label");
+    return "Vendor";
+  }
+  return plain;
 }
