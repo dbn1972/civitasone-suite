@@ -4,7 +4,7 @@ import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import * as v from "./validators.js";
 import * as commands from "./commands.js";
-import { getAwardById, getTenderById, countTenders, listTenders, listQuotations, tenderOrPreTenderExists, preTenderReferenceExists, getActiveTenderType, getTenderEstimate, getAwardForWork } from "./repo.js";
+import { getAwardById, getTenderById, countTenders, listTenders, listQuotations, tenderOrPreTenderExists, preTenderReferenceExists, getActiveTenderType, getTenderEstimate, getAwardForWork, awardExistsForWork } from "./repo.js";
 import { hasFinalizedTsForWork } from "../approval/repo.js";
 import { canDaoFinalizeAward, canDoFinalizeAward, canViewBidDetails, redactQuotation, isSelfApprovalAward, quotationDeviation } from "./domain.js";
 import { findContractorById, findContractorByName } from "../contractor/repo.js";
@@ -179,6 +179,13 @@ export async function tenderRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, WRITE_ROLES);
     const body = v.createAwardSchema.parse(req.body);
+
+    // WRK-N1: exactly ONE award per work, refused synchronously here (not left to the async consumer, which would
+    // answer 202 and then drop or fail). The consumer + the uq_awards_one_per_work index (migration 0155) back this up
+    // against two requests racing past this read.
+    if (await awardExistsForWork(ctx.tenantId, body.workId)) {
+      throw new HttpError(409, "AWARD_ALREADY_EXISTS", "This work already has an award; a work can be awarded only once");
+    }
 
     // Bug #4: an award must reference a real, registered contractor — the
     // structured entity created via POST /v1/works/contractors, not just a

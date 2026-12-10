@@ -104,6 +104,12 @@ export function registerTenderConsumers(q: Queue): void {
         resolvedContractorId = rows[0].id;
       }
 
+      // WRK-N1 (defence in depth behind the route check + uq_awards_one_per_work): never a second award for a work.
+      const existingAward = await tx.select({ id: awards.id }).from(awards)
+        .where(and(eq(awards.tenantId, msg.tenantId), eq(awards.workId, p.workId as string)))
+        .limit(1);
+      if (existingAward[0]) throw new NonRetryableError("AWARD_ALREADY_EXISTS: this work already has an award");
+
       await tx.insert(awards).values({
         id: p.id as string,
         tenantId: msg.tenantId,

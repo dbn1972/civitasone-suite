@@ -60,14 +60,14 @@ describe("getTenderEstimate (real DB)", () => {
 });
 
 describe("getAwardForWork (real DB)", () => {
-  it("returns the newest award of the work, none when there is none, never another tenant's", async () => {
+  it("returns the work award, none when there is none, never another tenant's", async () => {
     const workId = randomUUID();
     expect(await runWithTenant(TENANT, () => getAwardForWork(TENANT, workId))).toBeNull();
     const mk = (id: string, name: string, createdAt: Date) => inTx(TENANT, (tx) => tx.insert(awards).values({ id, tenantId: TENANT, workId, contractorName: name, acceptedAmountMinor: 1n, createdBy: ACTOR, createdAt }));
-    const older = randomUUID(); const newer = randomUUID();
-    await mk(older, "Old Co", new Date("2026-01-01T00:00:00Z"));
-    await mk(newer, "New Co", new Date("2026-06-01T00:00:00Z"));
-    expect((await runWithTenant(TENANT, () => getAwardForWork(TENANT, workId)))?.id).toBe(newer);
+    // WRK-N1: one award per work (uq_awards_one_per_work), so there is exactly one row to find.
+    const only = randomUUID();
+    await mk(only, "Only Co", new Date("2026-06-01T00:00:00Z"));
+    expect((await runWithTenant(TENANT, () => getAwardForWork(TENANT, workId)))?.id).toBe(only);
     expect(await runWithTenant(OTHER, () => getAwardForWork(OTHER, workId))).toBeNull();
   });
 });

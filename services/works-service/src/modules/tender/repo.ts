@@ -67,6 +67,19 @@ export async function getAward(tenantId: string, workId: string) {
   });
 }
 
+/**
+ * WRK-N1: a work carries exactly ONE award. True when any award row already exists for the work (every award
+ * status — draft, dao_finalized, do_finalized — is "active"; the module has no cancel/void transition).
+ */
+export async function awardExistsForWork(tenantId: string, workId: string): Promise<boolean> {
+  return scopedRead(async (tx) => {
+    const rows = await tx.select({ id: awards.id }).from(awards)
+      .where(and(eq(awards.tenantId, tenantId), eq(awards.workId, workId)))
+      .limit(1);
+    return rows.length > 0;
+  });
+}
+
 export async function listQuotations(tenantId: string, tenderId: string) {
   return scopedRead(async (tx) => {
     return tx.select().from(quotations)
