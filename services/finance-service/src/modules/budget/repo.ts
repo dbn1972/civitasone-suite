@@ -463,3 +463,35 @@ export async function findHeadByIdAndTenant(id: string, tenantId: string): Promi
     .where(and(eq(financeHeads.id, id), eq(financeHeads.tenantId, tenantId))).limit(1));
   return rows[0] ?? null;
 }
+
+/**
+ * D-F1: a budget row is "derived" (adoptable) while it is still exactly what the allocation wrote: BE = RE = the current
+ * allocation for the head and FY, and nothing has drawn on it (utilised 0). The formal BE create (POST /v1/finance/budgets)
+ * may then replace it; a revised, hand-seeded or utilised row keeps the BUDGET_EXISTS refusal.
+ */
+export async function isAdoptableBudget(tenantId: string, headId: string, fy: string): Promise<string | null> {
+  const rows = await scopedRead((tx) => tx.execute(sql`
+    SELECT b.id::text AS id FROM budget.finance_budgets b
+     WHERE b.tenant_id = ${tenantId}::uuid AND b.head_id = ${headId}::uuid AND b.fy = ${fy}
+       AND b.utilised_minor = 0 AND b.be_minor = b.re_minor
+       AND EXISTS (SELECT 1 FROM budget.finance_budget_allocation a
+                    WHERE a.tenant_id = b.tenant_id AND a.head_id = b.head_id AND a.fy = b.fy AND a.allocated_minor = b.be_minor)
+  `));
+  return ((rows as unknown as Array<{ id: string }>)[0])?.id ?? null;
+}
+
+/** In the caller transaction: replace a derived (see isAdoptableBudget) row with the formal BE/RE. Returns the budget row id, or null when not adoptable. */
+export async function adoptDerivedBudgetTx(
+  tx: Exec, p: { tenantId: string; headId: string; fy: string; beMinor: bigint; actorId: string },
+): Promise<string | null> {
+  const rows = await tx.execute(sql`
+    UPDATE budget.finance_budgets b
+       SET be_minor = ${p.beMinor}, re_minor = ${p.beMinor}, updated_by = ${p.actorId}::uuid, updated_at = now(), version = b.version + 1
+     WHERE b.tenant_id = ${p.tenantId}::uuid AND b.head_id = ${p.headId}::uuid AND b.fy = ${p.fy}
+       AND b.utilised_minor = 0 AND b.be_minor = b.re_minor
+       AND EXISTS (SELECT 1 FROM budget.finance_budget_allocation a
+                    WHERE a.tenant_id = b.tenant_id AND a.head_id = b.head_id AND a.fy = b.fy AND a.allocated_minor = b.be_minor)
+    RETURNING b.id::text AS id
+  `);
+  return ((rows as unknown as Array<{ id: string }>)[0])?.id ?? null;
+}

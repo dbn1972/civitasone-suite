@@ -79,6 +79,7 @@ vi.mock("../src/modules/budget/sanction-control.js", () => ({
 
 vi.mock("../src/modules/budget/repo.js", () => ({
   insertBudget: (...a: any[]) => insertBudgetMock(...a),
+  adoptDerivedBudgetTx: async () => null,
   findBudgetById: (...a: any[]) => findBudgetByIdMock(...a),
   findBudgetByIdTx: (...a: any[]) => findBudgetByIdMock(...a),
   transferBudgetReMinorGuarded: (...a: any[]) => transferBudgetReMinorGuardedMock(...a),

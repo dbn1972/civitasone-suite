@@ -53,9 +53,12 @@ export async function createBudget(ctx: RequestContext, body: CreateBudgetBody):
   // then dead-lettered) while the user believed it was created. Refuse it here with a 409 the form can show.
   // A replay of the SAME idempotent command (the existing row carries this command's id) is still a 202.
   const existing = await repo.findBudget(body.headId, body.fy, ctx.tenantId);
+  let adoptedId: string | null = null; // D-F1: the real budget row id when the formal BE adopts a derived row
   if (existing) {
     if (existing.id === id) return { id, status: "accepted", correlationId: ctx.correlationId };
-    throw new HttpError(409, "BUDGET_EXISTS", `A budget for this head already exists for FY ${body.fy}. Edit or re-appropriate the existing budget instead.`, [
+    // D-F1: a row the allocation derived (BE = RE = allocation, unused) is replaced by the formal BE, not refused.
+    adoptedId = await repo.isAdoptableBudget(ctx.tenantId, body.headId, body.fy);
+    if (!adoptedId) throw new HttpError(409, "BUDGET_EXISTS", `A budget for this head already exists for FY ${body.fy}. Edit or re-appropriate the existing budget instead.`, [
       { field: "headId", message: `This head already has a budget for FY ${body.fy}.`, code: "BUDGET_EXISTS" },
     ], { existingBudgetId: existing.id });
   }
@@ -65,7 +68,7 @@ export async function createBudget(ctx: RequestContext, body: CreateBudgetBody):
     payload: { id, tenantId: ctx.tenantId, ...body },
   });
   await cache.invalidateResource(ctx.tenantId, "budgets");
-  return { id, status: "accepted", correlationId: ctx.correlationId };
+  return { id: adoptedId ?? id, status: "accepted", correlationId: ctx.correlationId };
 }
 
 export async function reappropriateBudget(ctx: RequestContext, id: string, body: ReappropriateBody): Promise<Accepted> {

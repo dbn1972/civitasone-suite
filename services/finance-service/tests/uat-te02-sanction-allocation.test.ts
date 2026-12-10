@@ -135,6 +135,9 @@ describe("#2464 review: sanctioned money cannot be re-appropriated away", () => 
   });
   it("a budget (RE) re-appropriation leaves room for the approved sanctions too", async () => {
     const budgetOf = async (headId: string) => (await scoped(T, (tx) => tx.select().from(financeBudgets).where(and(eq(financeBudgets.tenantId, T), eq(financeBudgets.headId, headId), eq(financeBudgets.fy, FY)))))[0]!;
+    // D-F1: a never-revised BE/RE row now follows its allocation (the Rs 50,000 re-appropriation above already took it to
+    // Rs 1 lakh). This test is about the RE instrument itself, so revise the RE first (as a supplementary grant would).
+    await scoped(T, (tx) => tx.update(financeBudgets).set({ reMinor: 15000000n }).where(and(eq(financeBudgets.tenantId, T), eq(financeBudgets.headId, H.edu))));
     const edu = await budgetOf(H.edu); const med = await budgetOf(H.med);
     // RE Rs 1.5 lakh, Rs 1 lakh sanctioned: Rs 50,000 is free
     expect(await scoped(T, (tx) => budgetRepo.transferBudgetReMinorGuarded(tx, edu.id, med.id, 5000001n, T, CHECK_B))).toBe(false);
