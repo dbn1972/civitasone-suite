@@ -262,14 +262,19 @@ describe("D-F8 concurrent double release is closed by the database", () => {
     expect((await readBill(id))?.releasedBy).toBe(live[0]?.createdBy);
   });
 
-  it("the DB allows ONE payment row per bill, even after a failed one (uq_finance_payments_tenant_bill, migration 0054)", async () => {
+  it("a failed/cancelled payment does NOT block re-pay, a LIVE one does (partial uq_finance_payments_tenant_bill, migration 0195)", async () => {
     const id = await seedBill();
     const ins = (status: string) => scoped(TENANT, (tx) => tx.insert(financePayments).values({
       id: randomUUID(), tenantId: TENANT, billId: id, mode: "NEFT", amountMinor: NET, status, createdBy: OTHER, updatedBy: OTHER,
     }));
     await ins("failed");
+    await ins("cancelled");
+    // the route pre-check lets a re-pay through when only dead rows exist
+    expect((await pay(id, RELEASER, NET.toString())).json().code).not.toBe("PAYMENT_ALREADY_EXISTS");
+    // a LIVE row still blocks a duplicate, in the DB ...
+    await ins("initiated");
     await expect(ins("initiated")).rejects.toThrow(/uq_finance_payments_tenant_bill/);
-    // ... so the route refuses it up front rather than letting the worker hit the index
+    // ... and the route refuses it up front rather than letting the worker hit the index
     expect((await pay(id, RELEASER, NET.toString())).json().code).toBe("PAYMENT_ALREADY_EXISTS");
   });
 });
