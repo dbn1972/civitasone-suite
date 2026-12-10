@@ -118,6 +118,10 @@ export async function createContract(ctx: RequestContext, body: CreateContractBo
     if (!po) throw new HttpError(422, "PO_NOT_FOUND", "the purchase order reference does not match any purchase order");
   }
   const id = randomUUID();
+  // N-C6: the read above races; claim the number atomically so exactly one concurrent create is accepted.
+  if (!(await repo.reserveContractNumber(ctx.tenantId, body.contractNo, id))) {
+    throw new HttpError(409, "DUPLICATE_NUMBER", "a contract with this number already exists or is being created");
+  }
   await queue.publish(COMMANDS.contractCreate, {
     messageId: id, type: COMMANDS.contractCreate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
