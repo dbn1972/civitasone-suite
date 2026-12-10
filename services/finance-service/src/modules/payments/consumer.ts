@@ -669,7 +669,7 @@ export function registerPaymentsConsumers(queue: Queue): void {
     });
     } catch (err) {
       // D-F8: a business refusal (bill no longer 'passed', payer is the passer, ...) can never succeed on retry, and the
-      // losing side of a concurrent double release hits uq_finance_payments_tenant_bill (0054, one payment row per bill). Dead-letter both once instead of
+      // losing side of a concurrent double release hits uq_finance_payments_tenant_bill (0054; partial since 0195: one LIVE payment per bill). Dead-letter both once instead of
       // retrying to exhaustion. The throw rolls back the WHOLE transaction (inbox row, payment, bill update), so the loser
       // leaves the bill exactly as the winner left it.
       if (err instanceof DomainError) throw new NonRetryableError(`[finance/payments] ${err.message}`, err);
