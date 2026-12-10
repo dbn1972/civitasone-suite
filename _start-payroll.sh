@@ -1,5 +1,6 @@
 #!/bin/bash
 export NODE_ENV=development
+export ALLOW_HEADER_TENANT=true
 export JWT_ALGORITHM=HS256
 export JWT_SECRET=test_secret_for_civitasone_32chr
 export DATABASE_URL="postgres://civitas_admin:civitas_dev_pw@localhost:5435/civitas_payroll"

@@ -43,6 +43,8 @@ export JWT_SECRET="${JWT_SECRET:-civitasone-dev-secret}"
 export INTERNAL_SERVICE_SECRET="${INTERNAL_SERVICE_SECRET:-civitasone-internal-dev-secret}"
 export LOG_LEVEL="${LOG_LEVEL:-warn}"
 export NODE_ENV="development"
+# N-X8: explicit dev opt-in so HS256 tid-less tokens may pick the tenant via x-tenant-id.
+export ALLOW_HEADER_TENANT="${ALLOW_HEADER_TENANT:-true}"
 
 # Dev-only at-rest-encryption / signing secrets. NODE_ENV is pinned to
 # "development" above, the same posture ecosystem.config.js uses (it falls back

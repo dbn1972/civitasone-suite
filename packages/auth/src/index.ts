@@ -150,6 +150,20 @@ export function isSharedSecretJwtMode(): boolean {
   return isDevOrTestEnv() && (process.env.JWT_ALGORITHM ?? "RS256") === "HS256";
 }
 
+/**
+ * N-X8: the ONE predicate deciding whether the client-supplied x-tenant-id
+ * header may select the tenant for a token that carries no `tid` claim.
+ * Fail-closed by default: NODE_ENV=test (unit/integration harness) is allowed;
+ * NODE_ENV=development additionally requires the EXPLICIT opt-in
+ * ALLOW_HEADER_TENANT=true. NODE_ENV=development alone (e.g. a non-prod
+ * deployment that forgot DEPLOY_ENV=production) no longer trusts the header.
+ */
+export function isHeaderTenantAllowed(): boolean {
+  const env = process.env.NODE_ENV ?? "";
+  if (env === "test") return true;
+  return env === "development" && (process.env.ALLOW_HEADER_TENANT ?? "").trim().toLowerCase() === "true";
+}
+
 /** Throws when NODE_ENV enables the dev/test fallbacks on a deployment marked production. */
 export function assertDevPostureNotInProduction(): void {
   if (isDevOrTestEnv() && isProductionDeployMarked()) {
@@ -253,8 +267,10 @@ export function toRequestContext(
   // tid gets NO tenant, even in development: UAT Keycloak has enabled users without
   // the tenantId attribute, and a direct-to-service request with such a real token
   // could otherwise pick any tenant via the header.
+  // N-X8: additionally gated on the explicit ALLOW_HEADER_TENANT opt-in (see
+  // isHeaderTenantAllowed); without it a tid-less token yields NO tenant ("").
   const trustedHeaderTenant =
-    isDevOrTestEnv() ? headerTenantId : undefined;
+    isHeaderTenantAllowed() ? headerTenantId : undefined;
   const tenantId = payload.tid ?? payload.tenantId ?? trustedHeaderTenant ?? "";
   return {
     tenantId,
