@@ -443,7 +443,7 @@ export async function processPurgeCycle(
 
   // VIS-06: scrub the cleartext recipients out of subject_purged hand-off rows that have been relayed.
   try {
-    const scrubbed = await redactPublishedPurgeEvents(db);
+    const scrubbed = await redactPublishedPurgeEvents(scannerDb);
     if (scrubbed > 0) logger?.info({ scrubbed, event: "dpdp_purge_events_scrubbed" }, "DPDP purge: scrubbed relayed subject_purged outbox rows");
   } catch (err) {
     logger?.warn({ err, event: "dpdp_purge_events_scrub_failed" }, "DPDP purge: failed to scrub relayed subject_purged outbox rows");

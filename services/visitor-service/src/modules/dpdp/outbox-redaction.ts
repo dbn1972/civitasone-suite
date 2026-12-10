@@ -65,8 +65,13 @@ function normaliseValues(values: string[]): string[] {
   return [...set];
 }
 
+/**
+ * Escape ONLY the ASCII regex metacharacters for a Postgres ARE. Everything else (including non-ASCII
+ * letters such as Devanagari/accented names) stays literal: backslash-escaping a non-ASCII letter is an
+ * escape sequence in some Postgres builds and could abort the purge transaction (VIS-06 review).
+ */
 function escapeRegex(s: string): string {
-  return s.replace(/[^A-Za-z0-9\s]/g, "\\$&"); // Postgres ARE: backslash + non-alnum = literal
+  return s.replace(/[.\\*+?^${}()|[\]]/g, "\\$&");
 }
 function escapeJsRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -160,7 +165,8 @@ export async function redactSubjectOutbox(
 /**
  * Scrub the cleartext recipients from `visitor.dpdp.subject_purged` rows that have already been
  * relayed (published_at set — the consumer holds its own copy of the message). Idempotent; run every
- * purge cycle. Rows not yet relayed are left alone so the hand-off is never lost.
+ * purge cycle. MUST be given the BYPASSRLS scanner pool (the app role may be RLS-filtered to zero rows
+ * when no tenant GUC is set, which would silently no-op this scrub). Rows not yet relayed are left alone so the hand-off is never lost.
  */
 export async function redactPublishedPurgeEvents(db: DrizzleTx): Promise<number> {
   const res = await db

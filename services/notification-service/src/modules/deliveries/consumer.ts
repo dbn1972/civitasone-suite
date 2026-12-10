@@ -124,6 +124,9 @@ async function processSend(msg: CommandEnvelope<SendPayload>): Promise<void> {
   // and derive recipient from recipientId when the explicit field is absent.
   const effectiveRecipient = p.recipient ?? p.recipientId ?? msg.actorId;
   const recipientId = p.recipientId ?? null;
+  // VIS-06: the producer redacted the recipient of an erased DPDP subject (outbox payload redaction).
+  // Nothing to deliver and nothing worth retrying — consume quietly instead of failing through the retry ladder.
+  if (effectiveRecipient === "[PURGED]") return;
   const effectiveTemplateId = p.templateId ?? "00000000-0000-4000-8001-000000000000"; // SYSTEM_TEMPLATE_IDS.default
   const inlineBody = p.body;   // present only on legacy direct-body shape
   const inlineSubject = p.subject ?? undefined;

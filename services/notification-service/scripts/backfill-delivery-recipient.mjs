@@ -42,8 +42,9 @@ try {
     if (rows.length === 0) break;
     for (const r of rows) {
       scanned++; lastId = r.id;
-      if (r.recipient == null || r.recipient === "" || r.recipient === "[PURGED]") continue;
+      if (r.recipient == null || r.recipient === "") continue;
       const clear = isEncrypted(r.recipient) ? decryptPii(r.recipient) : r.recipient;
+      if (clear === "[PURGED]") continue; // anonymised row (may itself be sealed): no hash, nothing to seal
       const needSeal = !isEncrypted(r.recipient);
       const needHash = r.recipient_hash == null;
       if (!needSeal && !needHash) continue;

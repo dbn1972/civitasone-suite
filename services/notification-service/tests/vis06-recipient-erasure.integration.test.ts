@@ -5,6 +5,7 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { runWithTenant } from "@civitasone/db";
+import { decryptPii } from "../src/shared/pii-crypto.js";
 import { MemoryQueue } from "@civitasone/queue";
 import { db, sqlClient } from "../src/shared/db.js";
 import * as repo from "../src/modules/deliveries/repo.js";
@@ -24,7 +25,7 @@ async function raw<T>(fn: (sql: typeof sqlClient) => Promise<T> | T): Promise<T>
   }) as Promise<T>;
 }
 
-async function insert(id: string, recipient: string, status = "sent") {
+async function insert(id: string, recipient: string, status = "delivered") {
   await runWithTenant(TENANT, () =>
     db.transaction((tx) =>
       repo.insertDelivery(tx, { id, tenantId: TENANT, templateId: TEMPLATE, recipient, channel: "sms", status, createdBy: ACTOR, updatedBy: ACTOR, version: 1 }),
@@ -61,12 +62,12 @@ describe("VIS-06 deliveries.recipient sealed + erased", () => {
 
     const rows = await raw((sql) => sql`SELECT id, recipient, recipient_hash, status FROM deliveries.deliveries WHERE tenant_id = ${TENANT}`);
     const by = Object.fromEntries(rows.map((r) => [r.id as string, r]));
-    expect(by[mine].recipient).toBe(RECIPIENT_PURGED);
+    expect(decryptPii(by[mine].recipient as string)).toBe(RECIPIENT_PURGED); // sentinel is itself sealed on write
     expect(by[mine].recipient_hash).toBeNull();
-    expect(by[mine].status).toBe("sent");
-    expect(by[mineQueued].recipient).toBe(RECIPIENT_PURGED);
+    expect(by[mine].status).toBe("delivered");
+    expect(decryptPii(by[mineQueued].recipient as string)).toBe(RECIPIENT_PURGED);
     expect(by[mineQueued].status).toBe("skipped"); // retry sweeper must not send to a purged address
     expect(String(by[other].recipient).startsWith("enc:v2:")).toBe(true);
-    expect(rows.some((r) => String(r.recipient).includes("98765"))).toBe(false);
+    expect(rows.some((r) => String(r.recipient).includes("98765") || (r.recipient_hash == null && r.id === other))).toBe(false);
   });
 });

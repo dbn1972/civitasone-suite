@@ -72,4 +72,12 @@ describe("redactPayload (VIS-06 outbox erasure)", () => {
     const r = redactPayload({ note: "Al went to Alabama" }, { ids: [], values: ["Al"] });
     expect(r.changed).toBe(false);
   });
+
+  it("matches non-ASCII (Devanagari / accented) names", () => {
+    const subj = { ids: [], values: ["राम प्रसाद", "José Núñez"] };
+    const r = redactPayload({ a: "Namaste राम प्रसाद ji", b: "josé núñez" }, subj);
+    expect(r.changed).toBe(true);
+    expect(JSON.stringify(r.payload)).not.toContain("राम");
+    expect(JSON.stringify(r.payload).toLowerCase()).not.toContain("josé");
+  });
 });
