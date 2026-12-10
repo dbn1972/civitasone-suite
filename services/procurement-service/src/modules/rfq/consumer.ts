@@ -6,6 +6,8 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import { allocateDocNo } from "../../shared/numbering.js";
+import { NonRetryableError } from "@civitasone/queue";
+import * as blacklistRepo from "../vendor-blacklist/repo.js";
 import * as repo from "./repo.js";
 import { assertRfqTransition, assertDistinctMakerChecker, computeResponseTotalMinor } from "./domain.js";
 
@@ -82,6 +84,11 @@ export function registerRfqConsumers(queue: Queue): void {
       if (rfq.status !== "issued") {
         log.warn({ rfqId: p.rfqId, status: rfq.status }, "rfq.respond: RFQ not open for responses, dropping");
         return;
+      }
+
+      // PRO-D1 defence in depth (route/command pre-check can race a blacklist add).
+      if (await blacklistRepo.isVendorBarredTx(tx, p.tenantId, p.vendorId)) {
+        throw new NonRetryableError(`[VENDOR_BLACKLISTED] vendor ${p.vendorId} is blacklisted/debarred and cannot respond to an RFQ`);
       }
 
       const rfqItems = await repo.findRfqItemsByRfqTx(tx, p.rfqId, p.tenantId);
@@ -169,6 +176,10 @@ export function registerRfqConsumers(queue: Queue): void {
       }
       if (response.status !== "submitted") {
         throw new Error(`response ${p.responseId} is not awardable (status '${response.status}')`);
+      }
+      // PRO-D1 last line of defence at award.
+      if (await blacklistRepo.isVendorBarredTx(tx, p.tenantId, response.vendorId)) {
+        throw new NonRetryableError(`[VENDOR_BLACKLISTED] vendor ${response.vendorId} is blacklisted/debarred and cannot be awarded`);
       }
 
       await repo.updateResponseVersioned(tx, response.id, response.version, {
