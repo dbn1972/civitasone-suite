@@ -55,6 +55,8 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, TASK_ROUTE_ROLES);
     const q = inboxQuery.parse(req.query);
+    // N-X1: tasks delegated to the caller are in their waiting tab.
+    const delegated = await delegationRepo.delegatedScope(ctx.tenantId, ctx.actorId);
     const refTypes = q.refType !== undefined ? (Array.isArray(q.refType) ? q.refType : [q.refType]) : undefined;
     const filter = refTypes ? { refTypes } : {};
     let rows;
@@ -64,7 +66,7 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
       // PR #2460 review: search matches what the row SHOWS (reference, sender name and designation,
       // module facts, workflow names), so it resolves the summaries of the tab candidates first,
       // under the same participant / strict gates, and keeps the module filter.
-      const candidates = await listInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, SEARCH_CANDIDATES, 0, filter);
+      const candidates = await listInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, SEARCH_CANDIDATES, 0, filter, delegated);
       searchCapped = candidates.length >= SEARCH_CANDIDATES;
       const summaries = await getRefSummariesBatched(ctx.tenantId, viewerOf(ctx),
         candidates.filter((r) => r.refType && r.refId).map((r) => ({ refType: r.refType!, refId: r.refId! })), callerAuthOf(req));
@@ -79,11 +81,11 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
       rows = matched.slice(q.offset, q.offset + q.limit);
     } else {
       [rows, total] = await Promise.all([
-        listInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, q.limit, q.offset, filter),
-        countInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, filter),
+        listInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, q.limit, q.offset, filter, delegated),
+        countInbox(ctx.tenantId, q.tab, ctx.roles, ctx.actorId, filter, delegated),
       ]);
     }
-    const counts = await inboxCounts(ctx.tenantId, ctx.roles, ctx.actorId);
+    const counts = await inboxCounts(ctx.tenantId, ctx.roles, ctx.actorId, delegated);
     return reply.send({
       data: rows,
       pagination: { total, pageSize: q.limit, hasMore: q.offset + rows.length < total, ...(searchCapped ? { searchCapped: true } : {}) },
@@ -94,7 +96,7 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/workflow/inbox/counts", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, TASK_ROUTE_ROLES);
-    return reply.send({ data: await inboxCounts(ctx.tenantId, ctx.roles, ctx.actorId) });
+    return reply.send({ data: await inboxCounts(ctx.tenantId, ctx.roles, ctx.actorId, await delegationRepo.delegatedScope(ctx.tenantId, ctx.actorId)) });
   });
 
   // Business context for a batch of refs across modules (participant-scoped, batched, cached).
@@ -112,7 +114,8 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, TASK_ROUTE_ROLES);
     const { id } = idParam.parse(req.params);
     const task = await taskRepo.findById(id, ctx.tenantId);
-    if (!task || !(await taskRepo.canViewInstance(ctx.tenantId, task.instanceId, ctx.roles, ctx.actorId))) {
+    const delegated = await delegationRepo.delegatedScope(ctx.tenantId, ctx.actorId);
+    if (!task || !(await taskRepo.canViewInstance(ctx.tenantId, task.instanceId, ctx.roles, ctx.actorId, delegated))) {
       throw new HttpError(404, "NOT_FOUND", "task not found");
     }
     const [instance, history, steps, delegations] = await Promise.all([
@@ -140,9 +143,11 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
     const isSuperAdmin = ctx.roles.includes("super_admin");
     const isAdmin = isSuperAdmin || ctx.roles.includes("workflow_admin");
     const pending = task.status === "pending" && !task.isCall;
-    const delegatedFromAssignee = !!task.assigneeId && delegations.some((d) => d.delegatorId === task.assigneeId);
+    // N-X1: only a delegation that conveys THIS task's role (and whose delegator still holds it) stands in.
+    const delegatedFromAssignee = !!task.assigneeId && delegated.delegatorIds.includes(task.assigneeId)
+      && (!task.roleRef || (delegated.byDelegator[task.assigneeId]?.includes(task.roleRef) ?? false));
     const holdsRole = task.roleRef
-      ? isSuperAdmin || ctx.roles.includes(task.roleRef) || delegations.length > 0
+      ? isSuperAdmin || ctx.roles.includes(task.roleRef) || delegated.roles.includes(task.roleRef)
       : isAdmin || task.assigneeId === ctx.actorId || delegatedFromAssignee;
     const assigneeOk = !task.assigneeId || task.assigneeId === ctx.actorId || isAdmin || delegatedFromAssignee;
     const isMaker = instance.createdBy === ctx.actorId || delegations.some((d) => d.delegatorId === instance.createdBy);
