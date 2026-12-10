@@ -277,7 +277,7 @@ describe("Gap 2 — Bill amount vs award ceiling (FR-BIL-012)", () => {
       },
     });
     // bills insert + bill_items insert (one measurement line).
-    expect(mockInserted).toHaveLength(2);
+    expect(mockInserted).toHaveLength(7); // + 5 default statutory deduction rows (WRK-N5)
   });
 });
 
