@@ -10,6 +10,7 @@ import {
   MUNICIPAL_EVENT_TYPES,
 } from "../../shared/cross-events.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
+import { displayName } from "../../shared/pii-crypto.js";
 import * as repo from "./repo.js";
 import * as licenceRepo from "../licences/repo.js";
 import * as regRepo from "../registrations/repo.js";
@@ -27,7 +28,7 @@ async function resolveVendorName(licenceId: string, tenantId: string): Promise<s
   const licence = await licenceRepo.findById(licenceId, tenantId);
   if (!licence) return null;
   const reg = await regRepo.findById(licence.registrationId, tenantId);
-  return reg?.vendorName ?? null;
+  return reg ? displayName(reg.vendorName, reg.id) : null;
 }
 
 const log = pino({ name: "vendor.lifecycle.consumer" });

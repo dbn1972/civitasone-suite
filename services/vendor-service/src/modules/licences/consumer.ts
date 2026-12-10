@@ -8,6 +8,7 @@ import { tenantScoped } from "../../shared/tenant-queue.js";
 import { emitMunicipalNotification, MUNICIPAL_EVENT_TYPES } from "../../shared/cross-events.js";
 import { parsePaymentConfirmed } from "@civitasone/events";
 import { COMMANDS, CONSUMED_EVENTS, EVENTS, SERVICE } from "../../topics.js";
+import { displayName } from "../../shared/pii-crypto.js";
 import * as repo from "./repo.js";
 import * as regRepo from "../registrations/repo.js";
 import { calculateLicenceFeeMinor, generateLicenceNumber, generateVerificationCode } from "./domain.js";
@@ -97,7 +98,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       });
       await emitMunicipalNotification(tx, ctxOf(msg), {
         eventType: MUNICIPAL_EVENT_TYPES.permitIssued,
-        recipient: reg.vendorName,
+        recipient: displayName(reg.vendorName, reg.id),
         recipientId: p.id,
         variables: { licenceId: p.id, licenceNumber, zone: p.zone, spotNumber: p.spotNumber },
       });
@@ -136,7 +137,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: reg.vendorName,
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { licenceId: p.id, status: "suspended", reason: p.reason },
         });
@@ -173,7 +174,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       if (reg) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
           eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-          recipient: reg.vendorName,
+          recipient: displayName(reg.vendorName, reg.id),
           recipientId: p.id,
           variables: { licenceId: p.id, status: "cancelled", reason: p.reason },
         });
@@ -237,7 +238,7 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       });
       await emitMunicipalNotification(tx, ctxOf(msg), {
         eventType: MUNICIPAL_EVENT_TYPES.statusChanged,
-        recipient: reg.vendorName,
+        recipient: displayName(reg.vendorName, reg.id),
         recipientId: reg.id,
         variables: { registrationId: reg.id, status: "fee_paid", transactionId },
       });

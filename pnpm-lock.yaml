@@ -5646,6 +5646,9 @@ importers:
       '@civitasone/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
+      '@civitasone/pii-crypto':
+        specifier: workspace:*
+        version: link:../../packages/pii-crypto
       '@civitasone/queue':
         specifier: workspace:*
         version: link:../../packages/queue

@@ -11,8 +11,10 @@
  * an enc: value). Legacy plaintext (no enc: prefix) passes through decryptPii
  * so rows written before this change stay readable.
  */
+import { pino } from "pino";
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
+const log = pino({ name: "vendor.pii-crypto" });
 const PREFIX_V2 = "enc:v2:";
 const IV_LEN = 12;
 const TAG_LEN = 16;
@@ -115,4 +117,44 @@ export function maskAadhaar(stored: string): string {
     return "XXXXXXXXXXXX";
   }
   return `${"X".repeat(Math.max(plain.length - 4, 8))}${plain.slice(-4)}`;
+}
+
+function decryptOrNull(stored: string): string | null {
+  try {
+    return decryptPii(stored);
+  } catch {
+    return null;
+  }
+}
+
+/** Display mask for a phone number: last 4 digits only (ciphertext or legacy plaintext). */
+export function maskPhone(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return `${"*".repeat(Math.max(plain.length - 4, 4))}${plain.slice(-4)}`;
+}
+
+/**
+ * Display mask for a vendor name: first letter of each word, the rest starred
+ * ("Ramesh Kumar" -> "R*** K***"). Undecryptable values are fully masked.
+ */
+export function maskName(stored: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) return "****";
+  return plain.trim().split(/\s+/).map((w) => `${w.charAt(0)}***`).join(" ");
+}
+
+/**
+ * Plaintext name for server-side use only (notification recipient line); never
+ * returned to API callers. Undecryptable values degrade to a generic label
+ * rather than failing the whole state transition.
+ */
+export function displayName(stored: string, registrationId?: string): string {
+  const plain = decryptOrNull(stored);
+  if (plain === null) {
+    // A key mismatch must be visible, not silently turn every notification/challan into "Vendor".
+    log.warn({ registrationId }, "vendor name could not be decrypted; falling back to generic label");
+    return "Vendor";
+  }
+  return plain;
 }
