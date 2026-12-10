@@ -149,7 +149,10 @@ beforeAll(async () => {
   await wipeTenant(OTHER_TENANT);
   await seedVendor(V_L1);
   await seedVendor(V_L2);
-  await seedVendor(V_BLACK, "blacklisted");
+  // PRO-D1: a vendor blacklisted at bid time is now refused at entry, so V_BLACK
+  // starts registered and is blacklisted AFTER bidding (just before award) to keep
+  // exercising the award-time defence-in-depth check.
+  await seedVendor(V_BLACK, "registered");
 });
 
 afterAll(async () => {
@@ -375,6 +378,10 @@ describe("Tender lifecycle — full L1 competitive flow + SoD + finance commitme
     const q = wireTenantAwareQueue(new MemoryQueue());
     registerTenderConsumers(q);
     await q.start();
+    await runWithTenant(TENANT, () => db.transaction(async (tx) => {
+      await tx.update(procurementVendors).set({ vendorType: "blacklisted" })
+        .where(and(eq(procurementVendors.id, V_BLACK), eq(procurementVendors.tenantId, TENANT)));
+    }));
     // Award value (Rs 3,50,000) is above the SANCTION_REQUIRED floor (Rs 1,000),
     // so a sanctionRef MUST accompany the award or the consumer rejects it
     // in-txn (SANCTION_REQUIRED) to avoid divergence with the downstream PO gate.

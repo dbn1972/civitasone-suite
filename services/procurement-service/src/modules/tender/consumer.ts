@@ -125,6 +125,10 @@ export function registerTenderConsumers(queue: Queue): void {
       if (existing.some((b) => b.vendorId === p.vendorId)) {
         throw new NonRetryableError(`[DUPLICATE_BID] vendor ${p.vendorId} has already submitted a bid for this tender`);
       }
+      // PRO-D1 defence in depth (route pre-check can race a blacklist add).
+      if (await blacklistRepo.isVendorBarredTx(tx, p.tenantId, p.vendorId)) {
+        throw new NonRetryableError(`[VENDOR_BLACKLISTED] vendor ${p.vendorId} is blacklisted/debarred and cannot submit a bid`);
+      }
       const bidNo = await allocateDocNo(tx, p.tenantId, "bid");
       // Technical envelope row — NO financial value stored here.
       await repo.insertBid(tx, {
@@ -171,11 +175,14 @@ export function registerTenderConsumers(queue: Queue): void {
       for (const r of p.results) {
         const bid = await repo.findBidByIdTx(tx, r.bidId, p.tenantId);
         if (!bid || bid.tenderId !== p.id) continue;
+        // PRO-D1: never qualify a blacklisted/debarred vendor (blacklisted after entry).
+        const barred = r.qualified && await blacklistRepo.isVendorBarredTx(tx, p.tenantId, bid.vendorId);
+        const qualified = r.qualified && !barred;
         await repo.updateBidVersioned(tx, r.bidId, bid.version, {
-          technicalQualified: r.qualified,
+          technicalQualified: qualified,
           technicalScore: r.score ?? bid.technicalScore,
-          qualificationNotes: r.notes ?? null,
-          status: r.qualified ? "technically_qualified" : "technically_rejected",
+          qualificationNotes: barred ? "[VENDOR_BLACKLISTED] vendor blacklisted/debarred; not qualified" : (r.notes ?? null),
+          status: qualified ? "technically_qualified" : "technically_rejected",
           updatedBy: msg.actorId,
         });
       }
@@ -208,6 +215,8 @@ export function registerTenderConsumers(queue: Queue): void {
       for (const bid of bids) {
         // Read guard at write time too: only qualified bids' envelopes open.
         if (bid.technicalQualified !== true) continue;
+        // PRO-D1: a vendor blacklisted after qualification must not have its envelope opened.
+        if (await blacklistRepo.isVendorBarredTx(tx, p.tenantId, bid.vendorId)) continue;
         // Tender already in financial_evaluation here (just set or pre-existing).
         assertCanOpenFinancial("financial_evaluation", bid.technicalQualified);
         const fin = await repo.findFinancialBidByBidIdTx(tx, bid.id, p.tenantId);

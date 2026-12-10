@@ -4,6 +4,8 @@ import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
+import { db } from "../../shared/db.js";
+import * as blacklistRepo from "../vendor-blacklist/repo.js";
 import * as docsRepo from "./docs-repo.js";
 import { assertDistinctMakerChecker, assertTechEvaluatorDistinct, DomainError } from "./domain.js";
 import { assertModeAllowedForValue, modeForTenderType, GfrModeError } from "../gfr/mode-bands.js";
@@ -99,6 +101,13 @@ export async function submitBid(ctx: RequestContext, tenderId: string, body: Sub
     throw new HttpError(409, "DUPLICATE_BID", `vendor ${body.vendorId} has already submitted a bid for this tender`);
   }
 
+  // PRO-D1: a blacklisted / debarred vendor is refused at bid ENTRY, synchronously
+  // (422), instead of being accepted and only blocked at award. The consumer and
+  // the award path re-check (defence in depth).
+  if (await db.transaction((tx) => blacklistRepo.isVendorBarredTx(tx, ctx.tenantId, body.vendorId))) {
+    throw new HttpError(422, "VENDOR_BLACKLISTED", `vendor ${body.vendorId} is blacklisted/debarred and cannot submit a bid`);
+  }
+
   const id = randomUUID();
   await queue.publish(COMMANDS.tenderBidSubmit, {
     messageId: id, type: COMMANDS.tenderBidSubmit,
@@ -112,6 +121,16 @@ export async function submitBid(ctx: RequestContext, tenderId: string, body: Sub
 }
 
 export async function technicalEvaluate(ctx: RequestContext, tenderId: string, body: TechEvaluateBody): Promise<Accepted> {
+  // PRO-D1: a blacklisted/debarred vendor's bid cannot be qualified (sync 422).
+  const qualifyIds = new Set(body.results.filter((r) => r.qualified).map((r) => r.bidId));
+  if (qualifyIds.size > 0) {
+    const bids = (await repo.findBidsByTender(tenderId)).filter((b) => qualifyIds.has(b.id));
+    for (const b of bids) {
+      if (await db.transaction((tx) => blacklistRepo.isVendorBarredTx(tx, ctx.tenantId, b.vendorId))) {
+        throw new HttpError(422, "VENDOR_BLACKLISTED", `bid ${b.id}: vendor is blacklisted/debarred and cannot be technically qualified`);
+      }
+    }
+  }
   await queue.publish(COMMANDS.tenderTechEvaluate, {
     messageId: randomUUID(), type: COMMANDS.tenderTechEvaluate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
