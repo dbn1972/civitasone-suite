@@ -237,3 +237,28 @@ describe("DELETE /v1/contract/approval-levels/:id — queue-first CQRS", () => {
     expect(H.publishMock).not.toHaveBeenCalled();
   });
 });
+
+describe("GET /v1/contract/approval-levels/resolve — N-C7 role check", () => {
+  it("allows procurement_admin (who can approve contracts) to resolve a level", async () => {
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/contract/approval-levels/resolve?contractValue=200000",
+      headers: { authorization: `Bearer ${adminToken(["procurement_admin"])}` },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.requiredRole).toBe("manager");
+  });
+
+  it("still rejects an unrelated role with 403", async () => {
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/contract/approval-levels/resolve?contractValue=200000",
+      headers: { authorization: `Bearer ${adminToken(["some_other_role"])}` },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(403);
+  });
+});
