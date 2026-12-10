@@ -90,7 +90,7 @@ export function registerBudgetConsumers(rawQueue: Queue): void {
         tenantId: p.tenantId, headId: p.headId, fy: p.fy, beMinor: BigInt(p.beMinor), actorId: msg.actorId,
       });
       if (adopted) {
-        await audit(tx as Parameters<typeof enqueue>[0], msg, "create", "budget", p.id);
+        await audit(tx as Parameters<typeof enqueue>[0], msg, "create", "budget", adopted);
         return;
       }
       try {

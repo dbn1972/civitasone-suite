@@ -91,6 +91,10 @@ async function main(): Promise<void> {
   if (!url) throw new Error("DATABASE_URL is required");
   const sql = postgres(url, { max: 1 });
   try {
+    if (tenants.length === 0) {
+      const [{ n }] = await sql<{ n: string }[]>`SELECT count(DISTINCT tenant_id)::text AS n FROM budget.finance_budget_allocation`;
+      if (n === "0") process.stderr.write("WARNING: 0 tenants visible - are you running under an owner/BYPASSRLS DATABASE_URL? FORCE RLS hides every tenant from a service role (finance_svc), so this run would silently find nothing to do. Pass --tenant <uuid> or use the owner role.\n");
+    }
     const plans = await planBudgetProvision(sql, tenants);
     for (const p of plans) process.stdout.write(`${p.tenantId} ${p.fy} ${p.headId} BE=RE=${p.allocatedMinor} utilised=${p.utilisedMinor}\n`);
     if (!apply) { process.stdout.write(`DRY RUN: ${plans.length} BE/RE rows would be created. Re-run with --apply to write.\n`); return; }

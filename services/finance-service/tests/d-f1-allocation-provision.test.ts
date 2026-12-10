@@ -29,7 +29,7 @@ const T = randomUUID();
 const MAKER = "00000000-aaaa-4000-8000-0000000f0101";
 const CHECK = "00000000-aaaa-4000-8000-0000000f0102";
 const FY = currentFyIST();
-const H = { a: randomUUID(), b: randomUUID(), none: randomUUID(), c: randomUUID(), d: randomUUID(), e: randomUUID(), f: randomUUID(), g: randomUUID() };
+const H = { a: randomUUID(), b: randomUUID(), none: randomUUID(), c: randomUUID(), d: randomUUID(), e: randomUUID(), f: randomUUID(), g: randomUUID(), h: randomUUID() };
 const as = (sub: string, roles: string[]) => ({ authorization: `Bearer ${signToken({ sub, tid: T, roles, sid: `s-${sub.slice(-3)}` }, SECRET)}` });
 type Sent = { topic: string; env: Record<string, unknown> };
 let sent: Sent[] = [];
@@ -71,7 +71,7 @@ beforeAll(async () => {
       { id: H.a, tenantId: T, code: "2202", name: "General Education", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
       { id: H.b, tenantId: T, code: "2210", name: "Medical", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
       { id: H.none, tenantId: T, code: "2215", name: "Water", level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER },
-      ...(["c", "d", "e", "f", "g"] as const).map((k, i) => ({ id: H[k], tenantId: T, code: `23${i}0`, name: `Head ${k}`, level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER })),
+      ...(["c", "d", "e", "f", "g", "h"] as const).map((k, i) => ({ id: H[k], tenantId: T, code: `23${i}0`, name: `Head ${k}`, level: 1, classification: "expense", createdBy: MAKER, updatedBy: MAKER })),
     ]);
   });
 });
@@ -132,8 +132,16 @@ const reappropriate = async (fromHeadId: string, toHeadId: string, amountMinor: 
 describe("D-F1: the formal BE create adopts a derived row", () => {
   it("allocate a head, then a formal BE different from the allocation is accepted and sets the real BE/RE", async () => {
     await setAllocation(H.c, 2000000);
-    expect((await createBe(H.c, 5000000)).statusCode).toBe(202);
+    const res = await createBe(H.c, 5000000);
+    expect(res.statusCode).toBe(202);
     const b = await budgetOf(H.c);
+    // the returned id is the real budget row (GET /budgets/:id resolves), not the command id
+    expect(res.json().id).toBe(b?.id);
+    const got = await app.inject({ method: "GET", url: `/v1/finance/budgets/${res.json().id}`, headers: as(MAKER, ["finance_officer"]) });
+    expect(got.statusCode).toBe(200);
+    const fresh = await createBe(H.h, 1234000); // normal insert path: the id is the command id, which is the new row id
+    expect(fresh.statusCode).toBe(202);
+    expect(fresh.json().id).toBe((await budgetOf(H.h))?.id);
     expect(b?.beMinor).toBe(5000000n);
     expect(b?.reMinor).toBe(5000000n);
   });
