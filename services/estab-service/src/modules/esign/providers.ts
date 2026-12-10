@@ -10,7 +10,30 @@ import { DomainError, type ESignProvider, type SignMethod, type SignatureResult,
  * legal signature in production logs.
  */
 
+/**
+ * EST-D7: the mock CMS path (`MOCK-CMS.*`) mints and accepts unverifiable,
+ * forgeable signatures. It is fail-closed: allowed ONLY when the service is
+ * explicitly in a dev/test context: `DSC_ALLOW_MOCK=true` AND `NODE_ENV` is
+ * `development` or `test`. Any other deployment (including an unset NODE_ENV,
+ * i.e. production) rejects mock signing and verification.
+ * There is no production CMS verifier / CCA trust-root yet (follow-up).
+ */
+export function mockSignaturesAllowed(): boolean {
+  const env = process.env.NODE_ENV;
+  return process.env.DSC_ALLOW_MOCK === "true" && (env === "development" || env === "test");
+}
+/** True only for a marked mock CMS AND an explicitly-enabled dev/test mode. */
+function acceptMockCms(pkcs7: string): boolean {
+  return mockSignaturesAllowed() && pkcs7.startsWith("MOCK-CMS.");
+}
+
 function fakePkcs7(method: SignMethod, docHash: string, signerId: string): string {
+  if (!mockSignaturesAllowed()) {
+    throw new DomainError(
+      "MOCK_SIGNER_DISABLED",
+      "mock e-sign provider is disabled outside development (set DSC_ALLOW_MOCK=true with NODE_ENV=development); configure a CCA-licensed provider",
+    );
+  }
   const payload = JSON.stringify({ mock: true, method, docHash, signerId, ts: Date.now() });
   return `MOCK-CMS.${Buffer.from(payload).toString("base64")}`;
 }
@@ -34,7 +57,7 @@ export const mockAadhaarProvider: ESignProvider = {
   },
   async verify({ pkcs7 }) {
     return {
-      valid: pkcs7.startsWith("MOCK-CMS."),
+      valid: acceptMockCms(pkcs7),
       revoked: false,
       subject: "mock-aadhaar-signer",
       issuer: "Mock CCA eSign CA",
@@ -62,7 +85,7 @@ export const mockDscProvider: ESignProvider = {
     // Real impl: parse CMS, validate CCA Root→CA→signer chain, key usage, and
     // OCSP/CRL revocation. Mock: accept our marked CMS, reject anything else.
     return {
-      valid: pkcs7.startsWith("MOCK-CMS."),
+      valid: acceptMockCms(pkcs7),
       revoked: false,
       subject: "mock-dsc-signer",
       issuer: "Mock CCA Class 3 CA",
@@ -168,7 +191,7 @@ export function makeAadhaarEspProvider(cfg: EspEnv): ESignProvider {
     },
     async verify({ pkcs7 }) {
       return {
-        valid: pkcs7.startsWith("MOCK-CMS.") || pkcs7.length > 0,
+        valid: acceptMockCms(pkcs7), // fail-closed: no production CMS verifier wired yet
         revoked: false,
         subject: `${cfg.name}-esign-signer`,
         issuer: `${cfg.name} eSign CA`,
