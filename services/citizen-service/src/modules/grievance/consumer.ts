@@ -9,7 +9,7 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import {
   assertGrievanceTransition, assertGrievanceAssignable, inferPriority, inferDepartmentRef,
-  shouldAutoEscalate, GRIEVANCE_ESCALATION_SLA_DAYS,
+  shouldAutoEscalate, GRIEVANCE_ESCALATION_SLA_DAYS, resolveEscalationTarget,
 } from "./domain.js";
 
 export function registerGrievanceConsumers(rawQueue: Queue): void {
@@ -38,14 +38,17 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
       await repo.insertGrievance(tx, {
         id: p.id, tenantId: p.tenantId, citizenId: p.citizenId,
         category: p.category, subject: p.subject, description: p.description,
-        priority, departmentRef, assignedTo: msg.actorId, status: "assigned",
+        priority, departmentRef,
+        // CIT-SELF: queue to the department; never to the filer/complainant. An officer
+        // claims it later via the assign command.
+        assignedTo: null, status: "assigned",
         filedByActor: msg.actorId, filedOnBehalf,
         complainantName: p.complainantName ?? null, complainantContact,
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
       await repo.insertAction(tx, {
         tenantId: p.tenantId, grievanceId: p.id, officerId: msg.actorId,
-        actionType: "auto_assign", note: `Auto-assigned to ${departmentRef}`,
+        actionType: "auto_assign", note: `Queued to ${departmentRef}`,
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
       // DPDP: persist the consent record in the tamper-evident audit chain; the
@@ -68,6 +71,8 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
       const g = await repo.findGrievanceByIdTx(tx, p.id, msg.tenantId);
       if (!g) return;
       assertGrievanceAssignable(g.status);
+      // CIT-SELF: defence in depth behind the route check - never assign to the complainant.
+      if (p.assignedTo === g.citizenId) return;
       await repo.updateGrievance(tx, p.id, msg.tenantId, {
         status: "assigned", assignedTo: p.assignedTo,
         departmentRef: p.departmentRef ?? g.departmentRef,
@@ -147,9 +152,12 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const g = await repo.findGrievanceByIdTx(tx, p.grievanceId, msg.tenantId);
       if (!g) return;
+      const target = resolveEscalationTarget({
+        explicit: p.escalatedTo, assignedTo: g.assignedTo, citizenId: g.citizenId, departmentRef: g.departmentRef,
+      });
       await repo.insertEscalation(tx, {
         id: p.id, tenantId: p.tenantId, grievanceId: p.grievanceId,
-        level: 1, reason: p.reason, escalatedTo: p.escalatedTo ?? null, status: "open",
+        level: 1, reason: p.reason, escalatedTo: target.escalatedTo, escalatedToRef: target.escalatedToRef, status: "open",
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
       await enqueue(tx, {
@@ -162,7 +170,8 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
         payload: buildNotificationPayload({
           eventType: EVENTS.grievanceEscalated,
-          recipient: p.escalatedTo ?? g.departmentRef ?? "grievance-escalation",
+          recipient: target.escalatedTo ?? target.escalatedToRef,
+          ...(target.escalatedTo ? { recipientId: target.escalatedTo } : {}),
           variables: { grievanceId: p.grievanceId, reason: p.reason },
         }),
       });
@@ -204,10 +213,13 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
       const g = await repo.findGrievanceByIdTx(tx, p.grievanceId, msg.tenantId);
       if (!g || !shouldAutoEscalate(g.status, g.updatedAt, slaDays)) return;
       const escalationId = randomUUID();
+      const target = resolveEscalationTarget({
+        assignedTo: g.assignedTo, citizenId: g.citizenId, departmentRef: g.departmentRef,
+      });
       await repo.insertEscalation(tx, {
         id: escalationId, tenantId: p.tenantId, grievanceId: p.grievanceId,
         level: 1, reason: `SLA breach after ${slaDays} days in assigned state`,
-        escalatedTo: null, status: "open",
+        escalatedTo: target.escalatedTo, escalatedToRef: target.escalatedToRef, status: "open",
         createdBy: msg.actorId, updatedBy: msg.actorId,
       });
       await enqueue(tx, {
@@ -220,7 +232,8 @@ export function registerGrievanceConsumers(rawQueue: Queue): void {
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
         payload: buildNotificationPayload({
           eventType: EVENTS.grievanceEscalated,
-          recipient: g.departmentRef ?? "grievance-escalation",
+          recipient: target.escalatedTo ?? target.escalatedToRef,
+          ...(target.escalatedTo ? { recipientId: target.escalatedTo } : {}),
           variables: { grievanceId: p.grievanceId, reason: "auto_escalation" },
         }),
       });
