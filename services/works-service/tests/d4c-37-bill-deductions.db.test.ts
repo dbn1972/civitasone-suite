@@ -200,3 +200,56 @@ describe("deduction rates (per-division defaults)", () => {
     expect((await inTenant(() => getEffectiveDeductionRates(TENANT, divisionId))).gst_tds).toBe(11);
   });
 });
+
+describe("WRK-N5: default statutory deductions are applied server-side (real DB)", () => {
+  it("a bill with no lines and no deductionsMinor gets the default heads computed from the gross", async () => {
+    const w = await seedBillableWork();
+    const p = billPayload(w, "RA-DEFAULT");
+    await deliver(COMMANDS.billCreate, p);
+    // gross 1,000,000 paise: SD 5% + TDS 2% + GST TDS 2% + cess 1% + retention 0% = 10% (tenant default rows may
+    // be overridden by other tests in this file, so derive the expectation from the effective rates).
+    const rates = await inTenant(() => getEffectiveDeductionRates(TENANT, null));
+    const expected = computeDeductionLines(1000000n, rates);
+    const total = expected.reduce((a, l) => a + l.amountMinor, 0n);
+    const [bill] = await inTx((tx) => tx.select().from(bills).where(eq(bills.id, p.id)));
+    expect(total).toBeGreaterThan(0n);
+    expect(bill!.deductionsMinor).toBe(total);
+    expect(bill!.netPayableMinor).toBe(1000000n - total);
+    const rows = await inTx((tx) => tx.select().from(billRecoveries).where(eq(billRecoveries.billId, p.id)));
+    expect(rows).toHaveLength(DEDUCTION_HEADS.length);
+    for (const l of expected) {
+      const r = rows.find((x) => x.recoveryType === l.head)!;
+      expect(r.amountMinor).toBe(l.amountMinor);
+      expect(r.computedAmountMinor).toBe(l.amountMinor);
+      expect(r.rateBps).toBe(l.rateBps);
+    }
+  });
+
+  it("uses the executing division's own rate when it has one", async () => {
+    const divisionId = randomUUID();
+    await deliver(COMMANDS.deductionRateSet, { divisionId, rates: [{ head: "security_deposit", rateBps: 1000 }] }, ADMIN);
+    const w = await seedBillableWork(divisionId);
+    const p = billPayload(w, "RA-DEFAULT-DIV");
+    await deliver(COMMANDS.billCreate, p);
+    const rows = await inTx((tx) => tx.select().from(billRecoveries).where(eq(billRecoveries.billId, p.id)));
+    expect(rows.find((r) => r.recoveryType === "security_deposit")!.amountMinor).toBe(100000n);
+  });
+
+  it("an explicit deductionsMinor of 0 means no deductions: nothing is defaulted", async () => {
+    const w = await seedBillableWork();
+    const p = billPayload(w, "RA-ZERO", { deductionsMinor: "0" });
+    await deliver(COMMANDS.billCreate, p);
+    const [bill] = await inTx((tx) => tx.select().from(bills).where(eq(bills.id, p.id)));
+    expect(bill!.deductionsMinor).toBe(0n);
+    expect(await inTenant(() => listRecoveriesForBill(TENANT, p.id))).toHaveLength(0);
+  });
+
+  it("explicit lines are kept exactly as sent (no extra default heads)", async () => {
+    const w = await seedBillableWork();
+    const p = billPayload(w, "RA-LINES", { recoveries: [{ recoveryType: "gst_tds", amountMinor: "20000" }] });
+    await deliver(COMMANDS.billCreate, p);
+    const [bill] = await inTx((tx) => tx.select().from(bills).where(eq(bills.id, p.id)));
+    expect(bill!.deductionsMinor).toBe(20000n);
+    expect(await inTenant(() => listRecoveriesForBill(TENANT, p.id))).toHaveLength(1);
+  });
+});

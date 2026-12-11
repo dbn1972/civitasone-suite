@@ -150,7 +150,28 @@ export function registerBillingConsumers(q: Queue): void {
       const gross = parseMinor(p.grossAmountMinor as string | number | bigint);
       // D4c #37: when the maker sent statutory deduction lines they ARE the bill's deductions (a deductionsMinor that
       // disagrees is refused rather than silently preferring one); without lines the bill keeps its plain figure.
-      const lines = (p.recoveries as Array<{ recoveryType: string; amountMinor: string | number | bigint; remarks?: string }> | undefined) ?? [];
+      let lines = (p.recoveries as Array<{ recoveryType: string; amountMinor: string | number | bigint; remarks?: string }> | undefined) ?? [];
+      const explicitDeductions = p.deductionsMinor === undefined || p.deductionsMinor === null ? null : parseMinor(p.deductionsMinor as string | number | bigint);
+      // The division-else-tenant-else-built-in rates for this work (read once; shared by the defaulting below and the
+      // computed-vs-charged column further down).
+      let ratesCache: ReturnType<typeof resolveRates> | null = null;
+      const billRates = async () => {
+        if (ratesCache) return ratesCache;
+        const proposalRows = await tx.select({ divisionId: workProposals.executingDivisionId }).from(workProposals)
+          .where(and(eq(workProposals.tenantId, msg.tenantId), eq(workProposals.id, workId))).limit(1);
+        const divisionId = proposalRows[0]?.divisionId ?? null;
+        ratesCache = resolveRates(await loadDeductionRateRows(tx, msg.tenantId, divisionId), divisionId);
+        return ratesCache;
+      };
+      // WRK-N5: a bill that carries neither deduction lines nor an explicit deductionsMinor gets the default
+      // statutory deductions (SD, TDS, cess, retention at the division / tenant / built-in rate) applied server-side,
+      // so the committed bill matches what the preview showed. A caller that sends lines, or an explicit figure
+      // (including "0"), keeps full control.
+      if (lines.length === 0 && explicitDeductions === null && gross > 0n) {
+        lines = computeDeductionLines(gross, await billRates()).map((l) => ({
+          recoveryType: l.head, amountMinor: l.amountMinor, remarks: "Default statutory rate applied by the server",
+        }));
+      }
       const lineAmounts = lines.map((l) => {
         if (!isDeductionHead(l.recoveryType)) throw new NonRetryableError(`INVALID_DEDUCTION_HEAD: '${l.recoveryType}' is not a statutory deduction head`);
         const amount = parseMinor(l.amountMinor);
@@ -161,7 +182,6 @@ export function registerBillingConsumers(q: Queue): void {
         throw new NonRetryableError("DUPLICATE_DEDUCTION_HEAD: each deduction head may appear only once on a bill");
       }
       const linesTotal = lineAmounts.reduce((a, b) => a + b, 0n);
-      const explicitDeductions = p.deductionsMinor === undefined || p.deductionsMinor === null ? null : parseMinor(p.deductionsMinor as string | number | bigint);
       if (lines.length > 0 && explicitDeductions !== null && explicitDeductions !== linesTotal) {
         throw new NonRetryableError("DEDUCTIONS_MISMATCH: deductionsMinor does not equal the sum of the deduction lines");
       }
@@ -284,10 +304,7 @@ export function registerBillingConsumers(q: Queue): void {
       // D4c #37: one bill_recoveries row per supplied head. The rate and amount the server computes from the
       // division's (else tenant, else built-in) rate sit beside the maker's amount, so the checker sees any adjustment.
       if (lines.length > 0) {
-        const proposalRows = await tx.select({ divisionId: workProposals.executingDivisionId }).from(workProposals)
-          .where(and(eq(workProposals.tenantId, msg.tenantId), eq(workProposals.id, workId))).limit(1);
-        const divisionId = proposalRows[0]?.divisionId ?? null;
-        const rates = resolveRates(await loadDeductionRateRows(tx, msg.tenantId, divisionId), divisionId);
+        const rates = await billRates();
         const computed = new Map(computeDeductionLines(gross, rates).map((l) => [l.head, l]));
         for (const [i, l] of lines.entries()) {
           const c = computed.get(l.recoveryType as (typeof DEDUCTION_HEADS)[number])!;

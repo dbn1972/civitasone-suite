@@ -620,7 +620,7 @@ describe("Billing orphan consumers", () => {
     // One insert into `bills`, one into `bill_items` for the single
     // measurement line — the real, queryable bill → BoQ item → measured
     // quantity link the fix requires.
-    expect(mockInserted).toHaveLength(2);
+    expect(mockInserted).toHaveLength(7); // + 5 default statutory deduction rows (WRK-N5)
     expect(mockInserted).toContain(bills);
     expect(mockInserted).toContain(billItems);
     expect(emitted(EVENTS.billCreated)).toBe(true);
@@ -686,7 +686,7 @@ describe("Billing orphan consumers", () => {
         billMode: "e_mb", billNumber: "BILL-C-PARTIAL", grossAmountMinor: "400000",
       },
     });
-    expect(mockInserted).toHaveLength(2); // bills + bill_items
+    expect(mockInserted).toHaveLength(7); // bills + 5 default deduction rows (WRK-N5) + bill_items
     expect(emitted(EVENTS.billCreated)).toBe(true);
   });
 });
