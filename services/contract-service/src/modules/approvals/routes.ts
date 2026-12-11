@@ -15,7 +15,7 @@ import * as commands from "./commands.js";
 import * as repo from "./repo.js";
 
 const WRITE_ROLES = ["super_admin", "tenant_admin", "finance_admin", "contract_admin"];
-const READ_ROLES = [...WRITE_ROLES, "audit_officer", "procurement_officer", "finance_officer", "legal_officer"];
+const READ_ROLES = [...WRITE_ROLES, "procurement_admin", "audit_officer", "procurement_officer", "finance_officer", "legal_officer"];
 
 export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   // ── Resolve approval level for a contract value ───────────────────────
