@@ -174,6 +174,7 @@ export const EVENTS = {
 export const CONSUMED_EVENTS = {
   leaveApproved:     "hrms.leave.approved",
   attendanceMarked:  "hrms.attendance.marked",
+  regularisationApproved: "hrms.attendance.regularisation.approved",
   employeeCreated:   "hrms.employee.created",
   employeeSeparated: "hrms.employee.separated",
   financePaymentMade: "finance.payment.made",

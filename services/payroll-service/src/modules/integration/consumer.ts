@@ -141,6 +141,33 @@ export function registerIntegrationConsumers(queue: Queue): void {
     });
   });
 
+  /**
+   * HR-D3: an approved attendance regularisation corrects the day's status in
+   * hrms, but payroll's LOP ledger (fed by attendanceMarked: absent/half_day =>
+   * +1) was never told, so the slip kept deducting a day the employee was
+   * excused for. Reverse exactly the LOP the replaced status contributed and
+   * add what the requested status contributes (delta, so absent->present = -1,
+   * present->absent = +1, absent->half_day = 0). Mirrors attendanceMarked's
+   * accounting (absent/half_day = 1 day) so the two always net out.
+   * Idempotent via markProcessed(messageId); tenant comes from the message.
+   * Events emitted before hrms carried requestedStatus/previousStatus cannot be
+   * applied safely (we cannot know what the day contributed) and are skipped.
+   */
+  queue.subscribe(CONSUMED_EVENTS.regularisationApproved, async (msg) => {
+    const p = msg.payload as { employeeId?: string; attendanceDate?: string; requestedStatus?: string; previousStatus?: string | null };
+    if (!p.employeeId || !p.attendanceDate || typeof p.requestedStatus !== "string" || p.previousStatus === undefined) return;
+    const lopOf = (st: string | null) => (st === "absent" || st === "half_day" ? 1 : 0);
+    const delta = lopOf(p.requestedStatus) - lopOf(p.previousStatus);
+    if (delta === 0) return;
+    const month = p.attendanceDate.slice(0, 7);
+    // Same engagement-exemption gate as attendanceMarked (exempt employees never had a ledger row).
+    if (!(await fetchAttendanceLopApplies(msg.tenantId, p.employeeId))) return;
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      await lopRepo.upsertLopDays(tx, msg.tenantId, p.employeeId!, month, "attendance", delta);
+    });
+  });
+
   queue.subscribe(CONSUMED_EVENTS.employeeSeparated, async (msg) => {
     const p = msg.payload as {
       employeeId: string; effectiveDate: string; basicMinor?: string; dateOfJoining?: string;

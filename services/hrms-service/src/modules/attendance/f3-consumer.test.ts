@@ -19,7 +19,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { MemoryQueue, type Queue, type Handler } from "@civitasone/queue";
 import { runWithTenant, withTenantConsumer } from "@civitasone/db";
 import { db } from "../../shared/db.js";
@@ -172,6 +172,13 @@ describe("Bug 2 — attendance regularisation approval actually corrects hrms_at
 
       const reg = await getRegularisation(tenantId, regId);
       expect(reg?.status).toBe("approved");
+
+      // HR-D3: the emitted event carries the replaced + requested status so
+      // payroll can reverse exactly the LOP the old status contributed.
+      const emitted = await runWithTenant(tenantId, () => db.transaction(async (tx) =>
+        (await tx.execute(sql`SELECT payload FROM _outbox.messages WHERE tenant_id = ${tenantId}::uuid AND topic = 'hrms.attendance.regularisation.approved'`)) as unknown as Array<{ payload: Record<string, unknown> }>));
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]!.payload).toMatchObject({ employeeId, attendanceDate: date, requestedStatus: "present", previousStatus: "absent" });
     } finally {
       await cleanupEmployee(tenantId, employeeId);
     }
