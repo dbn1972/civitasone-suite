@@ -48,6 +48,8 @@ export async function enqueueSpineJournal(
     debitMinor: BigInt(l.debitMinor).toString(),
     creditMinor: BigInt(l.creditMinor).toString(),
     ...(l.narration ? { narration: l.narration } : {}),
+    // PRJ-08: the fund tag rides through only when the caller set one (absent => byte-identical to before).
+    ...(l.fundId ? { fundId: l.fundId } : {}),
   }));
   await enqueue(tx, {
     topic: COMMANDS.journalPost,

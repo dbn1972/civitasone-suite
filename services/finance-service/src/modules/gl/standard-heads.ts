@@ -26,6 +26,7 @@ import type { CoaTemplate } from "@civitasone/tenant-profile";
 import { financeHeads } from "../budget/schema.js";
 import { GST_HEADS } from "./gst-heads.js";
 import { headNatureOf } from "../../shared/head-nature.js";
+import { grantDisbursedExpenseCode } from "../grant-disbursement/heads.js";
 import { FUND_HEAD_CODES, GRANT_HEAD_CODES, GrantHeadCodeError, assertGrantHeadCodes, registerGrantCoreCodeProvider, type GrantHeadCodes, templateDefaultBillHead, DEP_EXPENSE, DEP_EXPENSE_STAT, ACCUM_DEP, FIXED_ASSET, STORES_INVENTORY, STORES_CONSUMPTION, GRNI, STORES_SUSPENSE, ASSET_SALE_RECEIPT, ACCUMULATED_FUND, payrollDeductionHeads } from "./system-heads.js";
 
 /** The CHECK domain of budget.finance_heads.statement_class (migration 0169). */
@@ -120,6 +121,8 @@ function coreHeadsPost(): StandardGlHead[] {
     { code: DEP_EXPENSE_STAT, name: "Statutory Depreciation Expense", classification: "expense" },
     { code: env("FINANCE_IMPAIRMENT_CODE", "5200"), name: "Impairment Loss", classification: "expense" },
     { code: env("FINANCE_TDS_EXPENSE_CODE", "6100"), name: "TDS Expense", classification: "expense" },
+    // PRJ-08: grant releases post Dr this / Cr Bank (modules/grant-disbursement); migration 0197 backfills existing tenants.
+    { code: grantDisbursedExpenseCode(), name: "Grants-in-Aid Disbursed", classification: "expense" },
   ];
 }
 

@@ -161,6 +161,11 @@
       "code": "6100",
       "name": "TDS Expense",
       "classification": "expense"
+    },
+    {
+      "code": "5600",
+      "name": "Grants-in-Aid Disbursed",
+      "classification": "expense"
     }
   ],
   "accrualStores": [
