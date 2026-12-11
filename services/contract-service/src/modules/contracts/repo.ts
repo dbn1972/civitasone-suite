@@ -19,9 +19,37 @@ export async function findContractById(id: string): Promise<ContractRow | null> 
  */
 export async function findContractByTenantAndNo(tenantId: string, contractNo: string): Promise<ContractRow | null> {
   const rows = await scopedRead((tx) => tx.select().from(contractContracts)
-    .where(and(eq(contractContracts.tenantId, tenantId), eq(contractContracts.contractNo, contractNo)))
+    .where(and(eq(contractContracts.tenantId, tenantId), sql`lower(btrim(${contractContracts.contractNo})) = ${contractNumberKey(contractNo)}`))
     .limit(1));
   return rows[0] ?? null;
+}
+
+/** Normalised form of a contract number used for uniqueness (case- and surrounding-space-insensitive). */
+export function contractNumberKey(contractNo: string): string {
+  return contractNo.trim().toLowerCase();
+}
+
+/**
+ * N-C6: atomically claim (tenant, contractNo) for `contractId` BEFORE the create is enqueued. Returns true when this
+ * caller owns the number; false when another create (or an existing contract) holds it. A claim older than 10 minutes
+ * with no contract row behind it is stale (its command was dropped) and is taken over.
+ */
+export async function reserveContractNumber(tenantId: string, contractNo: string, contractId: string): Promise<boolean> {
+  const key = contractNumberKey(contractNo);
+  const rows = await db.transaction(async (tx) => {
+    const r = await tx.execute(sql`
+      INSERT INTO contracts.contract_number_reservations AS r (tenant_id, number_key, contract_id)
+      VALUES (${tenantId}, ${key}, ${contractId})
+      ON CONFLICT (tenant_id, number_key) DO UPDATE
+        SET contract_id = EXCLUDED.contract_id, reserved_at = now()
+        WHERE r.reserved_at < now() - interval '10 minutes'
+          AND NOT EXISTS (
+            SELECT 1 FROM contracts.contract_contracts c
+            WHERE c.tenant_id = r.tenant_id AND lower(btrim(c.contract_no)) = r.number_key)
+      RETURNING r.contract_id`);
+    return r as unknown as Array<{ contract_id: string }>;
+  });
+  return rows.length > 0;
 }
 
 export async function listContractsByTenant(tenantId: string, limit: number): Promise<ContractRow[]> {

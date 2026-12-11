@@ -95,6 +95,14 @@ export const contractLegalClearances = contractsSchema.table("contract_legal_cle
   clearedAt:   timestamp("cleared_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** N-C6 (migration 0027): atomic claim on a (tenant, normalised contractNo) taken by the API before enqueuing a create. */
+export const contractNumberReservations = contractsSchema.table("contract_number_reservations", {
+  tenantId:   uuid("tenant_id").notNull(),
+  numberKey:  text("number_key").notNull(),
+  contractId: uuid("contract_id").notNull(),
+  reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type PerformanceBondRow = typeof contractPerformanceBonds.$inferSelect;
 
-export const schema = { contractLegalClearances, contractContracts, contractMilestones, contractAmendments, contractPerformanceBonds };
+export const schema = { contractNumberReservations, contractLegalClearances, contractContracts, contractMilestones, contractAmendments, contractPerformanceBonds };
