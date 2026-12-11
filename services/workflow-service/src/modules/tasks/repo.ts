@@ -94,6 +94,12 @@ function refTypePredicate(refTypes?: readonly string[]) {
  */
 export const TASK_ADMIN_ROLES: readonly string[] = ["super_admin", "workflow_admin"];
 
+/** Base roles plus roles conveyed by a delegation, EXCLUDING admin roles (those are never delegable for visibility). */
+function mergeDelegatedRoles(baseRoles: readonly string[], delegated?: DelegatedScope): readonly string[] {
+  if (!delegated || !delegated.roles.length) return baseRoles;
+  return [...new Set([...baseRoles, ...delegated.roles.filter((r) => !TASK_ADMIN_ROLES.includes(r))])];
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function taskVisibilityPredicate(
@@ -104,9 +110,11 @@ export function taskVisibilityPredicate(
 ) {
   // N-X1: roles conveyed by an active delegation count as held, and a task assigned to a delegator is
   // the delegate's to see (the same two standings completeTask accepts).
-  const roles = delegated && delegated.roles.length ? [...new Set([...baseRoles, ...delegated.roles])] : baseRoles;
-  if (roles.includes("super_admin")) return undefined;
-  if (roles.includes("workflow_admin")) {
+  // Admin standing (unrestricted visibility) is the caller own base roles only: a delegated admin role
+  // never widens visibility beyond the delegated scope (consistent with canViewInstance / completeTask).
+  const roles = mergeDelegatedRoles(baseRoles, delegated);
+  if (baseRoles.includes("super_admin")) return undefined;
+  if (baseRoles.includes("workflow_admin")) {
     if (scope === "all") return undefined;
     return or(isNull(tasks.roleRef), inArray(tasks.roleRef, [...roles]));
   }
@@ -133,7 +141,7 @@ export async function canViewInstance(
   delegated?: DelegatedScope,
 ): Promise<boolean> {
   if (baseRoles.some((r) => TASK_ADMIN_ROLES.includes(r))) return true;
-  const roles = delegated && delegated.roles.length ? [...new Set([...baseRoles, ...delegated.roles])] : baseRoles;
+  const roles = mergeDelegatedRoles(baseRoles, delegated);
   const actor = actorId && UUID_RE.test(actorId) ? actorId : null;
   const rows = await scopedRead((tx) => {
     const taskParts = [

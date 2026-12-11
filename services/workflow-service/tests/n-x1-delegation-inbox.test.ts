@@ -131,4 +131,43 @@ describe("N-X1: delegated tasks reach the delegate", () => {
     await delegate(tenantId, delegator, delegateId, ["workflow_user"]);
     expect((await waiting(tenantId, delegateId, ["workflow_user"])).rows.map((r) => r.id)).toEqual([taskId]);
   });
+
+  it.each(["super_admin", "workflow_admin"])("a delegated %s role does NOT grant unrestricted visibility", async (adminRole) => {
+    const tenantId = newTenant();
+    const { taskId, instanceId } = await setupTask(tenantId, randomUUID());
+    // unrestricted (no roleRef), unassigned: the task a real workflow_admin triages, which the leak exposed
+    await sqlAsTenant(tenantId, sql`UPDATE workflow.tasks SET role_ref = NULL, assignee_id = NULL WHERE id = ${taskId}`);
+    const delegator = randomUUID(); const delegateId = randomUUID();
+    identity.roles.set(delegator, [adminRole]);
+    await delegate(tenantId, delegator, delegateId, [adminRole]);
+    const w = await waiting(tenantId, delegateId, ["workflow_user"]);
+    expect(w.n).toBe(0);
+    expect(w.rows).toEqual([]);
+    const counts = await asTenant(tenantId, () => inboxCounts(tenantId, ["workflow_user"], delegateId, w.scope));
+    expect(counts.waiting).toBe(0);
+    const list = await asTenant(tenantId, () => listTasks(tenantId, 50, 0, { status: "pending", roles: ["workflow_user"], actorId: delegateId, delegated: w.scope }));
+    expect(list.data.map((t) => t.id)).not.toContain(taskId);
+    expect(await asTenant(tenantId, () => canViewInstance(tenantId, instanceId, ["workflow_user"], delegateId, w.scope))).toBe(false);
+  });
+
+  it("a non-delegate calling completeTask on a delegated task is forbidden (403)", async () => {
+    const tenantId = newTenant();
+    const { taskId } = await setupTask(tenantId, randomUUID());
+    const delegator = randomUUID(); const delegateId = randomUUID();
+    identity.roles.set(delegator, [ROLE]);
+    await delegate(tenantId, delegator, delegateId, [ROLE]);
+    await expect(asTenant(tenantId, () => completeTask(ctxFor(tenantId, randomUUID(), ["workflow_user"]), taskId, "approve")))
+      .rejects.toMatchObject({ status: 403, code: "ROLE_NOT_AUTHORIZED" });
+  });
+
+  it("a time-bound delegation whose to_date is in the past conveys nothing", async () => {
+    const tenantId = newTenant();
+    await setupTask(tenantId, randomUUID());
+    const delegator = randomUUID(); const delegateId = randomUUID();
+    identity.roles.set(delegator, [ROLE]);
+    await asTenant(tenantId, () => delegationRepo.create({
+      tenantId, delegatorId: delegator, delegateId, roles: [ROLE], fromDate: "2020-01-01", toDate: "2020-12-31", reason: null,
+    }));
+    expect((await waiting(tenantId, delegateId, ["workflow_user"])).n).toBe(0);
+  });
 });
