@@ -3,11 +3,11 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { resolveContext, requireRole, financeErrorHandler, HttpError } from "../../shared/context.js";
-import { scopedRead } from "../../shared/db.js";
+import { scopedRead, db } from "../../shared/db.js";
 import { queue } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { decryptPii } from "../../shared/pii-crypto.js";
-import { TDS_SECTION_CODES, isValidTdsRateForSection } from "./section-rates.js";
+import { TDS_SECTIONS, TDS_SECTION_CODES, isValidTdsRateForSection } from "./section-rates.js";
 
 const FINANCE_ROLES = ["finance_officer", "finance_admin", "super_admin"];
 
@@ -25,6 +25,65 @@ export function maskTdsPanValue(pan: string | null | undefined): string | null {
 }
 
 export async function vendorTdsRoutes(app: FastifyInstance): Promise<void> {
+  // DEF-39: statutory section->rate reference WITH CA-verification state. A slab is caVerified=false unless a row in
+  // gl.statutory_rate_verifications (written by the guarded setter below) says otherwise.
+  app.get("/v1/finance/tds/section-rates", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, FINANCE_ROLES);
+    const rows = (await scopedRead((tx) => tx.execute(sql`
+      SELECT section, rate_pct, ca_verified, verified_by, verified_at, ca_reference
+      FROM gl.statutory_rate_verifications WHERE tenant_id = ${ctx.tenantId}::uuid
+    `))) as Record<string, unknown>[];
+    const key = (s: unknown, r: unknown) => `${String(s)}|${Number(r)}`;
+    const ver = new Map(rows.map((r) => [key(r.section, r.rate_pct), r]));
+    const data = TDS_SECTIONS.map((def) => ({
+      section: def.section,
+      label: def.label,
+      slabs: def.slabs.map((slab) => {
+        const v = ver.get(key(def.section, slab.ratePct));
+        const verified = v?.ca_verified === true;
+        return {
+          ratePct: slab.ratePct,
+          effectiveFrom: slab.effectiveFrom,
+          effectiveTo: slab.effectiveTo ?? null,
+          note: slab.note ?? null,
+          caVerified: verified,
+          caVerifiedBy: verified ? String(v!.verified_by) : null,
+          caVerifiedAt: verified && v!.verified_at ? new Date(v!.verified_at as string).toISOString() : null,
+          caReference: verified ? ((v!.ca_reference as string | null) ?? null) : null,
+        };
+      }),
+    }));
+    return reply.send({ data });
+  });
+
+  // DEF-39: minimal guarded setter (NOT a full CA-approval workflow -- maker/checker + certificate capture is a follow-up).
+  app.put("/v1/finance/tds/section-rates/:section/ca-verification", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ["finance_admin", "super_admin"]);
+    const { section } = z.object({ section: z.enum(TDS_SECTION_CODES) }).parse(req.params);
+    const body = z.object({
+      ratePct: z.number(),
+      caVerified: z.boolean(),
+      caReference: z.string().trim().min(3).max(200).optional(),
+    }).parse(req.body);
+    const def = TDS_SECTIONS.find((s) => s.section === section)!;
+    if (!def.slabs.some((s) => s.ratePct === body.ratePct)) {
+      throw new HttpError(400, "VALIDATION_FAILED", "ratePct is not a known slab for this section");
+    }
+    await db.transaction((tx) => tx.execute(sql`
+      INSERT INTO gl.statutory_rate_verifications
+        (tenant_id, section, rate_pct, ca_verified, verified_by, verified_at, ca_reference)
+      VALUES (${ctx.tenantId}::uuid, ${section}, ${body.ratePct}, ${body.caVerified},
+              ${body.caVerified ? ctx.actorId : null}::uuid, ${body.caVerified ? new Date().toISOString() : null}::timestamptz,
+              ${body.caVerified ? (body.caReference ?? null) : null})
+      ON CONFLICT (tenant_id, section, rate_pct) DO UPDATE SET
+        ca_verified = EXCLUDED.ca_verified, verified_by = EXCLUDED.verified_by,
+        verified_at = EXCLUDED.verified_at, ca_reference = EXCLUDED.ca_reference, updated_at = now()
+    `));
+    return reply.send({ data: { section, ratePct: body.ratePct, caVerified: body.caVerified } });
+  });
+
   app.get("/v1/finance/vendor-tds", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, FINANCE_ROLES);
