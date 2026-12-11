@@ -1,10 +1,11 @@
 import { sendAccepted } from "@civitasone/schemas/validate";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import type { FastifyInstance } from "fastify";
-import { resolveContext, requireRole } from "../../shared/context.js";
+import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { setSignConfigBody, signBody, subjectParams } from "./validators.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
+import { assertSigningAllowed, DomainError } from "./domain.js";
 
 const ADMIN_ROLES = ["estab_admin", "super_admin"];
 const SIGN_ROLES  = ["estab_officer", "estab_admin", "estab_deputy_secretary", "super_admin"];
@@ -31,6 +32,16 @@ export async function esignRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, SIGN_ROLES);
     const body = signBody.parse(req.body);
+    // EST-D8: the tenant signing policy is checked HERE (synchronously) as well as in the consumer, so a
+    // disabled tenant / disallowed method is a 4xx the officer sees, not a 202 that is async-rejected.
+    try {
+      assertSigningAllowed(await repo.getSignConfig(ctx.tenantId), body.method);
+    } catch (err) {
+      if (err instanceof DomainError) {
+        throw new HttpError(err.code === "SIGNING_DISABLED" ? 409 : 422, err.code, err.message.replace(/^\[[A-Z_]+\] /, ""));
+      }
+      throw err;
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.sign(ctx, body));
   });
 
