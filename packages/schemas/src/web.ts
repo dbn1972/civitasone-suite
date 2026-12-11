@@ -1840,7 +1840,7 @@ export const FundReleaseSummarySchema = z.object({
   releasedBy: z.string().optional(),
   installmentNo: z.number().optional(),
   remarks: z.string().optional(),
-  status: z.enum(["sanctioned", "released", "utilized"]),
+  status: z.enum(["pending", "sanctioned", "returned", "released", "utilized"]),
 });
 export const FundReleaseSummaryListSchema = z.array(FundReleaseSummarySchema);
 
