@@ -303,13 +303,14 @@ export async function getPaymentStatusCounts(tenantId: string): Promise<{ total:
 }
 
 /**
- * D-F8: any payment row for this bill. uq_finance_payments_tenant_bill (migration 0054) allows ONE payment row per bill for
- * good (a failed one included), so the route refuses a second release up front instead of letting the worker hit the index.
+ * D-F8/D-F12: the LIVE payment row for this bill (anything but failed/cancelled). uq_finance_payments_tenant_bill (partial
+ * unique, migration 0195) allows ONE live payment per bill, so the route refuses a second release up front instead of letting
+ * the worker hit the index. A failed/cancelled payment (kept for audit) does not count, so the bill can be paid again.
  */
 export async function findPaymentForBill(tenantId: string, billId: string): Promise<{ id: string; status: string } | null> {
   const rows = await scopedRead((tx) => tx.select({ id: financePayments.id, status: financePayments.status })
     .from(financePayments)
-    .where(and(eq(financePayments.tenantId, tenantId), eq(financePayments.billId, billId)))
+    .where(and(eq(financePayments.tenantId, tenantId), eq(financePayments.billId, billId), notInArray(financePayments.status, ["failed", "cancelled"])))
     .limit(1));
   return rows[0] ?? null;
 }

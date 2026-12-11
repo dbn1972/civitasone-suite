@@ -125,7 +125,7 @@ beforeAll(async () => {
     createdBy: ACTOR, updatedBy: ACTOR,
   }));
   // A second bill for the second payment: finance_payments carries
-  // UNIQUE(tenant_id, bill_id) (uq_finance_payments_tenant_bill), so two
+  // partial UNIQUE(tenant_id, bill_id) WHERE live (0195) (uq_finance_payments_tenant_bill), so two
   // payments in the same test can't share one bill_id.
   await scoped(TENANT, (tx) => tx.insert(financeBills).values({
     id: BILL2, tenantId: TENANT, billNo: "BILL/BANKFILE/002", vendorId: VENDOR, headId: HEAD,

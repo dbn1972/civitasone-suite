@@ -32,9 +32,11 @@ export async function reversePostedPayment(
   const bill = await repo.findBillByIdTx(tx, payment.billId);
   if (!bill) throw new Error(`PAYMENT_REVERSAL: bill ${payment.billId} not found for payment ${payment.id}`);
 
-  // Bill back to "passed" so it can be paid again (paymentInitiate requires it).
+  // Bill back to "passed" so it can be paid again (paymentInitiate requires it). The caller has already marked this payment
+  // "cancelled", which uq_finance_payments_tenant_bill (partial, migration 0195) ignores -- so a fresh payment can be released.
+  // The reversed release is cleared so the next releaser is recorded afresh (the payer-SoD check uses the passers, not this).
   if (bill.status === "paid") {
-    await repo.updateBill(tx, bill.id, { status: "passed", updatedBy: ctx.actorId });
+    await repo.updateBill(tx, bill.id, { status: "passed", updatedBy: ctx.actorId, releasedBy: null, releasedAt: null });
   }
 
   // Same payDate / FY derivation as paymentInitiate.

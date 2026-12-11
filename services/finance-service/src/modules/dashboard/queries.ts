@@ -125,7 +125,7 @@ export async function getDashboard(tenantId: string, fy?: string) {
           tx.select({ count: sql<number>`count(*)::int` })
             .from(financePayments)
             // UAT P2: "this month" = since the 1st of the current calendar month in India (it counted every payment).
-            .where(and(eq(financePayments.tenantId, tenantId), sql`${financePayments.createdAt} >= (date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')`)),
+            .where(and(eq(financePayments.tenantId, tenantId), sql`${financePayments.status} NOT IN ('failed', 'cancelled')`, sql`${financePayments.createdAt} >= (date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')`)),
           expenseIds.length === 0
             ? Promise.resolve([] as Array<{ headId: string; net: string }>)
             : tx.select({ headId: financeLedger.headId, net: sql<string>`coalesce(sum(${financeLedger.debitMinor} - ${financeLedger.creditMinor}), 0)::text` })
