@@ -61,6 +61,34 @@ async function assertFileWritable(tenantId: string, fileId: string): Promise<voi
 }
 
 /**
+ * EST-D3: only the officer who CURRENTLY HOLDS a file may forward it. Enforced synchronously at the
+ * move route (409 NOT_CURRENT_HOLDER, nothing enqueued) so a non-holder gets an answer, not a 202 for a
+ * move the file's real holder never made. A holder is stored under either id space (identity sub of
+ * whoever opened it, or the hrms employee id of an officer a file was forwarded to), so the caller
+ * matches under both, bridged through hrms exactly as GET /files/mine does; if hrms cannot answer the
+ * route fails closed (503) rather than guess. estab_admin / super_admin keep an administrative
+ * override (re-routing a stranded file); a missing file falls through to the existing no-op.
+ */
+const HOLDER_OVERRIDE_ROLES = ["estab_admin", "super_admin"];
+async function assertCurrentHolder(ctx: { tenantId: string; actorId: string; roles: string[] }, fileId: string): Promise<void> {
+  if (ctx.roles.some((r) => HOLDER_OVERRIDE_ROLES.includes(r))) return;
+  const holder = await queries.getFileHolder(ctx.tenantId, fileId);
+  if (holder === null || holder === ctx.actorId) return;
+  let employeeId: string | null = null;
+  try {
+    employeeId = UUID_RE.test(ctx.actorId) ? await resolveActorEmployeeId(ctx.tenantId, ctx.actorId) : null;
+  } catch (err) {
+    if (err instanceof HrmsUnavailableError) {
+      throw new HttpError(503, "HRMS_UNAVAILABLE", "could not confirm your officer identity right now; try again shortly");
+    }
+    throw err;
+  }
+  if (!employeeId || holder !== employeeId) {
+    throw new HttpError(409, "NOT_CURRENT_HOLDER", "only the officer who currently holds this file may forward it");
+  }
+}
+
+/**
  * UAT W8-A: tenant-scoped existence read before a file command is published, so an unknown
  * file answers 404 instead of a 202 for a command the consumer silently drops.
  */
@@ -216,6 +244,7 @@ export async function filesRoutes(app: FastifyInstance): Promise<void> {
     await assertFileClassAccess(ctx, id, "move_denied_role");
     const body = moveFileBody.parse(req.body);
     await assertFileWritable(ctx.tenantId, id);
+    await assertCurrentHolder(ctx, id);
     // O6 — a file may only be marked to an ACTIVE enrolled eOffice operator,
     // enforced once the tenant has adopted the operator model (so existing /
     // greenfield flows aren't broken before operators are set up).
