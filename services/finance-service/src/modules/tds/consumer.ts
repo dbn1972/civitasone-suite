@@ -136,6 +136,28 @@ export function registerTdsConsumers(queue: Queue): void {
     await cache.invalidateResource(msg.tenantId, "tds");
     log.info({ id: msg.messageId }, "Processed tds.return_file");
   });
+  // DEF-39: record/clear the CA-verification flag on a statutory TDS slab (queue-first; was an in-route write).
+  queue.subscribe(COMMANDS.tdsRateCaVerify, async (msg) => {
+    const p = msg.payload as {
+      tenantId: string; section: string; ratePct: number; caVerified: boolean; caReference: string | null;
+    };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const { sql } = await import("drizzle-orm");
+      await (tx as any).execute(sql`
+        INSERT INTO gl.statutory_rate_verifications
+          (tenant_id, section, rate_pct, ca_verified, verified_by, verified_at, ca_reference)
+        VALUES (${p.tenantId}::uuid, ${p.section}, ${p.ratePct}, ${p.caVerified},
+                ${p.caVerified ? msg.actorId : null}::uuid, ${p.caVerified ? new Date().toISOString() : null}::timestamptz,
+                ${p.caVerified ? p.caReference : null})
+        ON CONFLICT (tenant_id, section, rate_pct) DO UPDATE SET
+          ca_verified = EXCLUDED.ca_verified, verified_by = EXCLUDED.verified_by,
+          verified_at = EXCLUDED.verified_at, ca_reference = EXCLUDED.ca_reference, updated_at = now()
+      `);
+      await audit(tx, msg, "ca_verify_rate", "statutory_rate", `${p.section}:${p.ratePct}`, { caVerified: p.caVerified });
+    });
+    log.info({ id: msg.messageId }, "Processed tds.rate_ca_verify");
+  });
   // GAP2-FINANCE-STATUTORY-TDS-RETURNS-07: DPDP audit trail for an unmasked
   // (full) vendor PAN read. Records actor (envelope), tenant, vendor, row id
   // and the stated reason — never the PAN value itself.

@@ -1,10 +1,14 @@
 /**
  * DEF-39 — statutory TDS rate reads carry a CA-verification flag (default unverified); the guarded setter reflects on read.
  */
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, vi } from "vitest";
 import { signToken } from "@civitasone/auth";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
+import { queue } from "../src/shared/infra.js";
+import { registerTdsConsumers } from "../src/modules/tds/consumer.js";
+import { tenantScoped } from "../src/shared/tenant-queue.js";
+import { COMMANDS } from "../src/topics.js";
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
 const TENANT = "aaaaaaaa-1111-4000-8000-0000000000d3";
@@ -34,11 +38,21 @@ describe("DEF-39 TDS section-rates CA-verification flag", () => {
       });
       expect(denied.statusCode).toBe(403);
 
+      // F3 CQRS: the setter is queue-first (202). Capture the published command and deliver it to the real
+      // consumer (same pattern as fp03-tds-return-filings), then the flag is visible on read.
+      const published: any[] = [];
+      const spy = vi.spyOn(queue, "publish").mockImplementation(async (_t: any, m: any) => { published.push(m); });
       const set = await app.inject({
         method: "PUT", url: "/v1/finance/tds/section-rates/194J/ca-verification",
         headers: auth(["finance_admin"]), payload: { ratePct: 10, caVerified: true, caReference: "CA/2026/001" },
       });
-      expect(set.statusCode).toBe(200);
+      spy.mockRestore();
+      expect(set.statusCode).toBe(202);
+      expect(published).toHaveLength(1);
+      expect(published[0].type).toBe(COMMANDS.tdsRateCaVerify);
+      const handlers = new Map<string, (m: any) => Promise<void>>();
+      registerTdsConsumers(tenantScoped({ subscribe: (t: string, h: any) => handlers.set(t, h) } as any));
+      await handlers.get(COMMANDS.tdsRateCaVerify)!(published[0]);
 
       const after = await app.inject({ method: "GET", url: "/v1/finance/tds/section-rates", headers: auth(["finance_officer"]) });
       const j = (after.json().data as any[]).find((s) => s.section === "194J");
