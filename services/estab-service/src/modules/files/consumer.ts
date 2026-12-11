@@ -739,6 +739,16 @@ export function registerFilesConsumers(rawQueue: Queue): void {
     };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
+      // EST-D2 (consumer half of the route gate): no attachment lands on a closed / archived file.
+      const target = await repo.findFileByIdTx(tx, p.fileId, p.tenantId);
+      if (target && isFileReadOnly(target.status)) {
+        await enqueue(tx, {
+          topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: { service: "estab", action: "attachment_rejected_read_only_file", resourceType: "file", resourceId: p.fileId, outcome: "rejected" },
+        });
+        return;
+      }
       await repo.insertAttachment(tx, {
         id: p.id, tenantId: p.tenantId, fileId: p.fileId,
         fileName: p.fileName, fileType: p.fileType, sizeBytes: p.sizeBytes,

@@ -31,7 +31,7 @@ vi.mock("../src/shared/workflow-client.js", async (orig) => ({
 import { buildApp } from "../src/app.js";
 import { db, sqlClient } from "../src/shared/db.js";
 import { cache, queue as sharedQueue } from "../src/shared/infra.js";
-import { estabFiles, estabNotings, estabFileMovements } from "../src/modules/files/schema.js";
+import { estabFiles, estabNotings, estabFileMovements, estabFileAttachments } from "../src/modules/files/schema.js";
 import { estabFileRecord } from "../src/modules/records/schema.js";
 import { outboxMessages, processed } from "../src/shared/outbox.js";
 import { registerFilesConsumers } from "../src/modules/files/consumer.js";
@@ -78,6 +78,7 @@ async function wipe(): Promise<void> {
     await runWithTenant(t, () =>
       db.transaction(async (tx) => {
         await tx.delete(outboxMessages).where(eq(outboxMessages.tenantId, t));
+        await tx.delete(estabFileAttachments).where(eq(estabFileAttachments.tenantId, t));
         await tx.delete(estabFileMovements).where(eq(estabFileMovements.tenantId, t));
         // a signed note is frozen by a trigger: downgrade before deleting, as the other suites do
         await tx.execute(sql`UPDATE files.estab_notings SET note_status='draft' WHERE tenant_id=${t}`);
@@ -244,6 +245,8 @@ describe("GAP-ESTAB-FILES-DETAIL-01 — closed / archived files are read-only", 
         { method: "POST", url: `/v1/estab/files/${fileId}/submit-for-approval`, payload: { notingId } },
         { method: "POST", url: `/v1/estab/files/${fileId}/notings/${notingId}/sign`, payload: {} },
         { method: "PATCH", url: `/v1/estab/files/${fileId}/move`, payload: { toOfficer: PEER } },
+        // EST-D2: attachments are refused on a closed / archived file too.
+        { method: "POST", url: `/v1/estab/files/${fileId}/attachments`, payload: { fileName: "late.pdf", fileType: "application/pdf", sizeBytes: 10, storageRef: "k/late.pdf" } },
       ] as const;
       for (const c of calls) {
         const res = await app.inject({ method: c.method, url: c.url, headers: headers(), payload: c.payload });
@@ -323,6 +326,21 @@ describe("GAP-ESTAB-FILES-DETAIL-01 — closed / archived files are read-only", 
       const actions = await auditActions();
       expect(actions).toContain("noting_submit_rejected_read_only_file");
       expect(actions).toContain("noting_sign_rejected_read_only_file");
+    });
+  }
+
+  for (const [status, expected] of [["closed", 0], ["active", 1]] as const) {
+    it(`EST-D2: the attachment consumer ${expected ? "adds" : "refuses"} an attachment on a ${status} file`, async () => {
+      const fileId = await seedFile({ status });
+      const q = wireTenantAwareQueue(new MemoryQueue());
+      registerFilesConsumers(q);
+      await q.start();
+      const m = env(COMMANDS.fileAttachmentAdd, { id: randomUUID(), fileId, tenantId: TENANT, fileName: "x.pdf", fileType: "application/pdf", sizeBytes: 1, storageRef: "k/x.pdf" });
+      await q.publish(COMMANDS.fileAttachmentAdd, m); await waitProcessed(m.messageId);
+      await q.stop();
+      const rows = await runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(estabFileAttachments).where(eq(estabFileAttachments.fileId, fileId))));
+      expect(rows).toHaveLength(expected);
+      if (!expected) expect(await auditActions()).toContain("attachment_rejected_read_only_file");
     });
   }
 
