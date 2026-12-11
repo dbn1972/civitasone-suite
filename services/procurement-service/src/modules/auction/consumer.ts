@@ -7,6 +7,7 @@ import * as repo from "./repo.js";
 import { assertAuctionAcceptsBids, computeEffectivePrice, DomainError, rankBids } from "./domain.js";
 import * as vendorRepo from "../vendor/repo.js";
 import * as blacklistRepo from "../vendor-blacklist/repo.js";
+import { NonRetryableError } from "@civitasone/queue";
 import { allocateDocNo } from "../../shared/numbering.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -50,6 +51,10 @@ export function registerAuctionConsumers(queue: Queue): void {
           return;
         }
         throw err;
+      }
+      // PRO-D1 defence in depth (command pre-check can race a blacklist add).
+      if (await blacklistRepo.isVendorBarredTx(tx, p.tenantId, p.vendorId)) {
+        throw new NonRetryableError(`[VENDOR_BLACKLISTED] vendor ${p.vendorId} is blacklisted/debarred and cannot bid in an auction`);
       }
       const effectiveMinor = computeEffectivePrice(BigInt(p.bidMinor), p.isMse, auction.msePreference ?? true);
       await repo.insertBid(tx, {

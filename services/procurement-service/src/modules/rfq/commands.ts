@@ -4,6 +4,8 @@ import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
+import { db } from "../../shared/db.js";
+import * as blacklistRepo from "../vendor-blacklist/repo.js";
 import { assertRfqTransition, assertDistinctMakerChecker, DomainError } from "./domain.js";
 import type { CreateRfqBody, AwardRfqBody } from "./validators.js";
 
@@ -23,10 +25,16 @@ export async function createRfq(ctx: RequestContext, body: CreateRfqBody): Promi
 /** Queue-first vendor response to an RFQ. */
 export async function respondToRfq(ctx: RequestContext, rfqId: string, body: import("./validators.js").RfqRespondBody): Promise<Accepted> {
   const id = randomUUID();
+  const payload = { id, tenantId: ctx.tenantId, rfqId, vendorId: ctx.actorId, ...body };
+  // PRO-D1: a blacklisted / debarred vendor cannot respond to an RFQ (sync 422,
+  // nothing queued). Checks the vendorId that will actually be stored.
+  if (await db.transaction((tx) => blacklistRepo.isVendorBarredTx(tx, ctx.tenantId, payload.vendorId))) {
+    throw new HttpError(422, "VENDOR_BLACKLISTED", "vendor is blacklisted/debarred and cannot respond to an RFQ");
+  }
   await queue.publish(COMMANDS.rfqRespond, {
     messageId: id, type: COMMANDS.rfqRespond,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, rfqId, vendorId: ctx.actorId, ...body },
+    payload,
   });
   return { id, status: "accepted", correlationId: ctx.correlationId };
 }
@@ -81,6 +89,12 @@ export async function awardRfq(ctx: RequestContext, rfqId: string, body: AwardRf
       throw new HttpError(err.code === "SOD_VIOLATION" ? 403 : 409, err.code, err.message);
     }
     throw err;
+  }
+
+  // PRO-D1 last line of defence: never award to a vendor blacklisted/debarred since it responded.
+  const awardee = (await repo.findResponsesByRfq(rfqId, ctx.tenantId)).find((r) => r.id === body.responseId);
+  if (awardee && await db.transaction((tx) => blacklistRepo.isVendorBarredTx(tx, ctx.tenantId, awardee.vendorId))) {
+    throw new HttpError(422, "VENDOR_BLACKLISTED", "the selected vendor is blacklisted/debarred and cannot be awarded");
   }
 
   await queue.publish(COMMANDS.rfqAward, {

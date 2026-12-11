@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
+import { db } from "../../shared/db.js";
+import { HttpError } from "../../shared/context.js";
+import * as blacklistRepo from "../vendor-blacklist/repo.js";
 import type { CreateAuctionBody, SubmitBidBody } from "./validators.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
@@ -17,6 +20,10 @@ export async function createAuction(ctx: RequestContext, body: CreateAuctionBody
 }
 
 export async function submitBid(ctx: RequestContext, auctionId: string, body: SubmitBidBody): Promise<Accepted> {
+  // PRO-D1: a blacklisted / debarred vendor cannot bid (sync 422, nothing queued).
+  if (await db.transaction((tx) => blacklistRepo.isVendorBarredTx(tx, ctx.tenantId, body.vendorId))) {
+    throw new HttpError(422, "VENDOR_BLACKLISTED", `vendor ${body.vendorId} is blacklisted/debarred and cannot bid in an auction`);
+  }
   const id = randomUUID();
   await queue.publish(COMMANDS.bidSubmit, {
     messageId: id, type: COMMANDS.bidSubmit,
