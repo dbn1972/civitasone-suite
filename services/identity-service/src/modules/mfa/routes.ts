@@ -20,6 +20,7 @@ import {
   recordMfaVerifyFailure,
   recordMfaVerifySuccess,
 } from "./commands.js";
+import { isMfaChannelDeliverable } from "./channels.js";
 
 const ADMIN = ["platform_admin", "super_admin", "tenant_admin"];
 
@@ -33,6 +34,10 @@ export async function mfaRoutes(app: FastifyInstance): Promise<void> {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     if (ctx.actorId !== id) requireRole(ctx, ADMIN);
     const body = enableMfaBody.parse(req.body);
+    // DEF-61: fail closed -- never enable a method that has no configured sender (codes would never arrive).
+    if (!isMfaChannelDeliverable(body.method)) {
+      throw new HttpError(422, "MFA_CHANNEL_UNAVAILABLE", `MFA method "${body.method}" has no configured sender; use "totp"`);
+    }
     // UAT W6 P1 (accept-nonexistent): this used to publish for ANY uuid and answer 202 for a user that does not
     // exist (or lives in another tenant). Tenant-scoped (RLS + WHERE tenant_id) read first, 404 on a miss --
     // after the role check, so a non-admin cannot probe which ids exist. Precedent: finance payments/routes.ts.
