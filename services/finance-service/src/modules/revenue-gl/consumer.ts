@@ -15,8 +15,6 @@ import * as budgetRepo from "../budget/repo.js";
 import { enqueueSpineJournal } from "../gl/spine.js";
 import type { JournalLine } from "../gl/schema.js";
 import { registerRefundGlConsumer } from "./refund-consumer.js";
-import { registerRefundPayoutConsumers } from "./refund-payout-consumer.js";
-import { registerRevenueReceivableConsumers } from "./receivable-consumer.js";
 import { todayIST } from "../../shared/ist-date.js";
 
 const BANK_CODE = process.env.FINANCE_BANK_CODE ?? "1100";
@@ -27,8 +25,8 @@ const AUDIT_TOPIC = "audit.event.record";
 
 export function registerRevenueGlConsumers(queue: Queue): void {
   registerRefundGlConsumer(queue); // V4-G-09
-  registerRefundPayoutConsumers(queue); // DEF-24
-  registerRevenueReceivableConsumers(queue); // DEF-25
+  // DEF-24 refund-payout and DEF-25 receivable consumers are registered ONCE, directly in worker.ts (the wiring guard in
+  // tests/simplified-worker-registration.test.ts requires that); registering them here too subscribed each twice.
   queue.subscribe(CONSUMED_EVENTS.citizenReceiptIssued, async (msg) => {
     const p = msg.payload as {
       id: string;
