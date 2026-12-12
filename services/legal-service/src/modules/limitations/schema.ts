@@ -1,4 +1,4 @@
-import { pgSchema, uuid, integer, varchar, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, integer, smallint, varchar, timestamp, jsonb } from "drizzle-orm/pg-core";
 
 export const limitationsSchema = pgSchema("limitations");
 
@@ -16,6 +16,8 @@ export const limitationRules = limitationsSchema.table("limitation_rules", {
   deadline:      timestamp("deadline", { withTimezone: true }).notNull(),
   status:        varchar("status", { length: 24 }).notNull().default("active"),
   notifications: jsonb("notifications"),
+  /** DEF-58 sweep idempotency: 0 none, 1 = 30d, 2 = 15d, 3 = 7d alerted. */
+  alertStage:    smallint("alert_stage").notNull().default(0),
   createdAt:     timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:     timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:     uuid("created_by").notNull(),
