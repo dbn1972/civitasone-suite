@@ -53,6 +53,12 @@ vi.mock("../src/modules/versions/repo.js", () => ({
   insert: vi.fn().mockResolvedValue(undefined),
 }));
 
+// DEF-46: version create/restore now require the document to exist in the caller's tenant (getOwner non-null).
+vi.mock("../src/modules/documents/repo.js", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  getOwner: vi.fn().mockResolvedValue("aaaaaaaa-2222-4000-8000-000000000009"),
+}));
+
 vi.mock("../src/modules/search/repo.js", () => ({
   search: vi.fn().mockResolvedValue([]),
   fallbackDbSearch: vi.fn().mockResolvedValue([]),
