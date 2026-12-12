@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { resolveContext, requireRole, isFieldSupervisor, assertAssignedOrSupervisor, HttpError } from "../../shared/context.js";
+import { resolveContext, requireRole, isFieldSupervisor, assertAssignedOrSupervisor, assertOwnerOrSupervisor, HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import * as taskRepo from "../tasks/repo.js";
 import { validateCheckIn, validateCheckOut, calculateDurationMinutes, classifyVisitOutcome } from "./domain.js";
@@ -110,6 +110,7 @@ export async function visitRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) {
       throw new HttpError(404, "NOT_FOUND", "visit not found");
     }
+    await assertOwnerOrSupervisor(ctx, { id: existing.id, ownerId: existing.agentId, type: "field_visit" }, "check-out", req.log);
 
     const checkOutAt = new Date();
     const checkOutError = validateCheckOut(existing.checkInAt?.toISOString() ?? null, checkOutAt.toISOString());

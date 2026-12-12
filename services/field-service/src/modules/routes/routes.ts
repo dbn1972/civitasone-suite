@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { resolveContext, requireRole, isFieldSupervisor, HttpError } from "../../shared/context.js";
+import { resolveContext, requireRole, isFieldSupervisor, assertOwnerOrSupervisor, HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import { optimizeRouteOrder, scoreRoute, type Waypoint } from "./domain.js";
 import * as commands from "./commands.js";
@@ -138,6 +138,7 @@ export async function routeRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) {
       throw new HttpError(404, "NOT_FOUND", "route not found");
     }
+    await assertOwnerOrSupervisor(ctx, { id: existing.id, ownerId: existing.assigneeId, type: "field_route" }, "reorder", req.log);
 
     // Validate that reorder indices are valid
     const waypointCount = existing.waypoints.length;
