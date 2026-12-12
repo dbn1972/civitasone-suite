@@ -5,6 +5,7 @@ import { instances } from "../instances/schema.js";
 import { taskVisibilityPredicate, toView } from "../tasks/repo.js";
 import { participantFilterSql, type InstanceViewer } from "../instances/repo.js";
 import type { TaskView } from "../tasks/schema.js";
+import type { DelegatedScope } from "../delegations/schema.js";
 
 /**
  * UX R1 (approvals inbox): the three tabs of the one approvals inbox.
@@ -41,11 +42,11 @@ function likeOf(q: string): string {
   return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-function tabWhere(tenantId: string, tab: InboxTab, roles: readonly string[], actorId: string | undefined, f: InboxFilter = {}): SQL | undefined {
+function tabWhere(tenantId: string, tab: InboxTab, roles: readonly string[], actorId: string | undefined, f: InboxFilter = {}, delegated?: DelegatedScope): SQL | undefined {
   const actor = actorId && UUID_RE.test(actorId) ? actorId : null;
   const parts: Array<SQL | undefined> = [eq(tasks.tenantId, tenantId)];
   if (tab === "waiting") {
-    parts.push(eq(tasks.status, "pending"), eq(tasks.isCall, false), taskVisibilityPredicate(roles, actorId, "inbox"));
+    parts.push(eq(tasks.status, "pending"), eq(tasks.isCall, false), taskVisibilityPredicate(roles, actorId, "inbox", delegated));
   } else if (tab === "sent") {
     if (!actor) return sql`false`;
     parts.push(eq(tasks.status, "pending"), eq(tasks.isCall, false), eq(instances.createdBy, actor), eq(instances.status, "active"));
@@ -66,9 +67,9 @@ function tabWhere(tenantId: string, tab: InboxTab, roles: readonly string[], act
 /** One page of a tab. Waiting and sent: overdue first, then the nearest due date, then the oldest. */
 export async function listInbox(
   tenantId: string, tab: InboxTab, roles: readonly string[], actorId: string | undefined,
-  limit: number, offset: number, f: InboxFilter = {},
+  limit: number, offset: number, f: InboxFilter = {}, delegated?: DelegatedScope,
 ): Promise<InboxRow[]> {
-  const where = tabWhere(tenantId, tab, roles, actorId, f);
+  const where = tabWhere(tenantId, tab, roles, actorId, f, delegated);
   const order = tab === "done"
     ? [desc(tasks.updatedAt), asc(tasks.id)]
     : [sql`${overdueSql} DESC`, sql`${tasks.dueAt} ASC NULLS LAST`, asc(instances.createdAt), asc(tasks.createdAt), asc(tasks.id)];
@@ -90,9 +91,9 @@ export async function listInbox(
 
 /** Total of one tab under the same filter as listInbox (for "N of M" and paging). */
 export async function countInbox(
-  tenantId: string, tab: InboxTab, roles: readonly string[], actorId: string | undefined, f: InboxFilter = {},
+  tenantId: string, tab: InboxTab, roles: readonly string[], actorId: string | undefined, f: InboxFilter = {}, delegated?: DelegatedScope,
 ): Promise<number> {
-  const where = tabWhere(tenantId, tab, roles, actorId, f);
+  const where = tabWhere(tenantId, tab, roles, actorId, f, delegated);
   const rows = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` })
     .from(tasks)
     .leftJoin(instances, and(eq(instances.id, tasks.instanceId), eq(instances.tenantId, tasks.tenantId)))
@@ -101,9 +102,9 @@ export async function countInbox(
 }
 
 /** The unfiltered tab totals the tabs and the sidebar badge show, plus the overdue part of "waiting". */
-export async function inboxCounts(tenantId: string, roles: readonly string[], actorId: string | undefined): Promise<InboxCounts> {
-  const [waiting, sent, done] = await Promise.all(INBOX_TABS.map((t) => countInbox(tenantId, t, roles, actorId)));
-  const overdueWhere = and(tabWhere(tenantId, "waiting", roles, actorId), isNotNull(tasks.dueAt), lt(tasks.dueAt, sql`now()`), sql`${tasks.dueAt} > now() - make_interval(days => ${PLAUSIBLE_DUE_DAYS})`);
+export async function inboxCounts(tenantId: string, roles: readonly string[], actorId: string | undefined, delegated?: DelegatedScope): Promise<InboxCounts> {
+  const [waiting, sent, done] = await Promise.all(INBOX_TABS.map((t) => countInbox(tenantId, t, roles, actorId, {}, delegated)));
+  const overdueWhere = and(tabWhere(tenantId, "waiting", roles, actorId, {}, delegated), isNotNull(tasks.dueAt), lt(tasks.dueAt, sql`now()`), sql`${tasks.dueAt} > now() - make_interval(days => ${PLAUSIBLE_DUE_DAYS})`);
   const overdue = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(tasks).where(overdueWhere));
   return { waiting: waiting ?? 0, overdue: overdue[0]?.n ?? 0, sent: sent ?? 0, done: done ?? 0 };
 }

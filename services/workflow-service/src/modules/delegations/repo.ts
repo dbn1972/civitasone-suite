@@ -2,7 +2,7 @@ import { and, eq, or, sql, desc, inArray } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { fetchUserRoleKeys } from "../../shared/identity-client.js";
 import { todayIST } from "../../shared/dates.js";
-import { delegations, type DelegationRow, type DelegationView } from "./schema.js";
+import { delegations, NO_DELEGATION, type DelegatedScope, type DelegationRow, type DelegationView } from "./schema.js";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function withTx<T>(outer: Tx | undefined, fn: (tx: Tx) => Promise<T>): Promise<T> {
@@ -165,6 +165,32 @@ export async function liveRoleDelegations(
     holds.set(id, keys !== undefined && keys.includes(roleRef));
   }
   return covering.filter((d) => holds.get(d.delegatorId) === true);
+}
+
+/**
+ * N-X1: the delegate's view of what is delegated to them, so the inbox and task lists ROUTE delegated tasks
+ * to them (before this the delegate's inbox was empty). Same trust rules as completeTask: only active
+ * delegations in date, only roles the delegation lists, and only while the delegator still holds the role in
+ * identity-service (fail closed: an unverifiable delegator conveys no role). One identity lookup per distinct
+ * delegator, and none at all for the common case of no active delegation.
+ */
+export async function delegatedScope(
+  tenantId: string, delegateId: string | undefined, onDate: string = todayIST(),
+): Promise<DelegatedScope> {
+  if (!delegateId || !/^[0-9a-f-]{36}$/i.test(delegateId)) return NO_DELEGATION;
+  const active = await activeForDelegate(tenantId, delegateId, onDate);
+  if (active.length === 0) return NO_DELEGATION;
+  const byDelegator: Record<string, string[]> = {};
+  for (const delegatorId of new Set(active.map((d) => d.delegatorId))) {
+    const keys = await fetchUserRoleKeys(tenantId, delegatorId);
+    const conveyed = [...new Set(active.filter((d) => d.delegatorId === delegatorId).flatMap((d) => d.roles))];
+    byDelegator[delegatorId] = keys === undefined ? [] : conveyed.filter((r) => keys.includes(r));
+  }
+  return {
+    roles: [...new Set(Object.values(byDelegator).flat())].sort(),
+    delegatorIds: Object.keys(byDelegator).sort(),
+    byDelegator,
+  };
 }
 
 /** Active delegations created by (delegator = creator) `delegatorId`. */

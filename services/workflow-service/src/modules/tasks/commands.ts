@@ -122,7 +122,12 @@ export async function completeTask(
   // the delegation was created). A delegation for some other role, or a legacy
   // delegation with no role scope, never satisfies it.
   if (!isSuperAdmin && existing.roleRef && !ctx.roles.includes(existing.roleRef) && (await roleDelegationsFor()).length === 0) {
-    throw new HttpError(403, "ROLE_NOT_AUTHORIZED", `this task requires role '${existing.roleRef}'`);
+    // N-X1: say WHY when a delegation names this role but could not be honoured (the delegator no longer
+    // holds it, or identity-service could not confirm it), so the delegate is not left with a bare refusal.
+    const named = delegationRepo.delegationsCoverRole(activeDelegations, existing.roleRef).length > 0;
+    throw new HttpError(403, "ROLE_NOT_AUTHORIZED", named
+      ? `this task requires role '${existing.roleRef}'; the delegation naming you could not be confirmed (the delegator must still hold the role)`
+      : `this task requires role '${existing.roleRef}'`);
   }
   // UAT follow-up (F108): a task with no roleRef is no longer open to everyone.
   if (!existing.roleRef && !ctx.roles.some((r) => UNRESTRICTED_TASK_ADMIN_ROLES.includes(r))) {

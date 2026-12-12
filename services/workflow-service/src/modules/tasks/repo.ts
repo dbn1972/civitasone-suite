@@ -3,6 +3,7 @@ import { db, scopedRead } from "../../shared/db.js";
 import { tasks, type TaskRow, type TaskInsert, type TaskView } from "./schema.js";
 import { instances } from "../instances/schema.js";
 import { definitionNodes } from "../definitions/schema.js";
+import type { DelegatedScope } from "../delegations/schema.js";
 
 export function toView(r: TaskRow): TaskView {
   return {
@@ -93,21 +94,34 @@ function refTypePredicate(refTypes?: readonly string[]) {
  */
 export const TASK_ADMIN_ROLES: readonly string[] = ["super_admin", "workflow_admin"];
 
+/** Base roles plus roles conveyed by a delegation, EXCLUDING admin roles (those are never delegable for visibility). */
+function mergeDelegatedRoles(baseRoles: readonly string[], delegated?: DelegatedScope): readonly string[] {
+  if (!delegated || !delegated.roles.length) return baseRoles;
+  return [...new Set([...baseRoles, ...delegated.roles.filter((r) => !TASK_ADMIN_ROLES.includes(r))])];
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function taskVisibilityPredicate(
-  roles: readonly string[],
+  baseRoles: readonly string[],
   actorId: string | undefined,
   scope: "inbox" | "all",
+  delegated?: DelegatedScope,
 ) {
-  if (roles.includes("super_admin")) return undefined;
-  if (roles.includes("workflow_admin")) {
+  // N-X1: roles conveyed by an active delegation count as held, and a task assigned to a delegator is
+  // the delegate's to see (the same two standings completeTask accepts).
+  // Admin standing (unrestricted visibility) is the caller own base roles only: a delegated admin role
+  // never widens visibility beyond the delegated scope (consistent with canViewInstance / completeTask).
+  const roles = mergeDelegatedRoles(baseRoles, delegated);
+  if (baseRoles.includes("super_admin")) return undefined;
+  if (baseRoles.includes("workflow_admin")) {
     if (scope === "all") return undefined;
     return or(isNull(tasks.roleRef), inArray(tasks.roleRef, [...roles]));
   }
   // assignee_id is a uuid column: a non-uuid actor id (service/test tokens) can hold no assignment.
-  const unrestrictedMine = actorId && UUID_RE.test(actorId)
-    ? and(isNull(tasks.roleRef), eq(tasks.assigneeId, actorId))
+  const assigneeIds = actorId && UUID_RE.test(actorId) ? [actorId, ...(delegated?.delegatorIds ?? [])] : [];
+  const unrestrictedMine = assigneeIds.length
+    ? and(isNull(tasks.roleRef), inArray(tasks.assigneeId, assigneeIds))
     : undefined;
   if (roles.length === 0) return unrestrictedMine ?? sql`false`;
   return unrestrictedMine ? or(inArray(tasks.roleRef, [...roles]), unrestrictedMine) : inArray(tasks.roleRef, [...roles]);
@@ -123,14 +137,16 @@ export function taskVisibilityPredicate(
  * a noting was forwarded, GAP-ESTAB-APPROVALS-05); a non-participant sees nothing.
  */
 export async function canViewInstance(
-  tenantId: string, instanceId: string, roles: readonly string[], actorId: string | undefined,
+  tenantId: string, instanceId: string, baseRoles: readonly string[], actorId: string | undefined,
+  delegated?: DelegatedScope,
 ): Promise<boolean> {
-  if (roles.some((r) => TASK_ADMIN_ROLES.includes(r))) return true;
+  if (baseRoles.some((r) => TASK_ADMIN_ROLES.includes(r))) return true;
+  const roles = mergeDelegatedRoles(baseRoles, delegated);
   const actor = actorId && UUID_RE.test(actorId) ? actorId : null;
   const rows = await scopedRead((tx) => {
     const taskParts = [
       ...(roles.length ? [inArray(tasks.roleRef, [...roles])] : []),
-      ...(actor ? [eq(tasks.assigneeId, actor), eq(tasks.completedBy, actor)] : []),
+      ...(actor ? [inArray(tasks.assigneeId, [actor, ...(delegated?.delegatorIds ?? [])]), eq(tasks.completedBy, actor)] : []),
     ];
     const participates = taskParts.length
       ? exists(tx.select({ one: sql`1` }).from(tasks).where(and(eq(tasks.tenantId, tenantId), eq(tasks.instanceId, instances.id), or(...taskParts))))
@@ -253,12 +269,13 @@ export async function listPendingForRoles(
   offset: number,
   refTypes?: readonly string[],
   actorId?: string,
+  delegated?: DelegatedScope,
 ): Promise<TaskView[]> {
   const refPredicate = refTypePredicate(refTypes);
   // L1 — filter by role in SQL (not in app code after a limit*3 fetch, which
   // silently dropped matching tasks beyond the window). UAT R2 / F108: see
   // taskVisibilityPredicate (an unrestricted task is no longer in every inbox).
-  const rolePredicate = taskVisibilityPredicate(roles, actorId, "inbox");
+  const rolePredicate = taskVisibilityPredicate(roles, actorId, "inbox", delegated);
 
   const rows = await scopedRead((tx) => tx.select().from(tasks)
     .where(and(
@@ -281,9 +298,9 @@ export async function listPendingForRoles(
  * unified approvals page's Pending stat reflects every item an approver has,
  * not just the first page. Tenant-scoped via scopedRead (RLS).
  */
-export async function countPendingForRoles(tenantId: string, roles: string[], refTypes?: readonly string[], actorId?: string): Promise<number> {
+export async function countPendingForRoles(tenantId: string, roles: string[], refTypes?: readonly string[], actorId?: string, delegated?: DelegatedScope): Promise<number> {
   const refPredicate = refTypePredicate(refTypes);
-  const rolePredicate = taskVisibilityPredicate(roles, actorId, "inbox");
+  const rolePredicate = taskVisibilityPredicate(roles, actorId, "inbox", delegated);
 
   const rows = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(tasks)
     .where(and(

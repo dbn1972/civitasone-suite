@@ -11,6 +11,8 @@ import { paginatedSchema } from "@civitasone/schemas/common";
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
 import * as repo from "./repo.js";
+import * as delegationRepo from "../delegations/repo.js";
+import type { DelegatedScope } from "../delegations/schema.js";
 
 const tasksListSchema = paginatedSchema(taskViewSchema);
 
@@ -53,13 +55,16 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       // first page client-side. Narrowing only: it can never widen the role scope.
       refType: z.union([z.string().min(1).max(64), z.array(z.string().min(1).max(64)).max(20)]).optional(),
     }).parse(req.query);
-    const listOpts: { status?: string; roles?: string[]; actorId?: string; instanceId?: string; refTypes?: string[] } = { actorId: ctx.actorId };
+    const listOpts: { status?: string; roles?: string[]; actorId?: string; instanceId?: string; refTypes?: string[]; delegated?: DelegatedScope } = { actorId: ctx.actorId };
     if (q.status !== undefined) listOpts.status = q.status;
     if (q.instanceId !== undefined) listOpts.instanceId = q.instanceId;
     if (q.refType !== undefined) listOpts.refTypes = Array.isArray(q.refType) ? q.refType : [q.refType];
     if (ctx.roles.length) listOpts.roles = ctx.roles;
+    // N-X1: tasks delegated to the caller (an active delegation) are part of their pending inbox.
+    const delegated = await delegationRepo.delegatedScope(ctx.tenantId, ctx.actorId);
+    if (delegated.delegatorIds.length) listOpts.delegated = delegated;
     // UAT #2445 review item 2: an instance's task list only for its participants.
-    if (q.instanceId !== undefined && !(await repo.canViewInstance(ctx.tenantId, q.instanceId, ctx.roles, ctx.actorId))) {
+    if (q.instanceId !== undefined && !(await repo.canViewInstance(ctx.tenantId, q.instanceId, ctx.roles, ctx.actorId, delegated))) {
       throw new HttpError(404, "NOT_FOUND", "instance not found");
     }
     sendValidated(reply, tasksListSchema, await queries.listTasks(ctx.tenantId, q.limit, q.offset, listOpts));

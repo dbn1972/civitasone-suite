@@ -41,4 +41,12 @@ export type DelegationView = {
   createdAt: string;
 };
 
+/**
+ * N-X1: what the active delegations to one delegate convey RIGHT NOW. `roles` are the roles a delegator
+ * still holds in identity-service (use-time check, fail closed) AND the delegation lists; `delegatorIds` are
+ * everyone who delegated to the actor (their assigned tasks are the delegate's to action).
+ */
+export type DelegatedScope = { roles: string[]; delegatorIds: string[]; byDelegator: Record<string, string[]> };
+export const NO_DELEGATION: DelegatedScope = { roles: [], delegatorIds: [], byDelegator: {} };
+
 export const schema = { delegations };

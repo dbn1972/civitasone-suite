@@ -1,6 +1,7 @@
 import { cache } from "../../shared/infra.js";
 import { TASK_RESOURCE } from "../../topics.js";
 import * as repo from "./repo.js";
+import type { DelegatedScope } from "../delegations/schema.js";
 
 export async function getTask(id: string, tenantId: string) {
   return cache.getOrLoad(cache.makeKey(tenantId, TASK_RESOURCE, id), () => repo.findById(id, tenantId));
@@ -10,7 +11,7 @@ export async function listTasks(
   tenantId: string,
   limit: number,
   offset: number,
-  opts?: { status?: string; roles?: string[]; actorId?: string; instanceId?: string; refType?: string; refTypes?: string[] },
+  opts?: { status?: string; roles?: string[]; actorId?: string; instanceId?: string; refType?: string; refTypes?: string[]; delegated?: DelegatedScope },
 ) {
   // GAP-PROCUREMENT-APPROVALS-01: normalised (deduped, sorted) refType set; it
   // narrows the SQL filter AND is part of the cache key, so a filtered list can
@@ -31,7 +32,7 @@ export async function listTasks(
     const rows = opts?.instanceId
       ? await repo.listByInstance(tenantId, opts.instanceId, limit, offset, refTypes)
       : opts?.status === "pending" && opts.roles?.length
-        ? await repo.listPendingForRoles(tenantId, opts.roles, limit, offset, refTypes, opts.actorId)
+        ? await repo.listPendingForRoles(tenantId, opts.roles, limit, offset, refTypes, opts.actorId, opts.delegated)
         : await repo.listByTenant(tenantId, limit, offset, refTypes, viewer);
     // GAP-APPROVALS-HOME-01 — the exact total of the WHOLE (unpaged) matching
     // set, computed with the same filter the page just used, so the unified
@@ -41,7 +42,7 @@ export async function listTasks(
     const total = opts?.instanceId
       ? await repo.countByInstance(tenantId, opts.instanceId, refTypes)
       : opts?.status === "pending" && opts.roles?.length
-        ? await repo.countPendingForRoles(tenantId, opts.roles, refTypes, opts.actorId)
+        ? await repo.countPendingForRoles(tenantId, opts.roles, refTypes, opts.actorId, opts.delegated)
         : await repo.countByTenant(tenantId, refTypes, viewer);
     const subjects = await repo.instanceSummaries(tenantId, rows.map((r) => r.instanceId));
     const enriched = rows.map((r) => {
@@ -67,7 +68,10 @@ export async function listTasks(
   // the actor (an unrestricted task is visible to its assignee) key the cache.
   const roleScoped = !opts?.instanceId && (opts?.roles?.length ?? 0) > 0;
   const roleKey = roleScoped ? `${[...new Set(opts?.roles ?? [])].sort().join("+")}@${opts?.actorId ?? "-"}` : "-";
-  const key = `list:${opts?.status ?? "all"}:${opts?.instanceId ?? "-"}:${refTypes.join("+") || "-"}:${roleKey}:${limit}:${offset}`;
+  // N-X1: what is delegated to the caller changes what the pending inbox returns, so it keys the cache too.
+  const d = opts?.delegated;
+  const delegKey = roleScoped && d && d.delegatorIds.length ? `+d:${d.delegatorIds.join(",")}:${d.roles.join(",")}` : "";
+  const key = `list:${opts?.status ?? "all"}:${opts?.instanceId ?? "-"}:${refTypes.join("+") || "-"}:${roleKey}${delegKey}:${limit}:${offset}`;
   return cache.listOrLoad(tenantId, TASK_RESOURCE, key, loader);
 }
 
