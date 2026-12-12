@@ -119,7 +119,11 @@ function resolveCandSecret(): string {
         `candidate portal token for any tenant.`,
     );
   }
-  return "civitasone-hrms-candidate-portal-internal-dev-fallback-2026-09-08";
+  // SEC: dev/test convenience ONLY. A per-boot random secret is NOT
+  // source-visible, so it can't be forged from the repo. Trade-off:
+  // cand_tokens don't survive an hrms restart or span instances — inject
+  // a real CANDIDATE_JWT_SECRET for durable/multi-instance use.
+  return randomBytes(32).toString("hex");
 }
 
 const candSigningKey = resolveCandSecret();

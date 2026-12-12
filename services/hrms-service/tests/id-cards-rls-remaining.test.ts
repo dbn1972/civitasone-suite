@@ -133,7 +133,7 @@ async function seedIdCard(
  * directly via seedIdCard (whose own qr_payload column is just a
  * placeholder, not a real signature) -- and, separately, a deliberately
  * tampered one for the HMAC-forgery regression test below. */
-const QR_SECRET = process.env.ID_CARD_QR_SECRET ?? "civitasone-id-card-hmac-secret-change-in-prod";
+const QR_SECRET = process.env.ID_CARD_QR_SECRET ?? ((): string => { throw new Error("ID_CARD_QR_SECRET must be set by vitest.config.ts test.env"); })();
 function signQrPayload(cardId: string, tenantId: string, cardNumber: string): string {
   const data = `${cardId}:${tenantId}:${cardNumber}`;
   const hmac = createHmac("sha256", QR_SECRET).update(data).digest("hex").slice(0, 16);
