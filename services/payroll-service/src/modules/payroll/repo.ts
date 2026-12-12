@@ -349,8 +349,8 @@ export async function listSalaryRevisions(tenantId: string, employeeId: string |
  * returned (the pre-approval variance check); a period/all view shows
  * finalised runs only -- status IN ('approved','disbursed'), the same set the
  * YTD-TDS true-up (consumer.ts resolveTdsYtdMinorsTx) and the costing report
- * use. payroll_runs_status_check_extended (0027/0047) also permits 'paid',
- * 'computed' and 'cancelled', but no code ever writes them.
+ * use. payroll_runs_status_check_extended (0027/0047/0174) also permits
+ * 'computed' and 'cancelled' (DEF-51: 'paid' was removed -- payment is per slip).
  */
 export async function listRegister(tenantId: string, period: string | null, runId: string | null) {
   if (runId) {

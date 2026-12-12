@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   RUN_TRANSITIONS, runActionDenial, runAcceptsComputation, assertRunStatusTransition, DomainError,
   RUN_NOT_READY_FOR_APPROVAL, RUN_ALREADY_APPROVED, RUN_NOT_READY_FOR_DISBURSEMENT, RUN_ALREADY_DISBURSED, RUN_NOT_REVERTIBLE,
-  RUN_NOT_REJECTABLE, RUN_NOT_PROCESSING, RUN_NOT_STUCK, stuckRunHours, DEFAULT_STUCK_RUN_HOURS,
+  RUN_NOT_REJECTABLE, RUN_NOT_PROCESSING, RUN_NOT_STUCK, RUN_NOT_CANCELLABLE, stuckRunHours, DEFAULT_STUCK_RUN_HOURS,
 } from "./domain.js";
 
 /**
@@ -11,7 +11,7 @@ import {
  * review) and runActionDenial is the single rule both the commands (409) and the
  * consumers (under the run lock) apply.
  */
-const ALL = ["draft", "processing", "computed", "approved", "disbursed", "failed"];
+const ALL = ["draft", "processing", "computed", "approved", "disbursed", "failed", "cancelled"];
 
 describe("runActionDenial (UAT L2-N3)", () => {
   it("approve is allowed only from computed", () => {
@@ -106,5 +106,51 @@ describe("runAcceptsComputation", () => {
     expect(runAcceptsComputation("processing")).toBe(true);
     expect(runAcceptsComputation("computed")).toBe(true);
     for (const s of ["draft", "approved", "disbursed", "failed", "mystery"]) expect(runAcceptsComputation(s), s).toBe(false);
+  });
+});
+
+describe("DEF-51: cancelled is reachable, terminal, and the FSM matches the DB CHECK", () => {
+  // The states migration 0174 leaves in payroll_runs_status_check_extended.
+  const CHECK_STATES = ["draft", "processing", "computed", "approved", "disbursed", "failed", "cancelled"];
+
+  it("the FSM covers exactly the states the CHECK allows (no 'paid')", () => {
+    expect(Object.keys(RUN_TRANSITIONS).sort()).toEqual([...CHECK_STATES].sort());
+    expect(Object.keys(RUN_TRANSITIONS)).not.toContain("paid");
+  });
+
+  it("every CHECK state is reachable from draft", () => {
+    const seen = new Set(["draft"]);
+    const queue = ["draft"];
+    while (queue.length) for (const n of RUN_TRANSITIONS[queue.shift()!] ?? []) if (!seen.has(n)) { seen.add(n); queue.push(n); }
+    expect([...seen].sort()).toEqual([...CHECK_STATES].sort());
+  });
+
+  it("cancel is allowed only from draft or failed", () => {
+    for (const s of ALL) {
+      const d = runActionDenial("cancel", s);
+      if (s === "draft" || s === "failed") expect(d, s).toBeNull();
+      else expect(d?.code, s).toBe(RUN_NOT_CANCELLABLE);
+    }
+    expect(runActionDenial("cancel", "cancelled")?.message).toMatch(/already cancelled/);
+    expect(runActionDenial("cancel", "approved")?.message).toMatch(/only a draft or failed/);
+    for (const s of ["draft", "failed"]) expect(() => assertRunStatusTransition(s, "cancelled")).not.toThrow();
+  });
+
+  it("an approved, disbursed, computed or processing run can never be cancelled (illegal transition rejected)", () => {
+    for (const s of ["processing", "computed", "approved", "disbursed"]) {
+      expect(() => assertRunStatusTransition(s, "cancelled"), s).toThrow(DomainError);
+    }
+  });
+
+  it("cancelled is terminal: no transition out, and no lifecycle action applies", () => {
+    expect(RUN_TRANSITIONS.cancelled).toEqual([]);
+    for (const next of CHECK_STATES) expect(() => assertRunStatusTransition("cancelled", next), next).toThrow(DomainError);
+    for (const a of ["approve", "disburse", "revert", "reject"] as const) expect(runActionDenial(a, "cancelled"), a).not.toBeNull();
+    expect(runActionDenial("failStuck", "cancelled", { updatedAt: new Date(0), now: new Date(), hours: 6 })).not.toBeNull();
+  });
+
+  it("'paid' is not a run state: no transition into or out of it", () => {
+    expect(() => assertRunStatusTransition("disbursed", "paid")).toThrow(DomainError);
+    expect(() => assertRunStatusTransition("paid", "disbursed")).toThrow(DomainError);
   });
 });

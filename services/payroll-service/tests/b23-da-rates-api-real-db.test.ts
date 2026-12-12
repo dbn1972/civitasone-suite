@@ -157,7 +157,7 @@ describe("DA rate admin API (real DB, NOBYPASSRLS)", () => {
     expect(blocked.json().message).toContain("2026-09");
   });
 
-  it.each(["computed", "paid", "processing"])("a rate behind a %s run cannot be deleted", async (status) => {
+  it.each(["computed", "disbursed", "processing"])("a rate behind a %s run cannot be deleted", async (status) => {
     const t = randomUUID();
     try {
       const a = await post({ effectiveFrom: "2025-04-01", rateBps: 5500, orderRef: ORDER }, ["payroll_admin"], t);

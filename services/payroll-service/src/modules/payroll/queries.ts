@@ -22,7 +22,7 @@ import { fetchEmployeeSummaries, fetchPayrollInput, fetchPayrollReadiness, HrmsU
  * so a genuinely failed run is visually and semantically distinct from a
  * healthy draft everywhere this status flows (runs list, run detail).
  */
-function mapRunStatus(status: string): "draft" | "processing" | "computed" | "completed" | "paid" | "failed" {
+function mapRunStatus(status: string): "draft" | "processing" | "computed" | "completed" | "paid" | "failed" | "cancelled" {
   if (status === "disbursed") return "paid";
   if (status === "approved") return "completed";
   if (status === "processing") return "processing";
@@ -31,6 +31,7 @@ function mapRunStatus(status: string): "draft" | "processing" | "computed" | "co
   if (status === "computed") return "computed";
   if (status === "draft") return "draft";
   if (status === "failed") return "failed";
+  if (status === "cancelled") return "cancelled";
   return "processing";
 }
 
