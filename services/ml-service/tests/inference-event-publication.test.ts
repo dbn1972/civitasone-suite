@@ -24,6 +24,7 @@ interface EnqueuedEvent {
 const h = vi.hoisted(() => ({
   enqueued: [] as EnqueuedEvent[],
   prediction: 0.85,
+  artifact: { weights: [0.5, -0.2], bias: 0 } as Record<string, unknown> | null,
 }));
 
 vi.mock("../src/shared/db.js", () => ({
@@ -39,7 +40,7 @@ vi.mock("../src/shared/db.js", () => ({
 
 vi.mock("../src/shared/infra.js", () => ({
   cache: {
-    getOrLoad: async <T>(_key: string, loader: () => Promise<T>) => loader(),
+    getOrLoad: async <T>() => h.artifact as T,
     put: async () => {},
     invalidate: async () => {},
   },
@@ -101,7 +102,36 @@ describe("prediction event publication", () => {
   beforeEach(() => {
     process.env.FEATURE_ML_ENABLED = "true";
     h.prediction = 0.85;
+    h.artifact = { weights: [0.5, -0.2], bias: 0 };
     h.enqueued.length = 0;
+  });
+
+  describe("DEF-66: no usable model blocks scoring", () => {
+    it("flags noModel and returns no score when the registered model has no trained artifact", async () => {
+      h.artifact = null;
+      invalidateModelCache(TENANT_ID, "leads");
+      h.enqueued.length = 0;
+      const res = await predict(
+        { tenantId: TENANT_ID, domain: "leads", entityId: ENTITY_ID, features: FEATURES },
+        "corr-nomodel",
+      );
+      expect(res.prediction).toBeNull();
+      expect(res.fallback).toBe(true);
+      expect(res.noModel).toBe(true);
+      expect(res.reason).toBe("model_artifact_missing");
+      expect(res.confidence).toBe(0);
+    });
+
+    it("blocks an artifact whose weights do not match the feature list", async () => {
+      h.artifact = { weights: [0.5], bias: 0 };
+      invalidateModelCache(TENANT_ID, "leads");
+      const res = await predict(
+        { tenantId: TENANT_ID, domain: "leads", entityId: ENTITY_ID, features: FEATURES },
+        "corr-badweights",
+      );
+      expect(res.prediction).toBeNull();
+      expect(res.noModel).toBe(true);
+    });
   });
 
   describe("outbox topic is the domain-specific routing key", () => {

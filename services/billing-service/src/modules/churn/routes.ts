@@ -77,7 +77,7 @@ export async function churnRoutes(app: FastifyInstance): Promise<void> {
     try {
       const mlResponse = await predictChurn(ctx.tenantId, id, features as unknown as Record<string, number>);
 
-      if (mlResponse && mlResponse.prediction !== null) {
+      if (mlResponse && mlResponse.prediction !== null && !mlResponse.fallback && !mlResponse.noModel) {
         result = {
           probability: mlResponse.prediction,
           factors: mlResponse.factors,
