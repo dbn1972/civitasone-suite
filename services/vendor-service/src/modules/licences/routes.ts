@@ -5,6 +5,7 @@ import { cache } from "../../shared/infra.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as regRepo from "../registrations/repo.js";
+import * as committeeRepo from "../committee/repo.js";
 import { canSuspend, canCancel } from "./domain.js";
 
 const VENDOR_ROLES = ["vendor_user", "vendor_admin", "super_admin"];
@@ -14,8 +15,12 @@ const issueBody = z.object({
   registrationId: z.string().uuid(),
   zone: z.string().min(1),
   spotNumber: z.string().min(1),
-  validFrom: z.string().datetime(),
-  validUntil: z.string().datetime(),
+  // DEF-57: both optional; omitted => starts now and expires after the configured validity.
+  validFrom: z.string().datetime().optional(),
+  validUntil: z.string().datetime().optional(),
+}).refine((b) => !(b.validFrom && b.validUntil) || new Date(b.validUntil) > new Date(b.validFrom), {
+  message: "validUntil must be after validFrom",
+  path: ["validUntil"],
 });
 
 const suspendBody = z.object({ reason: z.string().min(1) });
@@ -49,6 +54,12 @@ export async function licenceRoutes(app: FastifyInstance): Promise<void> {
     // DEF-03: no licence without a CONFIRMED fee payment (finance.payment.confirmed).
     if (!reg.feePaid) {
       throw new HttpError(422, "FEE_NOT_CONFIRMED", "Licence fee payment has not been confirmed by finance");
+    }
+    // DEF-57: the Town Vending Committee decision is binding — no licence while it is
+    // pending, deferred, rejected or absent.
+    const committee = await committeeRepo.bindingDecision(body.registrationId, ctx.tenantId);
+    if (committee !== "approved") {
+      throw new HttpError(422, "COMMITTEE_DECISION_NOT_APPROVED", `Town Vending Committee decision is '${committee}'; licence cannot be issued until it is approved`);
     }
     return reply.code(202).send(
       await commands.issueLicence(ctx, body.registrationId, body.zone, body.spotNumber, body.validFrom, body.validUntil),

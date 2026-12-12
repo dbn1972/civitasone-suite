@@ -38,6 +38,7 @@ import { db as vendorDb, sqlClient as vendorSqlClient } from "../src/shared/db.j
 import { outboxMessages as vendorOutboxMessages } from "../src/shared/outbox.js";
 import { vendorRegistrations } from "../src/modules/registrations/schema.js";
 import { vendorLicences } from "../src/modules/licences/schema.js";
+import { vendorCommitteeReviews } from "../src/modules/committee/schema.js";
 import { registerRegistrationConsumers } from "../src/modules/registrations/consumer.js";
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
@@ -200,6 +201,24 @@ describe("vendor-service cross-events wiring — fee challan, real DB, no mocks"
     );
     expect(regRow, "vendor registration row must exist").toBeTruthy();
     expect(regRow!.status).toBe("approved");
+
+    // DEF-57: this test publishes approveRegistration directly (no review flow), so record the
+    // completed Town Vending Committee approval that licence issuance now requires.
+    await runWithTenant(TENANT, () =>
+      vendorDb.transaction((tx) =>
+        tx.insert(vendorCommitteeReviews).values({
+          tenantId: TENANT,
+          registrationId,
+          committeeType: "town_vending_committee",
+          status: "reviewed",
+          findings: {},
+          recommendation: "approve",
+          reviewedAt: new Date(),
+          createdBy: ACTOR,
+          updatedBy: ACTOR,
+        }),
+      ),
+    );
     expect(regRow!.feeMinor).toBeGreaterThan(0n); // "food" category -> Rs 1,000 (100000n paise)
 
     // Hop 1: relay vendor-service's own outbox — publishes finance.challan.create

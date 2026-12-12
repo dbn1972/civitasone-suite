@@ -34,6 +34,7 @@ export async function updateDecision(
   decidedBy: string,
   reason: string | null,
   newValidUntil: Date | null,
+  previousValidUntil: Date | null = null,
 ): Promise<boolean> {
   const result = await tx.update(vendorRenewals)
     .set({
@@ -42,6 +43,7 @@ export async function updateDecision(
       decidedAt: new Date(),
       decisionReason: reason,
       newValidUntil,
+      ...(previousValidUntil ? { previousValidUntil } : {}),
       updatedBy: decidedBy,
       updatedAt: new Date(),
       version: sql`${vendorRenewals.version} + 1`,

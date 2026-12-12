@@ -108,7 +108,7 @@ describe("committee review pipeline", () => {
       method: "POST",
       url: "/v1/vendor/committee/reviews",
       headers: hdr(),
-      payload: { registrationId: regId, committeeType: "zone_committee" },
+      payload: { registrationId: regId, committeeType: "town_vending_committee" },
     });
     expect(assign.statusCode).toBe(422);
   });
@@ -118,7 +118,7 @@ describe("committee review pipeline", () => {
       method: "POST",
       url: "/v1/vendor/committee/reviews",
       headers: hdr(),
-      payload: { registrationId: randomUUID(), committeeType: "zone_committee" },
+      payload: { registrationId: randomUUID(), committeeType: "town_vending_committee" },
     });
     expect(assign.statusCode).toBe(404);
   });

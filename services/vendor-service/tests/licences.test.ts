@@ -66,7 +66,7 @@ async function approvedRegistration(confirm = true): Promise<string> {
     method: "POST",
     url: "/v1/vendor/committee/reviews",
     headers: hdr(),
-    payload: { registrationId: regId, committeeType: "zone_committee" },
+    payload: { registrationId: regId, committeeType: "town_vending_committee" },
   });
   await drainQueue();
   const reviewId = (assign.json() as { id: string }).id;

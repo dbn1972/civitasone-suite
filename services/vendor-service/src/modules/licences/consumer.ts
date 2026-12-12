@@ -11,7 +11,8 @@ import { COMMANDS, CONSUMED_EVENTS, EVENTS, SERVICE } from "../../topics.js";
 import { displayName } from "../../shared/pii-crypto.js";
 import * as repo from "./repo.js";
 import * as regRepo from "../registrations/repo.js";
-import { calculateLicenceFeeMinor, generateLicenceNumber, generateVerificationCode } from "./domain.js";
+import * as committeeRepo from "../committee/repo.js";
+import { computeValidUntil, calculateLicenceFeeMinor, generateLicenceNumber, generateVerificationCode } from "./domain.js";
 
 const log = pino({ name: "vendor.licences.consumer" });
 
@@ -29,8 +30,8 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       registrationId: string;
       zone: string;
       spotNumber: string;
-      validFrom: string;
-      validUntil: string;
+      validFrom?: string;
+      validUntil?: string;
     };
     const verificationCode = generateVerificationCode();
     let licenceNumber = "";
@@ -48,6 +49,8 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
     // its own scopedRead transaction, so calling it inside db.transaction
     // below would nest transactions on the same pool.
     const reg = await regRepo.findById(p.registrationId, msg.tenantId);
+    // DEF-57: committee decision is binding (re-checked here for non-route publishers).
+    const committee = await committeeRepo.bindingDecision(p.registrationId, msg.tenantId);
 
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
@@ -56,6 +59,19 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
           { registrationId: p.registrationId, found: !!reg, status: reg?.status, feePaid: reg?.feePaid },
           "issueLicence refused: registration missing, not approved, or fee payment not confirmed",
         );
+        refused = true;
+        return;
+      }
+      if (committee !== "approved") {
+        log.warn({ registrationId: p.registrationId, committee }, "issueLicence refused: Town Vending Committee decision not approved");
+        refused = true;
+        return;
+      }
+      // DEF-57: expiry is always set — from the caller's dates, else the configured validity.
+      const validFrom = p.validFrom ? new Date(p.validFrom) : new Date();
+      const validUntil = p.validUntil ? new Date(p.validUntil) : computeValidUntil(validFrom);
+      if (!(validUntil.getTime() > validFrom.getTime())) {
+        log.warn({ registrationId: p.registrationId }, "issueLicence refused: validUntil is not after validFrom");
         refused = true;
         return;
       }
@@ -70,8 +86,8 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
         registrationId: p.registrationId,
         status: "active",
         issuedAt: new Date(),
-        validFrom: new Date(p.validFrom),
-        validUntil: new Date(p.validUntil),
+        validFrom,
+        validUntil,
         zone: p.zone,
         spotNumber: p.spotNumber,
         verificationCode,

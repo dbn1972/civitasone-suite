@@ -175,7 +175,7 @@ describe("DEF-21 owner-scoped reads", () => {
     const regId = await createReg(ACTOR_A, "678901234567");
     await app.inject({ method: "POST", url: `/v1/vendor/registrations/${regId}/submit`, headers: asUser(ACTOR_A) });
     await drainQueue();
-    const assign = await app.inject({ method: "POST", url: "/v1/vendor/committee/reviews", headers: asAdmin(), payload: { registrationId: regId, committeeType: "zone_committee" } });
+    const assign = await app.inject({ method: "POST", url: "/v1/vendor/committee/reviews", headers: asAdmin(), payload: { registrationId: regId, committeeType: "town_vending_committee" } });
     await drainQueue();
     const reviewId = (assign.json() as { id: string }).id;
     await app.inject({ method: "POST", url: `/v1/vendor/committee/reviews/${reviewId}/complete`, headers: asAdmin(), payload: { findings: {}, recommendation: "approve" } });
