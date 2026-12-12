@@ -56,6 +56,11 @@ export async function insertDpr(tx: Writer, row: DprInsert): Promise<void> {
  * findByIdTx: a bare db.transaction() nested inside an already-open consumer
  * transaction can deadlock the pool). Used by the transition consumer.
  */
+/** DEF-56: tenant-scoped single-DPR read for the command's synchronous guard. */
+export async function findDprById(dprId: string, projectId: string, tenantId: string): Promise<(typeof projectDprs.$inferSelect) | null> {
+  return db.transaction((tx) => findDprByIdTx(tx, dprId, projectId, tenantId));
+}
+
 export async function findDprByIdTx(
   tx: Writer, dprId: string, projectId: string, tenantId: string,
 ): Promise<(typeof projectDprs.$inferSelect) | null> {

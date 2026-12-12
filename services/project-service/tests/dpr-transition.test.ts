@@ -25,6 +25,7 @@ const { mockTx, dbTransactionFn, enqueuedMessages, markProcessedMock, publish, r
     repoMock: {
       findDprByProjectAndDate: vi.fn(),
       insertDpr: vi.fn(async () => undefined),
+      findDprById: vi.fn(),
       findDprByIdTx: vi.fn(),
       transitionDprTx: vi.fn(async () => 1),
     },
@@ -92,12 +93,30 @@ describe("DPR transition command", () => {
   it("publishes the action and reason in the payload", async () => {
     const ctx = { tenantId: TENANT, actorId: ACTOR, correlationId: "c", roles: [] };
     const dprId = randomUUID(); const projectId = randomUUID();
+    repoMock.findDprById.mockResolvedValue({ id: dprId, projectId, status: "under_review" });
     await transitionDpr(ctx as never, projectId, dprId, { action: "return", reason: "Revise cost" });
     const msg = publish.mock.calls[0]![1] as { type: string; payload: Record<string, unknown> };
     expect(msg.type).toBe(COMMANDS.dprTransition);
     expect(msg.payload.action).toBe("return");
     expect(msg.payload.reason).toBe("Revise cost");
     expect(msg.payload.dprId).toBe(dprId);
+  });
+});
+
+describe("DPR transition command guard (DEF-56)", () => {
+  const ctx = { tenantId: TENANT, actorId: ACTOR, correlationId: "c", roles: [] };
+  it("refuses an illegal transition with 409 and publishes nothing", async () => {
+    const dprId = randomUUID(); const projectId = randomUUID();
+    repoMock.findDprById.mockResolvedValue({ id: dprId, projectId, status: "submitted" });
+    await expect(transitionDpr(ctx as never, projectId, dprId, { action: "approve" }))
+      .rejects.toMatchObject({ status: 409, code: "DPR_ILLEGAL_TRANSITION" });
+    expect(publish).not.toHaveBeenCalled();
+  });
+  it("404s an unknown DPR", async () => {
+    repoMock.findDprById.mockResolvedValue(null);
+    await expect(transitionDpr(ctx as never, randomUUID(), randomUUID(), { action: "review" }))
+      .rejects.toMatchObject({ status: 404, code: "DPR_NOT_FOUND" });
+    expect(publish).not.toHaveBeenCalled();
   });
 });
 
