@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { MemoryQueue } from "@civitasone/queue";
 import { sqlClient } from "../src/shared/db.js";
+import { recipientHashOf } from "../src/modules/deliveries/recipient-hash.js";
 
 vi.mock("../src/modules/deliveries/channel.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
@@ -52,8 +53,9 @@ describe("V4-G-07 retry sweeper republishes the original send content", () => {
     await q.drain();
     await q.stop();
 
+    // VIS-06: `recipient` is sealed at rest (random IV) so equality on it never matches; look up by the blind index.
     const rows = await sqlAsTenant((sql) => sql`
-      SELECT id, status FROM deliveries.deliveries WHERE tenant_id = ${TENANT} AND recipient = ${recipient}`);
+      SELECT id, status FROM deliveries.deliveries WHERE tenant_id = ${TENANT} AND recipient_hash = ${recipientHashOf(recipient)}`);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("queued");
     await sqlAsTenant((sql) => sql`
@@ -64,6 +66,8 @@ describe("V4-G-07 retry sweeper republishes the original send content", () => {
     const call = (publish.mock.calls as unknown as Array<[string, { payload: Record<string, unknown> }]>)
       .find((c) => (c[1].payload.deliveryId as string) === rows[0]!.id);
     expect(call).toBeDefined();
+    // VIS-06: the stored recipient is sealed at rest; the retry must still republish the cleartext address.
+    expect(call![1].payload.recipient).toBe(recipient);
     expect(call![1].payload).toMatchObject({
       variables: { app_no: "APP-42" },
       eventType: "citizen.application.submitted",

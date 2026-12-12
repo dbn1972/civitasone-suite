@@ -13,7 +13,7 @@ import type { Queue, CommandEnvelope } from "@civitasone/queue";
 import { NOTIFICATION_SEND, buildNotificationPayload } from "@civitasone/events";
 import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
-import { CONSUMED_EVENTS } from "../../topics.js";
+import { CONSUMED_EVENTS, NO_TEMPLATE_EVENTS } from "../../topics.js";
 import { getTemplateForEvent } from "./templates.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { resolveDelegationRecipients, type DelegationEventPayload, type PlannedSend } from "./delegation-notice.js";
@@ -574,7 +574,7 @@ async function handleDomainEvent(msg: CommandEnvelope): Promise<void> {
 export function registerDomainEventConsumers(queue: Queue): void {
   // RLS (#146): every handler must run inside the message's tenant context.
   queue = tenantScoped(queue);
-  const eventTopics = Object.values(CONSUMED_EVENTS);
+  const eventTopics = Object.values(CONSUMED_EVENTS).filter((t) => !NO_TEMPLATE_EVENTS.has(t));
 
   for (const topic of eventTopics) {
     queue.subscribe(topic, async (msg) => {

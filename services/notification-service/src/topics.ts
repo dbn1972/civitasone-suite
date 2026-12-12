@@ -359,6 +359,16 @@ export const CONSUMED_EVENTS = {
   visitorDpdpSubjectPurged:       "visitor.dpdp.subject_purged",
 } as const;
 
+/**
+ * Consumed events that are handled as DATA OPERATIONS, not notifications: they have no notification template (a
+ * template would "notify" a subject about their own erasure) and are NOT subscribed by the domain-events consumer;
+ * a dedicated consumer owns each one. They stay in CONSUMED_EVENTS so the cross-service contract analyzer sees the
+ * consumption.
+ */
+export const NO_TEMPLATE_EVENTS: ReadonlySet<string> = new Set<string>([
+  CONSUMED_EVENTS.visitorDpdpSubjectPurged, // handled by modules/dpdp/consumer.ts
+]);
+
 export const SERVICE = "notification";
 export const RESOURCE = {
   template:  "template",

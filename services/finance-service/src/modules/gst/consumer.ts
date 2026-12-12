@@ -40,6 +40,8 @@ export function registerGstConsumers(queue: Queue): void {
   queue.subscribe("finance.gst.entry_record", async (msg) => {
     const p = msg.payload as {
       op?: "rcm_claim";
+      /** rcm_claim only: the date the RCM tax was paid (the claim journal's posting date). */
+      claimedOn?: string;
       id: string; tenantId: string; invoiceId?: string; invoiceNo: string;
       invoiceDate: string; partyGstin: string | null; partyName?: string | null;
       gstType: string; direction: "input" | "output"; taxableMinor: number | string;
@@ -60,7 +62,9 @@ export function registerGstConsumers(queue: Queue): void {
           UPDATE gl.finance_gst_ledger
              SET gl_head_code = CASE gst_type WHEN 'IGST' THEN ${GST_ITC_HEAD_CODE.IGST} WHEN 'CGST' THEN ${GST_ITC_HEAD_CODE.CGST}
                                               WHEN 'SGST' THEN ${GST_ITC_HEAD_CODE.SGST} ELSE ${GST_ITC_HEAD_CODE.CESS} END,
-                 rcm_itc_claimed_at = now()
+                 -- The ITC is availed in the period the RCM tax was PAID (claimedOn = the claim journal's posting date), not the
+                 -- wall-clock moment this consumer happens to run: a late/replayed claim must not slip into the next GSTR-3B period.
+                 rcm_itc_claimed_at = COALESCE((${p.claimedOn ?? null}::date)::timestamp AT TIME ZONE 'Asia/Kolkata', now())
            WHERE tenant_id = ${msg.tenantId}::uuid AND source_doc_type = ${p.sourceDocType ?? "bill"} AND source_doc_id = ${p.sourceDocId}::uuid
              AND rcm = true AND itc_category = 'eligible' AND gl_head_code = ${RCM_ITC_PENDING_CODE}`);
         await audit(tx, msg, "rcm_itc_claim", "gst_ledger", String(p.sourceDocId));
