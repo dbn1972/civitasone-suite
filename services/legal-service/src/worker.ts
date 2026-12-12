@@ -22,6 +22,7 @@ import { registerBoardIntakeConsumers } from "./modules/board-intake/consumer.js
 import { registerRtiConsumers } from "./modules/rti/consumer.js";
 import { startCauseListSync } from "./modules/ecourts/sync-consumer.js";
 import { startReminderDispatcher } from "./modules/reminders/dispatcher.js";
+import { startLimitationAlertSweep } from "./modules/limitations/sweep.js";
 import { runWithTenant } from "@civitasone/db";
 
 const log = pino({ name: "legal-worker" });
@@ -87,11 +88,14 @@ log.info("legal-service worker: consumers + outbox relay running");
 const causeListSyncTimer = startCauseListSync();
 // Owner decision #8: 5-minute reminder dispatcher (notification-service via outbox).
 const stopReminderDispatcher = startReminderDispatcher();
+// DEF-58: limitation-period alert sweep - emits legal.limitation.alert at 30/15/7 days before a deadline.
+const limitationSweep = startLimitationAlertSweep(log);
 
 async function shutdown(signal: string): Promise<void> {
   log.info({ signal }, "shutting down");
   clearInterval(purge);
   clearInterval(relay);
+  clearInterval(limitationSweep);
   if (causeListSyncTimer) clearInterval(causeListSyncTimer);
   stopReminderDispatcher();
   await queue.stop();

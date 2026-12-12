@@ -44,6 +44,8 @@ export const COMMANDS = {
 export const EVENTS = {
   /** DEF-33: a legal matter (case) was created. payload: { id, sourceRefId, caseId, title, caseNo, court, caseTypeId }. Consumed by workflow's case registry. */
   matterCreated:          "legal.matter.created",
+  /** DEF-58: a limitation rule crossed its 30/15/7-day alert threshold. payload: { ruleId, matterId, ruleType, deadline, daysRemaining, alertLabel }. */
+  limitationAlert:        "legal.limitation.alert",
   caseDateSet:            "legal.case.date_set",
   contractReviewCleared:  "legal.contract_review.cleared",
   opinionIssued:          "legal.opinion.issued",
