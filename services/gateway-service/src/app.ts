@@ -3,7 +3,7 @@ import Fastify, {
   type FastifyRequest,
   type FastifyReply,
 } from "fastify";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { registerOpsRoutes, redactedReqSerializer } from "@civitasone/observability";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -43,6 +43,7 @@ import {
   getConfig,
   applyConfig,
   ConfigError,
+  runtimeOverride,
   type GatewayRuntimeConfig,
 } from "./runtime-config.js";
 
@@ -195,6 +196,32 @@ export function envWindowMs(name: string, fallback = "1 minute"): number {
 export function envPositiveInt(name: string, fallback: number): number {
   const n = Number(process.env[name]);
   return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : fallback;
+}
+
+/**
+ * DEF-60: a rate-limit ceiling that follows `PATCH /internal/config`. `@fastify/rate-limit` accepts `max` as a
+ * function evaluated per request, so an operator override (runtime-config.ts `runtimeOverride`) takes effect on the
+ * next request; until one is made, the boot-time env value (`envDefault`) applies exactly as before.
+ */
+export function liveMax(
+  key: "rateLimitMax" | "rateLimitTenantMax" | "authRateLimitMax",
+  envDefault: number,
+): () => number {
+  return () => runtimeOverride(key) ?? envDefault;
+}
+
+/**
+ * DEF-60: the inbound body-size limit is fixed per Fastify instance at construction (the boot-time
+ * GATEWAY_BODY_LIMIT_BYTES, clamped to 10 MiB), which stays the hard ceiling. This returns the tighter effective
+ * limit an operator set via `PATCH /internal/config { bodyLimitBytes }`, or null when none is set. A runtime value
+ * above the boot ceiling cannot raise it (that needs a restart); routes with their own larger limit (careers resume)
+ * are not narrowed.
+ */
+export function runtimeBodyLimit(routeLimit: number | undefined, instanceLimit: number): number | null {
+  const o = runtimeOverride("bodyLimitBytes");
+  if (o === undefined) return null;
+  if (routeLimit !== undefined && routeLimit > instanceLimit) return null;
+  return Math.min(o, routeLimit ?? instanceLimit);
 }
 
 async function proxyHandler(
@@ -626,6 +653,32 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
   });
 
+  // DEF-60: enforce the live (runtime-config) body limit. Fastify's own bodyLimit is the boot-time hard ceiling;
+  // this applies a tighter value pushed by admin-service. Declared length is checked up front; a chunked body
+  // (no content-length) is counted as it streams so it cannot slip past.
+  const instanceBodyLimit = Math.min(Number(process.env.GATEWAY_BODY_LIMIT_BYTES ?? 1_048_576) || 1_048_576, 10_485_760);
+  app.addHook("preParsing", async (req, reply, payload) => {
+    const limit = runtimeBodyLimit(req.routeOptions?.bodyLimit, instanceBodyLimit);
+    if (limit === null || limit >= instanceBodyLimit) return payload;
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > limit) {
+      req.log.warn({ correlationId: req.id, declared, limit }, "rejected body over runtime body limit");
+      return reply.code(413).send({ code: "PAYLOAD_TOO_LARGE", message: "request body too large", correlationId: req.id });
+    }
+    let seen = 0;
+    const counter = new Transform({
+      transform(chunk, _enc, cb) {
+        seen += (chunk as Buffer).length;
+        if (seen > limit) {
+          const err = Object.assign(new Error("request body too large"), { statusCode: 413, code: "FST_ERR_CTP_BODY_TOO_LARGE" });
+          return cb(err);
+        }
+        cb(null, chunk);
+      },
+    });
+    return payload.pipe(counter);
+  });
+
   // SEC: CORS must fail closed in production. If CORS_ORIGIN is unset in prod we
   // refuse to start rather than silently trusting localhost. Outside prod we keep
   // the localhost dev default so local development is unaffected.
@@ -707,7 +760,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   await app.register(rateLimit, {
     global: true,
-    max: Number(process.env.GATEWAY_RATE_LIMIT_MAX ?? 1000),
+    max: liveMax("rateLimitMax", Number(process.env.GATEWAY_RATE_LIMIT_MAX ?? 1000)),
     timeWindow: process.env.GATEWAY_RATE_LIMIT_WINDOW ?? "1 minute",
     ...(rateLimitClient ? { redis: rateLimitClient } : {}),
   });
@@ -749,7 +802,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     global: false,
     hook: "preHandler",
     keyGenerator: verifiedTenantRateLimitKey,
-    max: envPositiveInt("GATEWAY_RATE_LIMIT_TENANT_MAX", 1000),
+    max: liveMax("rateLimitTenantMax", envPositiveInt("GATEWAY_RATE_LIMIT_TENANT_MAX", 1000)),
     timeWindow: envWindowMs("GATEWAY_RATE_LIMIT_TENANT_WINDOW"),
     ...(rateLimitClient ? { redis: rateLimitClient } : {}),
   });
@@ -975,7 +1028,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     url: "/api/identity/*",
     config: {
       rateLimit: {
-        max: Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10),
+        max: liveMax("authRateLimitMax", Number(process.env.AUTH_RATE_LIMIT_MAX ?? 10)),
         timeWindow: process.env.AUTH_RATE_LIMIT_WINDOW ?? "1 minute",
         // SEC REM-08: key by username (from body) when present, else IP. This
         // prevents distributed attacks where the same username is tried from many IPs.
