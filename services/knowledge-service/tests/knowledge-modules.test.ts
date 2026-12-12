@@ -624,15 +624,15 @@ describe("sharing module", () => {
 
 describe("versions module", () => {
   describe("validators", () => {
-    it("accepts valid create version body", () => {
+    it("accepts valid create version body and strips a client s3Key (DEF-46)", () => {
       const body = createVersionBody.parse({
         documentId: "11111111-aaaa-4000-8000-000000000001",
-        s3Key: "tenants/t1/docs/d1/v2.pdf",
+        s3Key: "tenants/other/secret.pdf",
         sizeBytes: 1048576,
         changeNote: "Updated formatting",
       });
       expect(body.documentId).toBe("11111111-aaaa-4000-8000-000000000001");
-      expect(body.s3Key).toBe("tenants/t1/docs/d1/v2.pdf");
+      expect((body as Record<string, unknown>).s3Key).toBeUndefined();
       expect(body.sizeBytes).toBe(1048576);
       expect(body.changeNote).toBe("Updated formatting");
     });
@@ -640,22 +640,14 @@ describe("versions module", () => {
     it("applies default changeNote", () => {
       const body = createVersionBody.parse({
         documentId: "11111111-aaaa-4000-8000-000000000001",
-        s3Key: "docs/v1.pdf",
       });
       expect(body.changeNote).toBe("");
       expect(body.sizeBytes).toBeUndefined();
     });
 
-    it("rejects missing s3Key", () => {
-      expect(() => createVersionBody.parse({
-        documentId: "11111111-aaaa-4000-8000-000000000001",
-      })).toThrow();
-    });
-
     it("rejects non-uuid documentId", () => {
       expect(() => createVersionBody.parse({
         documentId: "not-a-uuid",
-        s3Key: "docs/v1.pdf",
       })).toThrow();
     });
 
