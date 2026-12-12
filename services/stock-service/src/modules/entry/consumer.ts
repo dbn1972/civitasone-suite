@@ -7,7 +7,8 @@ import { COMMANDS, EVENTS, CONSUMED } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as receiptRepo from "../receipt/repo.js";
 import { weightedAvgRate, voucherTypeForEntry } from "./domain.js";
-import type { EntryItemInsert } from "./schema.js";
+import { physicalVerifications, type EntryItemInsert } from "./schema.js";
+import { and, eq } from "drizzle-orm";
 import type { LedgerInsert } from "../ledger/schema.js";
 import { isInventoryLedger } from "../../shared/ledger-source.js";
 
@@ -209,35 +210,96 @@ export function registerEntryConsumers(queue: Queue): void {
     }
   });
 
-  // Physical verification creates adjustment entries
+  // DEF-49 / GAP-INV-002: a physical-verification count is only RECORDED here (pending_approval). On-hand changes
+  // only when a second authorised actor approves it (physicalApprove below).
   queue.subscribe(COMMANDS.physicalCreate, async (msg) => {
     const p = msg.payload as {
       id: string; tenantId: string; warehouseId: string; postingDate: string;
       items: Array<{ itemId: string; countedQty: number }>;
       notes?: string;
     };
-    for (const item of p.items) {
-      await db.transaction(async (tx) => {
-        if (!(await markProcessed(tx, stableUuid(`${msg.messageId}:${item.itemId}`)))) return;
-        // GAP2-STOCK-ENTRY-02: lock + read the valuation row inside the tx so a
-        // physical-count adjustment computes its diff from the committed on-hand
-        // and cannot race another writer.
-        const current = await repo.lockValuationRateTx(tx, p.tenantId, item.itemId, p.warehouseId);
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      await tx.insert(physicalVerifications).values({
+        id: p.id, tenantId: p.tenantId, warehouseId: p.warehouseId, postingDate: p.postingDate,
+        items: p.items, notes: p.notes ?? null, status: "pending_approval", createdBy: msg.actorId,
+      }).onConflictDoNothing();
+      await enqueue(tx, {
+        topic: EVENTS.physicalPending, eventType: EVENTS.physicalPending,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: { id: p.id, warehouseId: p.warehouseId, lines: p.items.length },
+      });
+      await audit(tx, msg, "record_pending", "physical_verification", p.id);
+    });
+  });
+
+  // Approve: the stock adjustment that used to run on create. Diffs against the CURRENT on-hand at approval time
+  // (the count may sit pending while stock moves), inside the same transaction as the status flip.
+  queue.subscribe(COMMANDS.physicalApprove, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const [rec] = await tx.select().from(physicalVerifications)
+        .where(and(eq(physicalVerifications.id, p.id), eq(physicalVerifications.tenantId, msg.tenantId)))
+        .for("update").limit(1);
+      if (!rec || rec.status !== "pending_approval") return;
+      // Maker != checker, enforced where the write happens (a direct queue publish bypasses the route).
+      if (rec.createdBy === msg.actorId) {
+        await audit(tx, msg, "approve_refused_maker_checker", "physical_verification", p.id);
+        return;
+      }
+      for (const item of rec.items) {
+        // GAP2-STOCK-ENTRY-02: lock + read the valuation row inside the tx so the diff is computed from the
+        // committed on-hand and cannot race another writer.
+        const current = await repo.lockValuationRateTx(tx, msg.tenantId, item.itemId, rec.warehouseId);
         const diff = item.countedQty - current.qty;
-        if (diff === 0) return;
-        await repo.upsertValuationRate(tx, p.tenantId, item.itemId, p.warehouseId, item.countedQty, current.rateMinor, "INR");
+        if (diff === 0) continue;
+        await repo.upsertValuationRate(tx, msg.tenantId, item.itemId, rec.warehouseId, item.countedQty, current.rateMinor, "INR");
         await repo.appendLedger(tx, {
-          id: randomUUID(), tenantId: p.tenantId, itemId: item.itemId,
-          warehouseId: p.warehouseId, entryId: p.id, voucherType: "adjustment",
+          id: randomUUID(), tenantId: msg.tenantId, itemId: item.itemId,
+          warehouseId: rec.warehouseId, entryId: rec.id, voucherType: "adjustment",
           qtyIn: Math.max(0, diff), qtyOut: Math.max(0, -diff),
           balanceQty: item.countedQty, rateMinor: current.rateMinor,
-          currency: "INR", postingDate: p.postingDate, createdBy: msg.actorId,
+          currency: "INR", postingDate: rec.postingDate, createdBy: msg.actorId,
         });
-        // GAP2-STOCK-ENTRY-01: a physical-verification stock adjustment changes
-        // on-hand quantity and must be audited in the same transaction.
-        await audit(tx, msg, "adjust", "stock_entry", p.id);
+        // GAP2-STOCK-ENTRY-01: a stock adjustment changes on-hand and is audited in the same transaction.
+        await audit(tx, msg, "adjust", "stock_entry", rec.id);
+      }
+      await tx.update(physicalVerifications)
+        .set({ status: "approved", approvedBy: msg.actorId, approvedAt: new Date(), updatedAt: new Date(), version: rec.version + 1 })
+        .where(eq(physicalVerifications.id, rec.id));
+      await enqueue(tx, {
+        topic: EVENTS.physicalApproved, eventType: EVENTS.physicalApproved,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: { id: rec.id, warehouseId: rec.warehouseId, approvedBy: msg.actorId },
       });
-    }
+      await audit(tx, msg, "approve", "physical_verification", rec.id);
+    });
+    await cache.invalidateResource(msg.tenantId, "valuation");
+  });
+
+  queue.subscribe(COMMANDS.physicalReject, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string; reason?: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const [rec] = await tx.select().from(physicalVerifications)
+        .where(and(eq(physicalVerifications.id, p.id), eq(physicalVerifications.tenantId, msg.tenantId)))
+        .for("update").limit(1);
+      if (!rec || rec.status !== "pending_approval") return;
+      if (rec.createdBy === msg.actorId) {
+        await audit(tx, msg, "reject_refused_maker_checker", "physical_verification", p.id);
+        return;
+      }
+      await tx.update(physicalVerifications)
+        .set({ status: "rejected", rejectedBy: msg.actorId, rejectedAt: new Date(), rejectionReason: p.reason ?? null, updatedAt: new Date(), version: rec.version + 1 })
+        .where(eq(physicalVerifications.id, rec.id));
+      await enqueue(tx, {
+        topic: EVENTS.physicalRejected, eventType: EVENTS.physicalRejected,
+        tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+        payload: { id: rec.id, warehouseId: rec.warehouseId, rejectedBy: msg.actorId },
+      });
+      await audit(tx, msg, "reject", "physical_verification", rec.id, p.reason);
+    });
   });
 }
 

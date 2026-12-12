@@ -38,6 +38,8 @@ export const physicalVerificationBody = z.object({
 });
 export type PhysicalVerificationBody = z.infer<typeof physicalVerificationBody>;
 
+export const rejectPhysicalVerificationBody = z.object({ reason: z.string().min(1).max(500).optional() });
+
 export const ledgerQueryParams = z.object({
   itemId:      z.string().uuid().optional(),
   warehouseId: z.string().uuid().optional(),

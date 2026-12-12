@@ -1,4 +1,4 @@
-import { NO_CONSUMER_BY_DESIGN, NO_CONSUMER_CATEGORY, NO_CONSUMER_DECISION_REF } from "./cross-service-events.no-consumer.js";
+import { NO_CONSUMER_BY_DESIGN, NO_CONSUMER_CATEGORY, NO_CONSUMER_DECISION_REF, NO_CONSUMER_DECISION_REF_2026_12_12 } from "./cross-service-events.no-consumer.js";
 
 /**
  * Documented exceptions for the cross-service event contract gate.
@@ -23,6 +23,12 @@ export const PRODUCER_ONLY_ALLOWLIST: Record<string, string> = {
   ...NO_CONSUMER_BY_DESIGN,
   "project.dpr.transitioned": `${NO_CONSUMER_CATEGORY} — 2026-10-07 — dpr transitioned audit/status fact in the project lifecycle history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
   "project.escalation.actioned": `${NO_CONSUMER_CATEGORY} — 2026-10-07 — escalation actioned audit/status fact in the project lifecycle history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  // DEF-49 (PR #2759): terminal audit/status facts of the physical-verification maker-checker. Their user-facing
+  // effect is already carried by the finance.audit.event emitted in the same transaction. Covered by the
+  // 2026-12-12 decision, NOT the 2026-10-07 one. `stock.physical.approved` is deliberately NOT here: it is tracked
+  // debt (variance GL posting), see docs/ORPHAN-EVENTS-FOLLOWUP.md.
+  "stock.physical.pending_approval": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical pending approval audit/status fact (stock verification count awaiting a checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
+  "stock.physical.rejected": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical rejected audit/status fact (stock verification count refused by the checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
   // NOTE: `audit.event.record` was previously listed here on the stated grounds
   // that audit-service had "no per-topic CONSUMED_EVENTS declaration". That was
   // factually wrong — audit-service declared it in a map named CONSUME_TOPICS,
@@ -97,8 +103,8 @@ export function allowlistIntegrityErrors(): string[] {
         if (!purpose.toLowerCase().includes(named)) {
           errs.push(`${name}["${topic}"] NO CONSUMER purpose must name the event ("${named}")`);
         }
-        if (!ref.includes(NO_CONSUMER_DECISION_REF)) {
-          errs.push(`${name}["${topic}"] NO CONSUMER entry must cite "${NO_CONSUMER_DECISION_REF}"`);
+        if (!ref.includes(NO_CONSUMER_DECISION_REF) && !ref.includes(NO_CONSUMER_DECISION_REF_2026_12_12)) {
+          errs.push(`${name}["${topic}"] NO CONSUMER entry must cite "${NO_CONSUMER_DECISION_REF}" or "${NO_CONSUMER_DECISION_REF_2026_12_12}"`);
         }
       }
     }

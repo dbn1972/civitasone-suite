@@ -19,6 +19,7 @@ import { CONSUMED, COMMANDS } from "../src/topics.js";
 const TENANT = "9c1c2000-dead-4000-8000-0000009c2c10";
 const OFFICER = "9c1c2000-dead-4000-8000-0000009c2c0f";
 const WAREHOUSE = "9c1c2000-dead-4000-8000-0000009c2cfb";
+const CHECKER = "9c1c2000-dead-4000-8000-0000009c2cc0";
 
 function tenantWrapped(queue: Queue): Queue {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -69,23 +70,32 @@ describe("stock consumers fold composite dedupe keys into a uuid", () => {
     expect((await ledger()).filter((r) => r.itemId === itemId)).toHaveLength(1);
   });
 
-  it("physical verification: no dead-letter, adjustment posted once, redelivery is a no-op", async () => {
+  it("physical verification: no dead-letter, pending until approved, adjustment posted once, redelivery is a no-op", async () => {
     const itemId = randomUUID();
+    const id = randomUUID();
     const msg = {
       messageId: randomUUID(), type: COMMANDS.physicalCreate, tenantId: TENANT, actorId: OFFICER,
       correlationId: randomUUID(), schemaVersion: "1.0",
-      payload: { id: randomUUID(), tenantId: TENANT, warehouseId: WAREHOUSE, postingDate: "2026-09-10",
+      payload: { id, tenantId: TENANT, warehouseId: WAREHOUSE, postingDate: "2026-09-10",
         items: [{ itemId, countedQty: 7 }] },
     };
     await q.publish(COMMANDS.physicalCreate, msg);
     await q.drain();
     expect(q.dlq, JSON.stringify(q.dlq)).toHaveLength(0);
+    expect((await ledger()).filter((r) => r.itemId === itemId)).toHaveLength(0); // DEF-49: pending, no stock change
+
+    const approve = {
+      messageId: randomUUID(), type: COMMANDS.physicalApprove, tenantId: TENANT, actorId: CHECKER,
+      correlationId: randomUUID(), schemaVersion: "1.0", payload: { id, tenantId: TENANT },
+    };
+    await q.publish(COMMANDS.physicalApprove, approve);
+    await q.drain();
+    expect(q.dlq, JSON.stringify(q.dlq)).toHaveLength(0);
     expect((await ledger()).filter((r) => r.itemId === itemId)).toHaveLength(1);
 
-    await q.publish(COMMANDS.physicalCreate, msg);
+    await q.publish(COMMANDS.physicalApprove, approve);
     await q.drain();
     expect(q.dlq).toHaveLength(0);
-    // second delivery: valuation already 7 -> diff 0 -> and/or inbox dedupe; either way still one row
     expect((await ledger()).filter((r) => r.itemId === itemId)).toHaveLength(1);
   });
 });

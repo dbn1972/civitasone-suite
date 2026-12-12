@@ -25,3 +25,25 @@ export async function createPhysicalVerification(ctx: RequestContext, body: Phys
   });
   return { id, status: "accepted", correlationId: ctx.correlationId };
 }
+
+export async function approvePhysicalVerification(ctx: RequestContext, id: string): Promise<Accepted> {
+  // A fresh messageId per decision: the verification's own id is reused by the create command, so keying the
+  // approve on it would be swallowed by the inbox dedupe of an earlier message.
+  const messageId = randomUUID();
+  await queue.publish(COMMANDS.physicalApprove, {
+    messageId, type: COMMANDS.physicalApprove,
+    tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+    payload: { id, tenantId: ctx.tenantId },
+  });
+  return { id, status: "accepted", correlationId: ctx.correlationId };
+}
+
+export async function rejectPhysicalVerification(ctx: RequestContext, id: string, reason?: string): Promise<Accepted> {
+  const messageId = randomUUID();
+  await queue.publish(COMMANDS.physicalReject, {
+    messageId, type: COMMANDS.physicalReject,
+    tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+    payload: { id, tenantId: ctx.tenantId, ...(reason ? { reason } : {}) },
+  });
+  return { id, status: "accepted", correlationId: ctx.correlationId };
+}

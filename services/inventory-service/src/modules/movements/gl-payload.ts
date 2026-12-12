@@ -5,10 +5,12 @@
  */
 export interface InventoryGlPostInput {
   movementId: string;
-  kind: "receipt" | "issue";
+  kind: "receipt" | "issue" | "transfer";
   totalMinor: bigint;
   postingDate: string;
   storeId?: string | null | undefined;
+  /** Transfer only: the receiving store (storeId is the issuing one). */
+  toStoreId?: string | null | undefined;
   refDoc?: string | null | undefined;
   refNo?: string | null | undefined;
 }
@@ -21,6 +23,7 @@ export function inventoryGlPostPayload(i: InventoryGlPostInput): Record<string, 
     totalMinor: i.totalMinor.toString(),
     postingDate: i.postingDate,
     ...(i.storeId ? { storeId: i.storeId } : {}),
+    ...(i.toStoreId ? { toStoreId: i.toStoreId } : {}),
     ...(i.refDoc ? { refDoc: i.refDoc } : {}),
     ...(i.refNo ? { refNo: i.refNo } : {}),
   };
