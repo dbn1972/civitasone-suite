@@ -4,6 +4,7 @@ import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import { mfaConfigs } from "./schema.js";
+import { isMfaChannelDeliverable } from "./channels.js";
 import { users } from "../users/schema.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -15,6 +16,8 @@ export function registerMfaConsumers(q: Queue): void {
       await db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;
         const { id, userId, method, tenantId } = msg.payload;
+        // DEF-61 defence in depth: a queued command for a sender-less channel (e.g. published before this fix) is dropped, never enabled.
+        if (!isMfaChannelDeliverable(method)) return;
         const existing = await tx
           .select()
           .from(mfaConfigs)
