@@ -88,6 +88,8 @@ export function registerLimitationConsumers(queue: Queue): void {
         updates.periodDays = newPeriodDays;
         updates.deadline = newDeadline;
         updates.notifications = newNotifications;
+        // DEF-58: a changed deadline re-arms the 30/15/7-day sweep alerts.
+        if (newDeadline.getTime() !== existing.deadline.getTime()) updates.alertStage = 0;
       }
 
       await repo.update(tx as unknown as typeof db, p.id, updates);
