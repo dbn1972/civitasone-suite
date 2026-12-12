@@ -52,7 +52,9 @@ export const visitRequests = visitorSchema.table("visit_requests", {
   visitorEmail: encryptedText("visitor_email"),
   identityDocType: varchar("identity_doc_type", { length: 24 }),
   identityDocRef: encryptedText("identity_doc_ref"),
-  photoRef: text("photo_ref"), // S3/MinIO key (photo itself encrypted at rest by the object store)
+  // DEF-42: the S3/MinIO key is now sealed too (encryptedText = enc:v2 AES-256-GCM, same envelope as visitor_name/phone).
+  // Legacy plaintext rows still read back (decryptPii passes non-enc values through) and are sealed on next write.
+  photoRef: encryptedText("photo_ref"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy: uuid("created_by").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
