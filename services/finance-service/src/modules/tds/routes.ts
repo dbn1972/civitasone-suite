@@ -3,7 +3,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { resolveContext, requireRole, financeErrorHandler, HttpError } from "../../shared/context.js";
-import { scopedRead, db } from "../../shared/db.js";
+import { scopedRead } from "../../shared/db.js";
 import { queue } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { decryptPii } from "../../shared/pii-crypto.js";
@@ -71,17 +71,16 @@ export async function vendorTdsRoutes(app: FastifyInstance): Promise<void> {
     if (!def.slabs.some((s) => s.ratePct === body.ratePct)) {
       throw new HttpError(400, "VALIDATION_FAILED", "ratePct is not a known slab for this section");
     }
-    await db.transaction((tx) => tx.execute(sql`
-      INSERT INTO gl.statutory_rate_verifications
-        (tenant_id, section, rate_pct, ca_verified, verified_by, verified_at, ca_reference)
-      VALUES (${ctx.tenantId}::uuid, ${section}, ${body.ratePct}, ${body.caVerified},
-              ${body.caVerified ? ctx.actorId : null}::uuid, ${body.caVerified ? new Date().toISOString() : null}::timestamptz,
-              ${body.caVerified ? (body.caReference ?? null) : null})
-      ON CONFLICT (tenant_id, section, rate_pct) DO UPDATE SET
-        ca_verified = EXCLUDED.ca_verified, verified_by = EXCLUDED.verified_by,
-        verified_at = EXCLUDED.verified_at, ca_reference = EXCLUDED.ca_reference, updated_at = now()
-    `));
-    return reply.send({ data: { section, ratePct: body.ratePct, caVerified: body.caVerified } });
+    // F3 CQRS: the write happens in the tds consumer (queue-first); the route only validates + publishes.
+    await queue.publish(COMMANDS.tdsRateCaVerify, {
+      messageId: randomUUID(), type: COMMANDS.tdsRateCaVerify,
+      tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+      payload: {
+        tenantId: ctx.tenantId, section, ratePct: body.ratePct, caVerified: body.caVerified,
+        caReference: body.caReference ?? null,
+      },
+    });
+    return reply.code(202).send({ data: { section, ratePct: body.ratePct, caVerified: body.caVerified, status: "accepted" } });
   });
 
   app.get("/v1/finance/vendor-tds", async (req, reply) => {

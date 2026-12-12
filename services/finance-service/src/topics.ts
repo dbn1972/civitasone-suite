@@ -114,6 +114,8 @@ export const COMMANDS = {
   tdsReturnFile: "finance.tds.return_file",
   // GAP2-FINANCE-STATUTORY-TDS-RETURNS-07: DPDP-audited full-PAN reveal.
   tdsPanReveal: "finance.tds.pan_reveal",
+  // DEF-39: CA-verification flag on a statutory TDS slab (route -> command -> consumer).
+  tdsRateCaVerify: "finance.tds.rate_ca_verify",
   // fp-finance-02 workflows (route -> command -> consumer; each consumer is one transaction)
   vendorDecide: "finance.vendor.decide",
   vendorBankChangePropose: "finance.vendor.bank_change_propose",

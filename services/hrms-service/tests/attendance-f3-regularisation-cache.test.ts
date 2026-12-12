@@ -10,10 +10,17 @@ const H = vi.hoisted(() => ({
   upsertAttendance: vi.fn(async () => undefined),
   invalidate: vi.fn(async () => undefined),
   invalidateResource: vi.fn(async () => undefined),
+  enqueue: vi.fn(async () => undefined),
+  priorRows: [] as Array<{ status: string }>,
 }));
 
 vi.mock("../src/shared/db.js", () => ({
-  db: { transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({}) },
+  db: {
+    // HR-D3: the approve path reads the status being replaced via tx.select().from().where().limit().
+    transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb({
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => H.priorRows }) }) }),
+    }),
+  },
 }));
 vi.mock("../src/shared/infra.js", () => ({
   cache: {
@@ -24,7 +31,7 @@ vi.mock("../src/shared/infra.js", () => ({
   },
 }));
 vi.mock("../src/shared/outbox.js", () => ({
-  enqueue: vi.fn(async () => undefined),
+  enqueue: (...a: unknown[]) => H.enqueue(...(a as [])),
   markProcessed: vi.fn(async () => true),
 }));
 vi.mock("../src/modules/employee/actor-link.js", () => ({ resolveEmployeeForActor: async () => null }));
@@ -48,6 +55,7 @@ async function run(op: string): Promise<void> {
 describe("regularisation decision cache invalidation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    H.priorRows = [{ status: "absent" }];
     H.updateRegularisationStatus.mockResolvedValue(decided);
     registerF3_attendance_Consumers({
       subscribe: (_t: string, h: (m: unknown) => Promise<void>) => { H.handler = h; },
@@ -59,6 +67,21 @@ describe("regularisation decision cache invalidation", () => {
     expect(H.upsertAttendance).toHaveBeenCalledTimes(1);
     expect(H.invalidateResource).toHaveBeenCalledTimes(1);
     expect(H.invalidateResource).toHaveBeenCalledWith(TENANT, "attendance");
+  });
+
+  it("approve emits requestedStatus + previousStatus (HR-D3 payroll LOP-delta contract)", async () => {
+    await run("attendance_routes__0");
+    const ev = H.enqueue.mock.calls.map((c) => c[1] as { eventType: string; payload: Record<string, unknown> })
+      .find((e) => e.eventType === "hrms.attendance.regularisation.approved" || /regularisation/.test(e.eventType));
+    expect(ev?.payload).toMatchObject({ requestedStatus: "present", previousStatus: "absent" });
+  });
+
+  it("approve with no pre-existing attendance row emits previousStatus null", async () => {
+    H.priorRows = [];
+    await run("attendance_routes__0");
+    const ev = H.enqueue.mock.calls.map((c) => c[1] as { eventType: string; payload: Record<string, unknown> })
+      .find((e) => /regularisation/.test(e.eventType));
+    expect(ev?.payload.previousStatus).toBeNull();
   });
 
   it("approve of an already-decided request (no write) does not invalidate it", async () => {
