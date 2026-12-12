@@ -26,10 +26,23 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); guard.moduleCache.clear(); });
 
+// deny-by-default under enforce; pending owner decision to catalogue CX services as modules (DEF-67 / CX-catalogue) -
+// do NOT move to PLATFORM without that decision
+const KNOWN_UNCATALOGUED = ["cdp", "journeys", "loyalty", "recommendations", "ai", "catalogue"];
+
 describe("DEF-37 registry vs module map", () => {
-  it("every registry route name is in ROUTE_TO_MODULE or PLATFORM_ROUTES", () => {
-    const uncatalogued = SERVICE_ROUTES.map((r) => r.name).filter((n) => !(n in guard.ROUTE_TO_MODULE) && !guard.PLATFORM_ROUTES.has(n));
-    expect(uncatalogued).toEqual([]);
+  it("every registry route name is in ROUTE_TO_MODULE, PLATFORM_ROUTES or KNOWN_UNCATALOGUED", () => {
+    const unclassified = SERVICE_ROUTES.map((r) => r.name).filter(
+      (n) => !(n in guard.ROUTE_TO_MODULE) && !guard.PLATFORM_ROUTES.has(n) && !KNOWN_UNCATALOGUED.includes(n),
+    );
+    expect(unclassified).toEqual([]);
+  });
+
+  it("KNOWN_UNCATALOGUED routes stay unmapped (neither gated nor platform) so they deny by default", () => {
+    for (const n of KNOWN_UNCATALOGUED) {
+      expect(guard.PLATFORM_ROUTES.has(n), `${n} must not be a platform route`).toBe(false);
+      expect(n in guard.ROUTE_TO_MODULE, `${n} must not be mapped`).toBe(false);
+    }
   });
 
   it("a name is never both gated and platform", () => {
@@ -74,9 +87,17 @@ describe("DEF-37 enforcement behaviour (mode=enforce)", () => {
 
   it("newly-declared platform routes are reachable by a tenant with no matching module", async () => {
     allow = ["finance"];
-    for (const p of ["cdp", "journeys", "loyalty", "recommendations", "ai", "catalogue", "metadata", "identity", "admin/operators"]) {
+    for (const p of ["metadata", "identity", "admin/operators"]) {
       guard.moduleCache.clear();
       expect(await get(`/api/v1/${p}/x`), p).not.toBe(403);
+    }
+  });
+
+  it("uncatalogued CX routes deny by default (403) under enforce", async () => {
+    allow = ["finance"];
+    for (const p of KNOWN_UNCATALOGUED) {
+      guard.moduleCache.clear();
+      expect(await get(`/api/v1/${p}/x`), p).toBe(403);
     }
   });
 });

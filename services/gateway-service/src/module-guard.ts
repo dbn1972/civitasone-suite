@@ -176,19 +176,14 @@ const PLATFORM_ROUTES = new Set([
   "tenant-code-lists", "tenant-positions", "tenant-data-governance", "tenant-consent",
   // Platform document/eOffice backend (spec §1 — "document" is platform).
   "documents", "eoffice",
-  // DEF-37: registry routes with NO sellable catalogue module (docs/product/ENTITLEMENT-MODULE-CATALOGUE.md), so
-  // there is no entitlement key a tenant could hold: under `enforce` they 403'd every tenant and were unlicensable.
-  //   identity-v1, admin-operators  platform aliases served by identity-service (same service as `identity` /
-  //                                 `admin-users`, both already platform routes);
-  //   metadata                      the config/metadata engine = catalogue module `config` (isCore, gatewayKeys: []);
-  //   cdp, journeys, loyalty, recommendations, ai, catalogue
-  //                                 customer-engagement / AI / product-catalogue services with no catalogue module.
-  //                                 Declared platform here pending the owner decision "catalogue the CX services or
-  //                                 declare them platform" (engagement-platform FRS); the services keep their own
-  //                                 role checks. If the owner chooses to sell them, add a MODULE_CATALOGUE entry and
-  //                                 move the route to ROUTE_TO_MODULE.
+  // DEF-37: platform aliases / core surfaces with no sellable catalogue module of their own.
+  //   identity-v1, admin-operators  identity-service aliases of platform routes (`identity`, `admin-users`);
+  //   metadata                      the config/metadata engine = catalogue module `config` (isCore, gatewayKeys: []).
+  // KNOWN_UNCATALOGUED (deliberately in NEITHER this set NOR ROUTE_TO_MODULE): cdp, journeys, loyalty,
+  // recommendations, ai, catalogue. They have no catalogue module, so they deny-by-default (403) under `enforce`.
+  // That is the secure interim: pending the owner decision to catalogue the CX services as sellable modules
+  // (DEF-67 / CX-catalogue). Do NOT move them to PLATFORM_ROUTES without that decision (silent entitlement bypass).
   "identity-v1", "admin-operators", "metadata",
-  "cdp", "journeys", "loyalty", "recommendations", "ai", "catalogue",
   // Platform location sub-routes that share the location upstream with "locations".
   "geofences", "jurisdictions", "hierarchy", "pincodes",
 ]);
