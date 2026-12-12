@@ -75,3 +75,32 @@ export async function assertAssignedOrSupervisor(
   }
   throw new HttpError(403, "FORBIDDEN", "only the assigned agent or a field supervisor may perform this action");
 }
+
+/**
+ * DEF-69: mutating a route (reorder) or a visit (check-out) is limited to the
+ * route's assignee / the visit's own agent, or a field supervisor. Anyone else
+ * gets 403 FORBIDDEN, the refusal is audited, and nothing is enqueued/published.
+ */
+export async function assertOwnerOrSupervisor(
+  ctx: RequestContext,
+  resource: { id: string; ownerId: string | null; type: "field_route" | "field_visit" },
+  action: string,
+  log?: { error: (obj: object, msg: string) => void },
+): Promise<void> {
+  if (isFieldSupervisor(ctx) || (resource.ownerId !== null && resource.ownerId === ctx.actorId)) return;
+  const auditAction = `field.${resource.type === "field_route" ? "route" : "visit"}.${action}.denied`;
+  try {
+    await db.transaction((tx) =>
+      writeAudit(tx, ctx, {
+        action: auditAction,
+        resourceType: resource.type,
+        resourceId: resource.id,
+        outcome: "denied",
+        details: { reason: "not_assignee", ownerId: resource.ownerId },
+      }),
+    );
+  } catch (err) {
+    log?.error({ err, action: auditAction, resourceId: resource.id }, "denial audit write failed");
+  }
+  throw new HttpError(403, "FORBIDDEN", "only the assigned agent or a field supervisor may perform this action");
+}
