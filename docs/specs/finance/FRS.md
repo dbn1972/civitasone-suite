@@ -142,7 +142,7 @@ Both are enforced in the consumer transaction, not only at the route (`services/
   4. In the same transaction it registers the commitment with one guarded update on the allocation row (`addCommittedGuarded`) and raises the sanction's `utilised` amount (`incrementSanctionUtilisedGuarded`).
 - **Alternate / error flows:**
   - No allocation for the head and year gives `NO_ALLOCATION_FOUND`. Not enough headroom gives `OVER_APPROPRIATION`. An exhausted sanction gives `SANCTION_EXHAUSTED`.
-  - A repeat vendor bill number gives `DUPLICATE_VENDOR_BILL_NO`, but only when `FINANCE_VENDOR_BILL_NO_UNIQUE` is on (off by default).
+  - A repeat vendor bill number gives `DUPLICATE_VENDOR_BILL_NO`, and the check is on by default (opt out with `FINANCE_VENDOR_BILL_NO_UNIQUE=0`).
   - A refusal publishes `finance.bill.rejected` so the producer learns why. A mismatch publishes `finance.bill.mismatch`.
 - **Postcondition:** The commitment is counted at bill creation, not at sanction or purchase order stage.
 - **Source (path):** `services/finance-service/src/modules/payments/consumer.ts`, `services/finance-service/src/modules/payments/domain.ts`, `services/finance-service/src/modules/payments/repo.ts`
@@ -386,7 +386,7 @@ About 310 route declarations are registered in `services/finance-service/src/app
 | GST rate, HSN and SAC master seed values are placeholders flagged `verify_by_ca`. | partial | `services/finance-service/src/modules/gst/schema.ts`, `services/finance-service/src/modules/gst/gst-rates.ts` |
 | GST return version configuration is a placeholder from secondary sources. | partial | `services/finance-service/src/modules/gst-returns/config.ts` |
 | Reconciliation write-off second-approval threshold is a placeholder (Rs 50,000) until Finance sets the figure. | partial | `services/finance-service/src/modules/recon/writeoff-policy.ts` |
-| The duplicate vendor-bill-number refusal is off unless `FINANCE_VENDOR_BILL_NO_UNIQUE` is set. | partial | `services/finance-service/src/modules/payments/domain.ts` |
+| The duplicate vendor-bill-number refusal is on by default (DEF-48); `FINANCE_VENDOR_BILL_NO_UNIQUE=0` opts out. | partial | `services/finance-service/src/modules/payments/domain.ts` |
 | `docs/runbooks/finance.md` documents `/ops/dlq`, `/ops/circuit-breakers`, `/ops/consumer-status`, `/ops/outbox-relay` and tables `finance.gl_entries`, `finance.payments`, `finance.outbox`. A search of the service and `packages/observability` found only `/health`, `/ready` and `/metrics`, and no such tables. The runbook may describe a different or planned deployment. | drift | `docs/runbooks/finance.md`, `packages/observability/src/index.ts` |
 | No FRS exists for `services/billing-service` (plans, invoices, gateways, e-invoice, GSTN). | missing | `services/billing-service/src/app.ts` |
 | `docs/gap-ledger/finance.md` shows all 297 items closed; it tracks web page gaps, not service-level behaviour, so a closed ledger does not mean these gaps are closed. | note | `docs/gap-ledger/finance.md` |
