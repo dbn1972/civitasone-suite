@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
+import { HttpError } from "../../shared/context.js";
+import { DPR_TRANSITIONS } from "./domain.js";
+import * as repo from "./repo.js";
 import type { PhysicalProgressBody, FinancialProgressBody, DprBody, DprTransitionBody } from "./validators.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
@@ -48,6 +51,14 @@ export async function submitDpr(ctx: RequestContext, projectId: string, body: Dp
 export async function transitionDpr(
   ctx: RequestContext, projectId: string, dprId: string, body: DprTransitionBody,
 ): Promise<Accepted> {
+  // DEF-56: refuse an illegal transition synchronously rather than 202-then-drop.
+  const dpr = await repo.findDprById(dprId, projectId, ctx.tenantId);
+  if (!dpr) throw new HttpError(404, "DPR_NOT_FOUND", "DPR not found");
+  const t = DPR_TRANSITIONS[body.action];
+  if (dpr.status !== t.from) {
+    throw new HttpError(409, "DPR_ILLEGAL_TRANSITION",
+      `cannot ${body.action} a DPR in status '${dpr.status}' (requires '${t.from}')`);
+  }
   await queue.publish(COMMANDS.dprTransition, {
     messageId: randomUUID(), type: COMMANDS.dprTransition,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
