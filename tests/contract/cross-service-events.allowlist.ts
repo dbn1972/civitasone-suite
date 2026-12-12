@@ -29,6 +29,7 @@ export const PRODUCER_ONLY_ALLOWLIST: Record<string, string> = {
   // debt (variance GL posting), see docs/ORPHAN-EVENTS-FOLLOWUP.md.
   "stock.physical.pending_approval": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical pending approval audit/status fact (stock verification count awaiting a checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
   "stock.physical.rejected": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical rejected audit/status fact (stock verification count refused by the checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
+  "legal.limitation.alert": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — limitation alert audit/notification fact (statutory deadline approaching) in the legal limitation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
   // NOTE: `audit.event.record` was previously listed here on the stated grounds
   // that audit-service had "no per-topic CONSUMED_EVENTS declaration". That was
   // factually wrong — audit-service declared it in a map named CONSUME_TOPICS,
