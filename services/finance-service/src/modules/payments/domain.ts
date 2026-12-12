@@ -174,11 +174,11 @@ export function vendorBillNoKey(normalised: string): string {
 
 /**
  * Switch for the duplicate refusal (409 DUPLICATE_VENDOR_BILL_NO: same vendor, same vendor bill number, an earlier bill
- * that is not rejected). OFF unless FINANCE_VENDOR_BILL_NO_UNIQUE is 1 / true / on, so existing tenants keep today's
- * behaviour (a repeat is accepted) until it is switched on.
+ * that is not rejected). ON by default (DEF-48); a deployment opts out only with FINANCE_VENDOR_BILL_NO_UNIQUE set to
+ * 0 / false / off. Unset, blank or any other value keeps it on.
  */
 export function vendorBillNoUniqueEnabled(): boolean {
-  return ["1", "true", "on"].includes((process.env.FINANCE_VENDOR_BILL_NO_UNIQUE ?? "").trim().toLowerCase());
+  return !["0", "false", "off"].includes((process.env.FINANCE_VENDOR_BILL_NO_UNIQUE ?? "").trim().toLowerCase());
 }
 
 /** Bill must reference a PO and a GRN for 3-way match. */

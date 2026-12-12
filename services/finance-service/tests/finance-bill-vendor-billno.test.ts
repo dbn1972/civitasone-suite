@@ -12,7 +12,7 @@
  *     directly (GRN, works) send no vendorBillNo and are unaffected.
  * Real Postgres, routes + the real consumer.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, and, inArray } from "drizzle-orm";
 import { signToken } from "@civitasone/auth";
@@ -108,14 +108,15 @@ describe("pure rules", () => {
     expect(normaliseVendorBillNo("X".repeat(200))).toHaveLength(64);
     expect(vendorBillNoKey("INV 2026/42")).toBe("inv 2026/42");
   });
-  it("the duplicate refusal is OFF unless the flag is 1 / true / on", () => {
-    expect(vendorBillNoUniqueEnabled()).toBe(false);
-    for (const v of ["1", "true", "ON"]) { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", v); expect(vendorBillNoUniqueEnabled()).toBe(true); }
-    vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", "0"); expect(vendorBillNoUniqueEnabled()).toBe(false);
+  it("the duplicate refusal is ON by default (DEF-48) and off only when the flag is 0 / false / off", () => {
+    expect(vendorBillNoUniqueEnabled()).toBe(true);
+    for (const v of ["1", "true", "ON", "", "garbage"]) { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", v); expect(vendorBillNoUniqueEnabled()).toBe(true); }
+    for (const v of ["0", "false", "OFF"]) { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", v); expect(vendorBillNoUniqueEnabled()).toBe(false); }
   });
 });
 
-describe("default (flag off): numbering as today, the vendor's number is now kept", () => {
+describe("opted out (FINANCE_VENDOR_BILL_NO_UNIQUE=0): numbering as before, the vendor's number is kept", () => {
+  beforeEach(() => { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", "0"); });
   it("the internal number is allocated, the caller's billNo is stored as vendor_bill_no and shown as invoiceNo; a repeat is still accepted", async () => {
     const a = await post(body());
     const b = await post(body());
