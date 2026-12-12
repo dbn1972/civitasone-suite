@@ -425,9 +425,14 @@ describe("run lifecycle (bundle 16 #2454): which action is allowed in which stat
   });
   it("status transitions: the table, and a DomainError for anything else", () => {
     expect(d.RUN_TRANSITIONS).toEqual({
-      draft: ["processing"], processing: ["computed", "failed"], computed: ["approved", "failed"],
-      approved: ["disbursed"], disbursed: [], failed: ["draft"],
+      draft: ["processing", "cancelled"], processing: ["computed", "failed"], computed: ["approved", "failed"],
+      approved: ["disbursed"], disbursed: [], failed: ["draft", "cancelled"], cancelled: [],
     });
+    // DEF-51: cancelled is terminal and only an unposted (draft/failed) run may be abandoned; no run-level paid.
+    expect(d.RUN_TRANSITIONS).not.toHaveProperty("paid");
+    for (const s of ["draft", "failed"]) expect(() => d.assertRunStatusTransition(s, "cancelled")).not.toThrow();
+    for (const s of ["processing", "computed", "approved", "disbursed", "cancelled"]) expect(() => d.assertRunStatusTransition(s, "cancelled")).toThrow(/INVALID_STATUS_TRANSITION/);
+    for (const t of ["draft", "processing", "computed", "approved", "disbursed", "failed", "paid"]) expect(() => d.assertRunStatusTransition("cancelled", t)).toThrow(/INVALID_STATUS_TRANSITION/);
     expect(() => d.assertRunStatusTransition("computed", "approved")).not.toThrow();
     expect(() => d.assertRunStatusTransition("processing", "approved")).toThrow(/INVALID_STATUS_TRANSITION.*cannot move payroll run from 'processing' to 'approved'/);
     expect(() => d.assertRunStatusTransition("approved", "failed")).toThrow(/INVALID_STATUS_TRANSITION/);
