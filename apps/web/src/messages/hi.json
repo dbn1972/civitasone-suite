@@ -6577,7 +6577,8 @@
       "completed": "पूर्ण",
       "paid": "भुगतान किया गया",
       "disbursed": "वितरित",
-      "failed": "विफल"
+      "failed": "विफल",
+      "cancelled": "रद्द"
     }
   },
   "payrollRouteError": {

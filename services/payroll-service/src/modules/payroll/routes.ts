@@ -211,6 +211,16 @@ export async function payrollRoutes(app: FastifyInstance): Promise<void> {
     return sendAccepted(reply, acceptedResponseSchema, await commands.rejectRun(ctx, id, body.reason));
   });
 
+  // DEF-51: abandon a draft or failed run (-> cancelled, terminal).
+  app.patch("/v1/payroll/runs/:id/cancel", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, PAYROLL_ADMIN_ROLES);
+    const { id } = idParam.parse(req.params);
+    const body = runReasonBody.parse(req.body ?? {});
+    await requireRun(id, ctx.tenantId);
+    return sendAccepted(reply, acceptedResponseSchema, await commands.cancelRun(ctx, id, body.reason));
+  });
+
   // UAT L2-N3 review: stuck-run recovery (processing, idle > PAYROLL_STUCK_RUN_HOURS -> failed).
   app.patch("/v1/payroll/runs/:id/fail-stuck", async (req, reply) => {
     const ctx = resolveContext(req);

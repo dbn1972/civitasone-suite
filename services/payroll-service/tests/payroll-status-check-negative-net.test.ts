@@ -24,11 +24,8 @@
  * with that one slip flagged 'exception' while the other employee's slip
  * computes normally.
  *
- * A second test exercises payroll_runs_status_check_extended directly for
- * 'computed'/'paid'/'cancelled' — these are allowed by the extended
- * constraint's evident intent but (grep-verified against the whole repo)
- * have no application-level writer/transition wired yet, so the only way to
- * verify the CONSTRAINT itself no longer blocks them is a direct update.
+ * A second test exercises payroll_runs_status_check_extended directly: it
+ * allows 'computed'/'cancelled' and (DEF-51, migration 0174) rejects 'paid'.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -175,18 +172,18 @@ describe("payroll_slips / payroll_runs status CHECK constraints (migration 0047)
     expect(normalSlip?.netPayMinor).toBeGreaterThan(0n);
   });
 
-  it("payroll_runs can reach computed/paid/cancelled directly — the constraint no longer blocks them", async () => {
-    // computed/paid/cancelled are allowed by payroll_runs_status_check_extended's
-    // evident intent but (grep-verified repo-wide) have no application-level
-    // writer/transition wired through assertRunStatusTransition yet — this
-    // exercises the CHECK constraint itself, which is what migration 0047
-    // changes, independent of that separate, out-of-scope wiring gap.
+  it("DEF-51: the status CHECK allows computed/cancelled and rejects the dead run-level 'paid' (migration 0174)", async () => {
+    // Every allowed state is one the FSM (RUN_TRANSITIONS) can reach; 'paid' is
+    // not (payment is per slip; a disbursed run is reported as "paid" by the API).
     await runWithTenant(TENANT, () => db.transaction(async (tx) => {
-      for (const status of ["computed", "paid", "cancelled"] as const) {
+      for (const status of ["computed", "cancelled"] as const) {
         await tx.update(payrollRuns).set({ status }).where(eq(payrollRuns.id, RUN_ID));
         const rows = await tx.select().from(payrollRuns).where(eq(payrollRuns.id, RUN_ID));
         expect(rows[0]?.status).toBe(status);
       }
     }));
+    await expect(runWithTenant(TENANT, () => db.transaction(async (tx) => {
+      await tx.update(payrollRuns).set({ status: "paid" }).where(eq(payrollRuns.id, RUN_ID));
+    }))).rejects.toThrow();
   });
 });

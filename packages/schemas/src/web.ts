@@ -1061,7 +1061,7 @@ export const PayrollRunDetailSchema = z.object({
   // null for every other status or when no reason was recorded.
   // UAT L2-N3: computed = slips calculated, awaiting approval ("processing" is
   // the computation still running; only a computed run can be approved).
-  status: z.enum(["draft", "processing", "computed", "completed", "paid", "failed"]),
+  status: z.enum(["draft", "processing", "computed", "completed", "paid", "failed", "cancelled"]),
   failureReason: z.string().nullable().optional(),
 });
 export const PayrollRunDetailListSchema = z.array(PayrollRunDetailSchema);

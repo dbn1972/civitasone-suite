@@ -6452,7 +6452,8 @@
       "completed": "Completed",
       "paid": "Paid",
       "disbursed": "Disbursed",
-      "failed": "Failed"
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     }
   },
   "payrollRouteError": {

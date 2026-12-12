@@ -1404,6 +1404,17 @@ export function computePension(input: PensionInput): PensionResult {
  *
  *   draft -> processing -> computed -> approved (L1) -> disbursed (L2)
  *                       -> failed -> draft (revert)
+ *   draft | failed -> cancelled (terminal; DEF-51)
+ *
+ * DEF-51: the status CHECK allows draft, processing, computed, approved,
+ * disbursed, failed and cancelled (migration 0174) -- exactly the states in
+ * RUN_TRANSITIONS. There is NO run-level "paid": payment is confirmed per slip
+ * (bank confirmation file / finance.payment.made, which may arrive in several
+ * files for a disbursed run), and the API already reports a disbursed run as
+ * "paid" (queries.ts mapRunStatus). "cancelled" is the terminal state of an
+ * abandoned run that never reached approval: a draft or failed run (nothing
+ * posted, nothing to unwind) that a payroll admin, with a reason, abandons.
+ * An approved or disbursed run is never cancelled (it has been posted).
  *
  * Ways out for an operator (payroll admin, reason >= 10 chars, audited,
  * maker-checker neutral):
@@ -1415,12 +1426,13 @@ export function computePension(input: PensionInput): PensionResult {
  *    commits in one transaction, so nothing of a stuck pass was written.
  */
 export const RUN_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
-  draft:      ["processing"],
+  draft:      ["processing", "cancelled"],
   processing: ["computed", "failed"],
   computed:   ["approved", "failed"],
   approved:   ["disbursed"],
   disbursed:  [],
-  failed:     ["draft"],
+  failed:     ["draft", "cancelled"],
+  cancelled:  [],
 };
 
 export const RUN_NOT_READY_FOR_APPROVAL = "RUN_NOT_READY_FOR_APPROVAL";
@@ -1431,6 +1443,7 @@ export const RUN_NOT_REVERTIBLE = "RUN_NOT_REVERTIBLE";
 export const RUN_NOT_REJECTABLE = "RUN_NOT_REJECTABLE";
 export const RUN_NOT_PROCESSING = "RUN_NOT_PROCESSING";
 export const RUN_NOT_STUCK = "RUN_NOT_STUCK";
+export const RUN_NOT_CANCELLABLE = "RUN_NOT_CANCELLABLE";
 
 /** Hours a "processing" run must sit without an update before it may be marked failed. */
 export const DEFAULT_STUCK_RUN_HOURS = 6;
@@ -1440,7 +1453,7 @@ export function stuckRunHours(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isFinite(v) && v > 0 ? v : DEFAULT_STUCK_RUN_HOURS;
 }
 
-export type RunLifecycleAction = "approve" | "disburse" | "revert" | "reject" | "failStuck";
+export type RunLifecycleAction = "approve" | "disburse" | "revert" | "reject" | "failStuck" | "cancel";
 
 /** For "failStuck": when the run was last written, the clock, and the threshold. */
 export interface StuckRunCheck { updatedAt: Date; now: Date; hours: number }
@@ -1452,6 +1465,15 @@ export interface StuckRunCheck { updatedAt: Date; now: Date; hours: number }
  * only from approved, revert only from failed.
  */
 export function runActionDenial(action: RunLifecycleAction, status: string, stuck?: StuckRunCheck): { code: string; message: string } | null {
+  if (action === "cancel") {
+    if (status === "draft" || status === "failed") return null;
+    return {
+      code: RUN_NOT_CANCELLABLE,
+      message: status === "cancelled"
+        ? "this payroll run is already cancelled"
+        : `only a draft or failed payroll run can be cancelled (current status: ${status})`,
+    };
+  }
   if (action === "reject") {
     if (status === "computed") return null;
     return { code: RUN_NOT_REJECTABLE, message: `only a computed payroll run can be sent back (current status: ${status})` };

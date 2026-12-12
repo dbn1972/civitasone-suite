@@ -29,7 +29,7 @@ type TFn = ReturnType<typeof useTranslations>;
  * philosophy StatusPill's own humanizeStatus default already uses.
  */
 
-const PAYROLL_RUN_STATUSES = ["draft", "processing", "computed", "completed", "paid", "disbursed", "failed"] as const;
+const PAYROLL_RUN_STATUSES = ["draft", "processing", "computed", "completed", "paid", "disbursed", "failed", "cancelled"] as const;
 
 /** PayrollRunDetail.status (packages/types) -- "failed" is the real status PR #1566 added. */
 export function payrollRunStatusLabel(status: string, t: TFn): string {
@@ -60,6 +60,7 @@ const PAYROLL_RUN_VARIANT: Record<(typeof PAYROLL_RUN_STATUSES)[number], PillVar
   paid: "good",
   disbursed: "good",
   failed: "bad",
+  cancelled: "mut",
 };
 
 export function payrollRunStatusVariant(status: string): PillVariant | undefined {

@@ -88,7 +88,7 @@ describe("payroll run state guards (UAT L2-N3)", () => {
   /** PATCH /v1/payroll/runs/:id/<action> as `actorId` (super_admin), like the web does. */
   function patch(
     id: string,
-    action: "approve" | "disburse" | "revert" | "reject" | "fail-stuck",
+    action: "approve" | "disburse" | "revert" | "reject" | "fail-stuck" | "cancel",
     actorId: string,
     opts: { roles?: string[]; payload?: Record<string, unknown> } = {},
   ) {
@@ -346,4 +346,54 @@ describe("payroll run state guards (UAT L2-N3)", () => {
       expect(dlqErrorFor(COMMANDS.runRevert, id)).toContain("RUN_NOT_REVERTIBLE");
     });
   });
+  describe("cancel (DEF-51: draft | failed -> cancelled, terminal)", () => {
+    it("a payroll admin cancels a draft or failed run with a reason: cancelled, reason recorded and audited", async () => {
+      for (const from of ["draft", "failed"]) {
+        const id = await seedRun(from);
+        await expectAccepted(patch(id, "cancel", approverId, { roles: ["payroll_admin"], payload: { reason: "Duplicate of the supplementary run" } }));
+        const row = await runRow(id);
+        expect(row?.status, from).toBe("cancelled");
+        expect(row?.lastError).toContain("Duplicate of the supplementary run");
+        const audits = await runWithTenant(tenantId, () => db.transaction(async (tx) => Array.from((await tx.execute(sql`
+          SELECT payload FROM _outbox.messages
+           WHERE topic = ${"audit.event.record"} AND payload->>${"resourceId"} = ${id} AND payload->>${"action"} = ${"cancel"}
+        `)) as unknown as Iterable<{ payload: Record<string, unknown> }>)));
+        expect(audits).toHaveLength(1);
+        expect(audits[0]?.payload).toMatchObject({ fromStatus: from });
+      }
+    });
+
+    it("refuses processing, computed, approved and disbursed runs with 409 RUN_NOT_CANCELLABLE and leaves them untouched", async () => {
+      for (const from of ["processing", "computed", "approved", "disbursed"]) {
+        const id = await seedRun(from);
+        await expectConflict(patch(id, "cancel", approverId, { roles: ["payroll_admin"] }), "RUN_NOT_CANCELLABLE");
+        expect((await runRow(id))?.status, from).toBe(from);
+      }
+    });
+
+    it("cancelled is terminal: a second cancel, revert, approve and disburse are all refused", async () => {
+      const id = await seedRun("draft");
+      await expectAccepted(patch(id, "cancel", approverId, { roles: ["payroll_admin"] }));
+      await expectConflict(patch(id, "cancel", approverId, { roles: ["payroll_admin"] }), "RUN_NOT_CANCELLABLE");
+      await expectConflict(patch(id, "revert", approverId), "RUN_NOT_REVERTIBLE");
+      await expectConflict(patch(id, "approve", approverId), "RUN_NOT_READY_FOR_APPROVAL");
+      await expectConflict(patch(id, "disburse", disburserId), "RUN_NOT_READY_FOR_DISBURSEMENT");
+      expect((await runRow(id))?.status).toBe("cancelled");
+    });
+
+    it("needs a reason of at least 10 characters (400) and the payroll admin role (403 for payroll_officer)", async () => {
+      const id = await seedRun("draft");
+      expect((await patch(id, "cancel", approverId, { roles: ["payroll_admin"], payload: { reason: "short" } })).statusCode).toBe(400);
+      expect((await patch(id, "cancel", approverId, { roles: ["payroll_officer"] })).statusCode).toBe(403);
+      expect((await runRow(id))?.status).toBe("draft");
+    });
+
+    it("re-checks under the run lock: a cancel command for an approved run that skipped the route is rejected", async () => {
+      const id = await seedRun("approved");
+      await publishDirect(COMMANDS.runCancel, approverId, { id, cancelledBy: approverId, reason: "replayed cancel command" });
+      expect((await runRow(id))?.status).toBe("approved");
+      expect(dlqErrorFor(COMMANDS.runCancel, id)).toContain("RUN_NOT_CANCELLABLE");
+    });
+  });
+
 });

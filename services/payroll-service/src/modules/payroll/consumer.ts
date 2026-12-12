@@ -1485,6 +1485,29 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
     await cache.invalidate(cache.makeKey(msg.tenantId, "payroll_run", p.id));
   });
 
+  // DEF-51: abandon a draft or failed run (-> cancelled, terminal). Payroll
+  // admin, mandatory reason, maker-checker neutral. Nothing was posted for a
+  // draft/failed run (a failed pass was unwound), so there is nothing to undo;
+  // cancelled runs are already ignored by the period-duplicate guard and the
+  // statutory readers (failed/cancelled).
+  queue.subscribe(COMMANDS.runCancel, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string; cancelledBy: string; reason: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const run = await repo.findRunByIdForUpdateTx(tx, p.id);
+      if (!run) throw new Error(`payroll run ${p.id} not found`);
+      if (run.status === "cancelled") return; // duplicate
+      const denial = runActionDenial("cancel", run.status);
+      if (denial) throw new NonRetryableError(`${denial.code}: ${denial.message}`);
+      assertRunStatusTransition(run.status, "cancelled");
+      await repo.updateRun(tx, p.id, {
+        status: "cancelled", lastError: `cancelled by a payroll admin: ${p.reason}`.slice(0, 2000), updatedBy: msg.actorId,
+      });
+      await audit(tx, msg, "cancel", "payroll_run", p.id, { reason: p.reason, fromStatus: run.status });
+    });
+    await cache.invalidate(cache.makeKey(msg.tenantId, "payroll_run", p.id));
+  });
+
   // UAT L2-N3 review: stuck-run recovery (processing -> failed) once the run has
   // not been written for PAYROLL_STUCK_RUN_HOURS. A pass in flight holds this
   // row lock until it commits, so this waits for it and then refuses (the run is

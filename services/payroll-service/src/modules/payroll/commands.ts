@@ -436,6 +436,22 @@ export async function failStuckRun(ctx: RequestContext, id: string, reason: stri
   return { id, status: "accepted", correlationId: ctx.correlationId };
 }
 
+/**
+ * DEF-51: abandon a draft or failed run (-> cancelled, terminal). Payroll admin
+ * (route), mandatory reason, maker-checker neutral; nothing was posted.
+ */
+export async function cancelRun(ctx: RequestContext, id: string, reason: string): Promise<Accepted> {
+  await assertRunActionAllowed(ctx, "cancel", id);
+  await queue.publish(COMMANDS.runCancel, {
+    messageId: runCommandMessageId(ctx, "cancel", id),
+    type: COMMANDS.runCancel,
+    tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
+    payload: { id, tenantId: ctx.tenantId, cancelledBy: ctx.actorId, reason },
+  });
+  await cache.invalidate(cache.makeKey(ctx.tenantId, "payroll_run", id));
+  return { id, status: "accepted", correlationId: ctx.correlationId };
+}
+
 // ─── CQRS lift (quality-payroll-95) ─────────────────────────────────────────
 // routes.ts (ddos/pensioners) and world-class-routes.ts (arrears/bonus/
 // reimbursements) used to write synchronously in the request path (raw SQL
