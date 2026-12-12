@@ -5,7 +5,7 @@
     "deadSubscriptions": 19,
     "undeclaredDeadSubscriptions": 66,
     "undeliverableDispatch": 1,
-    "orphanEvents": 946,
+    "orphanEvents": 947,
     "phantomConsumption": 5,
     "unemittedEvents": 34
   },
@@ -875,6 +875,7 @@
     "shop.application.fee_payment_recorded",
     "shop.renewal.fee_payment_recorded",
     "stock.entry.created",
+    "stock.physical.approved",
     "stock.stock.negative_rejected",
     "telephony.agent.status_changed",
     "telephony.agent.upserted",

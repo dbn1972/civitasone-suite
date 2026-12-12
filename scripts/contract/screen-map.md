@@ -1,8 +1,8 @@
 # Screen Contract Map
 
-Generated: 2026-10-24T05:08:40.812Z
+Generated: 2026-12-12T17:40:08.083Z
 
-**Summary:** 383 WIRED | 0 MISSING | 0 MISMATCH | 585 NO_LOADER | 0 FABRICATED_DATA
+**Summary:** 392 WIRED | 0 MISSING | 0 MISMATCH | 608 NO_LOADER | 0 FABRICATED_DATA
 
 | module | screen | loader | apiPath | upstream | route? | table? | status |
 |--------|--------|--------|---------|----------|--------|--------|--------|
@@ -30,6 +30,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | admin | /admin/integrations/platform | — | — | — | — | — | — NO_LOADER |
 | admin | /admin/invoices/[id] | getAdminInvoiceDetail | /api/v1/billing/invoices/:param | billing → /v1/billing/invoices/:param | ✓ `/v1/billing/invoices/:id` | ✓ | ✅ WIRED |
 | admin | /admin/invoices/[id] | getInvoiceOpsData | /api/v1/billing/invoices/:param/offline-payments | billing → /v1/billing/invoices/:param/offline-payments | ✓ `/v1/billing/invoices/:id/offline-payments` | ✓ | ✅ WIRED |
+| admin | /admin/invoices/new | — | — | — | — | — | — NO_LOADER |
 | admin | /admin/invoices | getSAInvoices | /api/v1/billing/invoices | billing → /v1/billing/invoices | ✓ `/v1/billing/invoices` | ✓ | ✅ WIRED |
 | admin | /admin/metering | getSAMetering | /api/v1/billing/metering | billing → /v1/billing/metering | ✓ `/v1/billing/metering` | ✓ | ✅ WIRED |
 | admin | /admin/metering | getUsageQuotas | /api/v1/admin/usage | admin → /v1/admin/usage | ✓ `/v1/admin/usage` | ✓ | ✅ WIRED |
@@ -37,6 +38,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | admin | /admin/operators | getSAOperators | /api/v1/admin/operators | admin-operators → /identity/operators/ | ✓ `/identity/operators` | ✓ | ✅ WIRED |
 | admin | /admin/org | getAdminOrgUnits | /api/v1/admin/org-hierarchy | admin → /v1/admin/org-hierarchy | ✓ `/v1/admin/org-hierarchy` | ✓ | ✅ WIRED |
 | admin | /admin | — | — | — | — | — | — NO_LOADER |
+| admin | /admin/plan-pricing | — | — | — | — | — | — NO_LOADER |
 | admin | /admin/platform/integrations | — | — | — | — | — | — NO_LOADER |
 | admin | /admin/role-features | getAdminRolesList | /api/v1/admin/roles | admin → /v1/admin/roles | ✓ `/v1/admin/roles` | ✓ | ✅ WIRED |
 | admin | /admin/role-features | getRoleFeatureGrants | /api/v1/policy/role-features | policy-v1 → /v1/policy/role-features | ✓ `/v1/policy/role-features` | ✓ | ✅ WIRED |
@@ -55,7 +57,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | admin | /admin/tenants/[id] | getAdminTenantLifecycleRequests | /api/v1/admin/tenants/:param/lifecycle-requests | admin → /v1/admin/tenants/:param/lifecycle-requests | ✓ `/v1/admin/tenants/:id/lifecycle-requests` | ✓ | ✅ WIRED |
 | admin | /admin/tenants/[id] | getAdminTenantApprovalPolicy | /api/v1/admin/tenants/:param/approval-policy | admin → /v1/admin/tenants/:param/approval-policy | ✓ `/v1/admin/tenants/:id/approval-policy` | ✓ | ✅ WIRED |
 | admin | /admin/tenants | getSATenants | /api/v1/tenants | tenant → /v1/tenants/ | ✓ `/v1/tenants` | ✓ | ✅ WIRED |
-| admin | /admin/users | getAdminUsersPage | /api/v1/admin/users | admin-users → /identity/users/ | ✓ `/identity/users` | ✓ | ✅ WIRED |
+| admin | /admin/users | getAdminUsersPage | /api/v1/admin/users/search | admin-users → /identity/users/search | ✓ `/identity/users/:id` | ✓ | ✅ WIRED |
 | admin | /admin/users | getAdminRolesList | /api/v1/admin/roles | admin → /v1/admin/roles | ✓ `/v1/admin/roles` | ✓ | ✅ WIRED |
 | ai | /ai/agents | — | — | — | — | — | — NO_LOADER |
 | ai | /ai/chat/[id] | getChatConversation | /api/v1/ai/chat/:param | ai → /v1/ai/chat/:param | ✓ `/v1/ai/chat/:conversationId` | ✓ | ✅ WIRED |
@@ -82,8 +84,9 @@ Generated: 2026-10-24T05:08:40.812Z
 | analytics | /analytics/ml-insights/tickets | — | — | — | — | — | — NO_LOADER |
 | analytics | /analytics | — | — | — | — | — | — NO_LOADER |
 | analytics | /analytics/queries | — | — | — | — | — | — NO_LOADER |
-| approvals | /approvals | getMyApprovals | /api/v1/workflow/tasks | workflow → /v1/workflow/tasks | ✓ `/v1/workflow/tasks` | ✓ | ✅ WIRED |
+| approvals | /approvals | — | — | — | — | — | — NO_LOADER |
 | assets | /assets/[id] | getAssetById | /api/v1/asset/assets/:param | asset → /v1/assets/assets/:param | ✓ `/v1/assets/assets/:id` | ✓ | ✅ WIRED |
+| assets | /assets/[id] | getAssetLocations | /api/v1/asset/locations | asset → /v1/assets/locations | ✓ `/v1/assets/locations` | ✓ | ✅ WIRED |
 | assets | /assets/bulk-import | — | — | — | — | — | — NO_LOADER |
 | assets | /assets/condemnation | — | — | — | — | — | — NO_LOADER |
 | assets | /assets/dashboard | getAssetDashboard | /api/v1/asset/dashboard | asset → /v1/assets/dashboard | ✓ `/v1/assets/dashboard` | ✓ | ✅ WIRED |
@@ -115,6 +118,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | audit | /audit/compliance | getAuditCompliance | /api/v1/audit/compliance | audit → /v1/audit/compliance | ✓ `/v1/audit/compliance` | ✓ | ✅ WIRED |
 | audit | /audit/dashboard | getAuditDashboard | /api/v1/audit/dashboard | audit → /v1/audit/dashboard | ✓ `/v1/audit/dashboard` | ✓ | ✅ WIRED |
 | audit | /audit/exports | getAuditExports | /api/v1/audit/exports | audit → /v1/audit/exports | ✓ `/v1/audit/exports` | ✓ | ✅ WIRED |
+| audit | /audit/investigation/[id] | getInvestigationDetail | /api/v1/audit/investigations/:param | audit → /v1/audit/investigations/:param | ✓ `/v1/audit/investigations/:id` | ✓ | ✅ WIRED |
 | audit | /audit/investigation | getInvestigations | /api/v1/audit/investigations | audit → /v1/audit/investigations | ✓ `/v1/audit/investigations` | ✓ | ✅ WIRED |
 | audit | /audit/observations/[id] | getAuditObservationById | /api/v1/audit/observations/:param | audit → /v1/audit/observations/:param | ✓ `/v1/audit/observations/:id` | ✓ | ✅ WIRED |
 | audit | /audit/observations | getAuditObservations | /api/v1/audit/observations | audit → /v1/audit/observations | ✓ `/v1/audit/observations` | ✓ | ✅ WIRED |
@@ -159,7 +163,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | citizen | /citizen/grievances/new | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen/grievances | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen/intake | — | — | — | — | — | — NO_LOADER |
-| citizen | /citizen/notices | getCitizenNotices | /api/v1/citizen/notices | citizen → /v1/citizen/notices | ✓ `/v1/citizen/notices` | ✓ | ✅ WIRED |
+| citizen | /citizen/notices | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen/payments | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen/portal | getCitizenPortal | /api/v1/citizen/portal/metrics | citizen → /v1/citizen/portal/metrics | ✓ `/v1/citizen/portal/metrics` | ✓ | ✅ WIRED |
@@ -172,7 +176,6 @@ Generated: 2026-10-24T05:08:40.812Z
 | citizen | /citizen/services/[serviceKey]/track/[trackingNo] | — | — | — | — | — | — NO_LOADER |
 | citizen | /citizen/surveys | getCitizenSurveys | /api/v1/citizen/surveys | citizen → /v1/citizen/surveys | ✓ `/v1/citizen/surveys` | ✓ | ✅ WIRED |
 | contracts | /contracts/[id] | getContractById | /api/v1/contract/contracts/:param | contract → /v1/contract/contracts/:param | ✓ `/v1/contract/contracts/:id` | ✓ | ✅ WIRED |
-| contracts | /contracts/[id] | getVendorOptions | /api/v1/procurement/vendors | procurement → /v1/procurement/vendors | ✓ `/v1/procurement/vendors` | ✓ | ✅ WIRED |
 | contracts | /contracts/[id] | getContractMilestones | /api/v1/contract/contracts/:param/milestones | contract → /v1/contract/contracts/:param/milestones | ✓ `/v1/contract/contracts/:id/milestones` | ✓ | ✅ WIRED |
 | contracts | /contracts/[id] | getContractBonds | /api/v1/contract/contracts/:param/bonds | contract → /v1/contract/contracts/:param/bonds | ✓ `/v1/contract/contracts/:id/bonds` | ✓ | ✅ WIRED |
 | contracts | /contracts/[id] | getContractObligations | /api/v1/contract/obligations | contract → /v1/contract/obligations | ✓ `/v1/contract/obligations` | ✓ | ✅ WIRED |
@@ -276,7 +279,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | documents | /documents/new | — | — | — | — | — | — NO_LOADER |
 | documents | /documents | — | — | — | — | — | — NO_LOADER |
 | domains | /domains/new | — | — | — | — | — | — NO_LOADER |
-| domains | /domains | — | — | — | — | — | — NO_LOADER |
+| domains | /domains | getCustomDomains | /api/v1/admin/custom-domains | admin → /v1/admin/custom-domains | ✓ `/v1/admin/custom-domains` | ✓ | ✅ WIRED |
 | estab | /estab/approval-matrix | — | — | — | — | — | — NO_LOADER |
 | estab | /estab/approvals | — | — | — | — | — | — NO_LOADER |
 | estab | /estab/compliance | getEstabCompliance | /api/v1/estab/compliance | estab → /v1/estab/compliance | ✓ `/v1/estab/compliance` | ✓ | ✅ WIRED |
@@ -319,17 +322,22 @@ Generated: 2026-10-24T05:08:40.812Z
 | field | /field/visits | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/accounting/financial-statements | getFinancialStatements | /api/v1/finance/statements | finance → /v1/finance/statements | ✓ `/v1/finance/statements` | ✓ | ✅ WIRED |
 | finance | /finance/accounting/general-ledger | getFinanceGLPage | /api/v1/finance/journals/lines | finance → /v1/finance/journals/lines | ✓ `/v1/finance/journals/lines` | ✓ | ✅ WIRED |
+| finance | /finance/accounting/journal-approvals | — | — | — | — | — | — NO_LOADER |
+| finance | /finance/accounting/statement-set | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/accounting/vouchers/new | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/audit-paras/[id] | getFinanceAuditParaById | /api/v1/finance/audit-paras/:param | finance → /v1/finance/audit-paras/:param | ✓ `/v1/finance/audit-paras/:id` | ✓ | ✅ WIRED |
 | finance | /finance/audit-paras/[id] | getFinanceAuditParaEvents | /api/v1/finance/audit-paras/:param/events | finance → /v1/finance/audit-paras/:param/events | ✓ `/v1/finance/audit-paras/:id/events` | ✓ | ✅ WIRED |
 | finance | /finance/audit-paras | getFinanceAuditParas | /api/v1/finance/audit-paras | finance → /v1/finance/audit-paras | ✓ `/v1/finance/audit-paras` | ✓ | ✅ WIRED |
+| finance | /finance/budget/allocation/new | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/budget/allocation | getFinanceAllocations | /api/v1/finance/budget-allocations | finance → /v1/finance/budget-allocations | ✓ `/v1/finance/budget-allocations` | ✓ | ✅ WIRED |
 | finance | /finance/budget/allocation | getFinanceBudgetsForReappropriation | /api/v1/finance/budgets | finance → /v1/finance/budgets | ✓ `/v1/finance/budgets` | ✓ | ✅ WIRED |
+| finance | /finance/budget/commitments | getFinanceCommitments | /api/v1/finance/commitments | finance → /v1/finance/commitments | ✓ `/v1/finance/commitments` | ✓ | ✅ WIRED |
 | finance | /finance/budget/demand-grants/[id] | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/budget/demand-grants | getFinanceDemandGrants | /api/v1/finance/budgets/demand-grants | finance → /v1/finance/budgets/demand-grants | ✓ `/v1/finance/budgets/demand-grants` | ✓ | ✅ WIRED |
 | finance | /finance/budget/formulation/new | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/budget/formulation | getFinanceBudgets | /api/v1/finance/budgets | finance → /v1/finance/budgets | ✓ `/v1/finance/budgets` | ✓ | ✅ WIRED |
 | finance | /finance/budget/fund-releases | — | — | — | — | — | — NO_LOADER |
+| finance | /finance/budget/lapse-statement | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/budget/monitoring | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/budget/outcome-budget | getFinanceOutcomeBudget | /api/v1/finance/budget-outcomes | finance → /v1/finance/budget-outcomes | ✓ `/v1/finance/budget-outcomes` | ✓ | ✅ WIRED |
 | finance | /finance/budget/revised-estimates | getFinanceBudgets | /api/v1/finance/budgets | finance → /v1/finance/budgets | ✓ `/v1/finance/budgets` | ✓ | ✅ WIRED |
@@ -343,6 +351,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | finance | /finance/config | getFinanceFiscalYears | /api/v1/finance/fiscal-years | finance → /v1/finance/fiscal-years | ✓ `/v1/finance/fiscal-years` | ✓ | ✅ WIRED |
 | finance | /finance/config | getFinanceSettings | /api/v1/finance/settings | finance → /v1/finance/settings | ✓ `/v1/finance/settings` | ✓ | ✅ WIRED |
 | finance | /finance/dashboard | getFinanceDashboard | /api/v1/finance/dashboard | finance → /v1/finance/dashboard | ✓ `/v1/finance/dashboard` | ✓ | ✅ WIRED |
+| finance | /finance/dashboard | getFinanceSanctionsSummary | /api/v1/finance/sanctions/summary | finance → /v1/finance/sanctions/summary | ✓ `/v1/finance/sanctions/summary` | ✓ | ✅ WIRED |
 | finance | /finance/debt/[id] | getFinanceDebtById | /api/v1/finance/debt/:param | finance → /v1/finance/debt/:param | ✓ `/v1/finance/debt/:id` | ✓ | ✅ WIRED |
 | finance | /finance/debt/new | — | — | — | — | — | — NO_LOADER |
 | finance | /finance/debt | getFinanceDebt | /api/v1/finance/debt | finance → /v1/finance/debt | ✓ `/v1/finance/debt` | ✓ | ✅ WIRED |
@@ -398,6 +407,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | fleet | /fleet/vehicles | — | — | — | — | — | — NO_LOADER |
 | grants | /grants/[id] | getGrantById | /api/v1/grants/grants/:param | grant → /v1/grants/grants/:param | ✓ `/v1/grants/grants/:id` | ✓ | ✅ WIRED |
 | grants | /grants/applications/[id] | getGranteeById | /api/v1/grants/grantees/:param | grant → /v1/grants/grantees/:param | ✓ `/v1/grants/grantees/:id` | ✓ | ✅ WIRED |
+| grants | /grants/applications/[id] | getGrantInstallments | /api/v1/grants/installments | grant → /v1/grants/installments | ✓ `/v1/grants/installments` | ✓ | ✅ WIRED |
 | grants | /grants/applications | — | — | — | — | — | — NO_LOADER |
 | grants | /grants/dashboard | getGrantsDashboard | /api/v1/grants/dashboard | grant → /v1/grants/dashboard | ✓ `/v1/grants/dashboard` | ✓ | ✅ WIRED |
 | grants | /grants/dashboard | getGrants | /api/v1/grants/grants | grant → /v1/grants/grants | ✓ `/v1/grants/grants` | ✓ | ✅ WIRED |
@@ -462,6 +472,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/dashboard | getMyLeaveApplications | /api/v1/hrms/me/leave-applications | hrms → /v1/hrms/me/leave-applications | ✓ `/v1/hrms/me/leave-applications` | ✓ | ✅ WIRED |
 | hr | /hr/departments/new | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/departments | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/deputation/new | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/deputation | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/designations/new | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/designations | — | — | — | — | — | — NO_LOADER |
@@ -482,6 +493,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/employees | getHRDashboard | /api/v1/hrms/dashboard | hrms → /v1/hrms/dashboard | ✓ `/v1/hrms/dashboard` | ✓ | ✅ WIRED |
 | hr | /hr/expenses | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/goals | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/grade-bands | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/grievance/[id] | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/grievance/new | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/grievance | — | — | — | — | — | — NO_LOADER |
@@ -502,6 +514,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/leave/history | getMyProfile | /api/v1/hrms/me/profile | hrms → /v1/hrms/me/profile | ✓ `/v1/hrms/me/profile` | ✓ | ✅ WIRED |
 | hr | /hr/leave | getLeaveRequestPage | /api/v1/hrms/leave-requests | hrms → /v1/hrms/leave-requests | ✓ `/v1/hrms/leave-requests` | ✓ | ✅ WIRED |
 | hr | /hr/leave-policies | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/leave-types | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/loans | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/locations/[id]/edit | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/locations/[id] | — | — | — | — | — | — NO_LOADER |
@@ -509,7 +522,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/locations | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/medical/new | getEmployees | /api/v1/hrms/employees | hrms → /v1/hrms/employees | ✓ `/v1/hrms/employees` | ✓ | ✅ WIRED |
 | hr | /hr/medical/new | getMyProfile | /api/v1/hrms/me/profile | hrms → /v1/hrms/me/profile | ✓ `/v1/hrms/me/profile` | ✓ | ✅ WIRED |
-| hr | /hr/medical | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/medical | getMyProfile | /api/v1/hrms/me/profile | hrms → /v1/hrms/me/profile | ✓ `/v1/hrms/me/profile` | ✓ | ✅ WIRED |
 | hr | /hr/office-locations | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/onboarding/[id] | getEmployeeById | /api/v1/hrms/employees/:param | hrms → /v1/hrms/employees/:param | ✓ `/v1/hrms/employees/:id` | ✓ | ✅ WIRED |
 | hr | /hr/onboarding | — | — | — | — | — | — NO_LOADER |
@@ -527,6 +540,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/payroll/corrections | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/costing | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/ctc | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/payroll/da-rates | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/ddos | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/disbursement | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/flex-benefits | — | — | — | — | — | — NO_LOADER |
@@ -547,8 +561,10 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/payroll/pensioners/new | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/pensioners | getPensioners | /api/v1/payroll/pensioners | payroll → /v1/payroll/pensioners | ✓ `/v1/payroll/pensioners` | ✓ | ✅ WIRED |
 | hr | /hr/payroll/period | getPayrollRunDetails | /api/v1/payroll/runs | payroll → /v1/payroll/runs | ✓ `/v1/payroll/runs` | ✓ | ✅ WIRED |
+| hr | /hr/payroll/project-costing | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/register | getPayrollRunDetails | /api/v1/payroll/runs | payroll → /v1/payroll/runs | ✓ `/v1/payroll/runs` | ✓ | ✅ WIRED |
 | hr | /hr/payroll/reimbursements | getMyProfile | /api/v1/hrms/me/profile | hrms → /v1/hrms/me/profile | ✓ `/v1/hrms/me/profile` | ✓ | ✅ WIRED |
+| hr | /hr/payroll/reimbursements/receipt-policy | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/returns | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/runs | getPayrollRunDetails | /api/v1/payroll/runs | payroll → /v1/payroll/runs | ✓ `/v1/payroll/runs` | ✓ | ✅ WIRED |
 | hr | /hr/payroll/salary-revisions | — | — | — | — | — | — NO_LOADER |
@@ -565,6 +581,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | hr | /hr/payroll/statutory/perquisite | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/statutory/pf | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/statutory/pt | — | — | — | — | — | — NO_LOADER |
+| hr | /hr/payroll/structures/[id]/components | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/structures | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/tax-config | — | — | — | — | — | — NO_LOADER |
 | hr | /hr/payroll/tax-declaration | — | — | — | — | — | — NO_LOADER |
@@ -626,6 +643,9 @@ Generated: 2026-10-24T05:08:40.812Z
 | inspection | /inspection/inspections/[id] | — | — | — | — | — | — NO_LOADER |
 | inspection | /inspection/inspections | — | — | — | — | — | — NO_LOADER |
 | inspection | /inspection | — | — | — | — | — | — NO_LOADER |
+| inspection | /inspection/reports/[id] | — | — | — | — | — | — NO_LOADER |
+| inspection | /inspection/reports/new | — | — | — | — | — | — NO_LOADER |
+| inspection | /inspection/reports | — | — | — | — | — | — NO_LOADER |
 | install | /install/console | getInstallSteps | /api/v1/install/steps | install → /v1/install/steps | ✓ `/v1/install/steps` | ✓ | ✅ WIRED |
 | install | /install/domain-packs | — | — | — | — | — | — NO_LOADER |
 | install | /install/modules | — | — | — | — | — | — NO_LOADER |
@@ -687,6 +707,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | learning | /learning/training-plans/[id] | — | — | — | — | — | — NO_LOADER |
 | learning | /learning/training-plans/new | — | — | — | — | — | — NO_LOADER |
 | learning | /learning/training-plans | — | — | — | — | — | — NO_LOADER |
+| legal | /legal/advocates | — | — | — | — | — | — NO_LOADER |
 | legal | /legal/cases/[id] | getLegalCaseById | /api/v1/legal/cases/:param | legal → /v1/legal/cases/:param | ✓ `/v1/legal/cases/:id` | ✓ | ✅ WIRED |
 | legal | /legal/cases/new | — | — | — | — | — | — NO_LOADER |
 | legal | /legal/court-orders/new | getLegalCases | /api/v1/legal/cases | legal → /v1/legal/cases | ✓ `/v1/legal/cases` | ✓ | ✅ WIRED |
@@ -695,6 +716,8 @@ Generated: 2026-10-24T05:08:40.812Z
 | legal | /legal/dashboard | getLegalHearings | /api/v1/legal/hearings | legal → /v1/legal/hearings | ✓ `/v1/legal/hearings` | ✓ | ✅ WIRED |
 | legal | /legal/hearings | getLegalHearings | /api/v1/legal/hearings | legal → /v1/legal/hearings | ✓ `/v1/legal/hearings` | ✓ | ✅ WIRED |
 | legal | /legal/list | getLegalCases | /api/v1/legal/cases | legal → /v1/legal/cases | ✓ `/v1/legal/cases` | ✓ | ✅ WIRED |
+| legal | /legal/notices/new | — | — | — | — | — | — NO_LOADER |
+| legal | /legal/notices | getLegalNotices | /api/v1/legal/notices | legal → /v1/legal/notices | ✓ `/v1/legal/notices` | ✓ | ✅ WIRED |
 | legal | /legal/opinions/[id] | getLegalOpinionById | /api/v1/legal/opinions/:param | legal → /v1/legal/opinions/:param | ✓ `/v1/legal/opinions/:id` | ✓ | ✅ WIRED |
 | legal | /legal/opinions/new | — | — | — | — | — | — NO_LOADER |
 | legal | /legal/opinions | getLegalOpinions | /api/v1/legal/opinions | legal → /v1/legal/opinions | ✓ `/v1/legal/opinions` | ✓ | ✅ WIRED |
@@ -707,6 +730,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | locations | /locations/maps/monitoring | — | — | — | — | — | — NO_LOADER |
 | locations | /locations/maps | — | — | — | — | — | — NO_LOADER |
 | locations | /locations | — | — | — | — | — | — NO_LOADER |
+| locations | /locations/parcels/[id] | — | — | — | — | — | — NO_LOADER |
 | loyalty | /loyalty/accruals | — | — | — | — | — | — NO_LOADER |
 | loyalty | /loyalty/members | — | — | — | — | — | — NO_LOADER |
 | loyalty | /loyalty | — | — | — | — | — | — NO_LOADER |
@@ -742,6 +766,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | notifications | /notifications/templates/new | — | — | — | — | — | — NO_LOADER |
 | notifications | /notifications/templates | — | — | — | — | — | — NO_LOADER |
 | platform-admin | /platform-admin/audit-log | getTenantAuditLog | /api/v1/audit/events | audit → /v1/audit/events | ✓ `/v1/audit/events` | ✓ | ✅ WIRED |
+| platform-admin | /platform-admin/billing | getPendingDowngradeRequests | /api/v1/tenant/subscription/downgrade-requests/pending | tenant-singular → /v1/tenant/subscription/downgrade-requests/pending | ✓ `/v1/tenant/subscription/downgrade-requests/pending` | ✓ | ✅ WIRED |
 | platform-admin | /platform-admin/org-config | getOrgHierarchyLevels | /api/v1/admin/org-hierarchy-levels | admin → /v1/admin/org-hierarchy-levels | ✓ `/v1/admin/org-hierarchy-levels` | ✓ | ✅ WIRED |
 | platform-admin | /platform-admin | getAdminRolesList | /api/v1/admin/roles | admin → /v1/admin/roles | ✓ `/v1/admin/roles` | ✓ | ✅ WIRED |
 | platform-admin | /platform-admin | getOrgHierarchyLevels | /api/v1/admin/org-hierarchy-levels | admin → /v1/admin/org-hierarchy-levels | ✓ `/v1/admin/org-hierarchy-levels` | ✓ | ✅ WIRED |
@@ -763,14 +788,14 @@ Generated: 2026-10-24T05:08:40.812Z
 | policy | /policy/evaluate | — | — | — | — | — | — NO_LOADER |
 | policy | /policy | — | — | — | — | — | — NO_LOADER |
 | policy | /policy/role-features | — | — | — | — | — | — NO_LOADER |
+| procurement | /procurement/approval-settings | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/approvals/escalation | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/approvals | getProcurementApprovals | /api/v1/procurement/approvals | procurement → /v1/procurement/approvals | ✓ `/v1/procurement/approvals` | ✓ | ✅ WIRED |
 | procurement | /procurement/bid-evaluation | getProcurementBidEvaluations | /api/v1/procurement/bid-evaluations | procurement → /v1/procurement/bid-evaluations | ✓ `/v1/procurement/bid-evaluations` | ✓ | ✅ WIRED |
 | procurement | /procurement/contracts/new | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/contracts | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/dashboard | getProcurementDashboard | /api/v1/procurement/dashboard | procurement → /v1/procurement/dashboard | ✓ `/v1/procurement/dashboard` | ✓ | ✅ WIRED |
-| procurement | /procurement/emd-bg | getProcurementEMD | /api/v1/procurement/emd | procurement → /v1/procurement/emd | ✓ `/v1/procurement/emd` | ✓ | ✅ WIRED |
-| procurement | /procurement/emd-bg | getProcurementPBG | /api/v1/procurement/pbg | procurement → /v1/procurement/pbg | ✓ `/v1/procurement/pbg` | ✓ | ✅ WIRED |
+| procurement | /procurement/emd-bg | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/empanelment | getProcurementEmpanelment | /api/v1/procurement/empanelment | procurement → /v1/procurement/empanelment | ✓ `/v1/procurement/empanelment` | ✓ | ✅ WIRED |
 | procurement | /procurement/gem | getProcurementGem | /api/v1/procurement/gem/items | procurement → /v1/procurement/gem/items | ✓ `/v1/procurement/gem/items` | ✓ | ✅ WIRED |
 | procurement | /procurement/grn/[id] | getProcurementGRNById | /api/v1/procurement/grns/:param | procurement → /v1/procurement/grns/:param | ✓ `/v1/procurement/grns/:id` | ✓ | ✅ WIRED |
@@ -779,10 +804,10 @@ Generated: 2026-10-24T05:08:40.812Z
 | procurement | /procurement/grn/[id]/srn | getSrnByGrn | /api/v1/inventory/srn/:param | inventory → /v1/inventory/srn/:param | ✓ `/v1/inventory/srn/:grnId` | ✓ | ✅ WIRED |
 | procurement | /procurement/grn/[id]/srn | getProcurementGRNById | /api/v1/procurement/grns/:param | procurement → /v1/procurement/grns/:param | ✓ `/v1/procurement/grns/:id` | ✓ | ✅ WIRED |
 | procurement | /procurement/grn/new | — | — | — | — | — | — NO_LOADER |
-| procurement | /procurement/grn | — | — | — | — | — | — NO_LOADER |
+| procurement | /procurement/grn | getProcurementGRNSummary | /api/v1/procurement/grns/summary | procurement → /v1/procurement/grns/summary | ✓ `/v1/procurement/grns/summary` | ✓ | ✅ WIRED |
 | procurement | /procurement/indents/[id] | getProcurementIndentById | /api/v1/procurement/indents/:param | procurement → /v1/procurement/indents/:param | ✓ `/v1/procurement/indents/:id` | ✓ | ✅ WIRED |
 | procurement | /procurement/indents/new | — | — | — | — | — | — NO_LOADER |
-| procurement | /procurement/indents | — | — | — | — | — | — NO_LOADER |
+| procurement | /procurement/indents | getProcurementIndentSummary | /api/v1/procurement/indents/summary | procurement → /v1/procurement/indents/summary | ✓ `/v1/procurement/indents/summary` | ✓ | ✅ WIRED |
 | procurement | /procurement/orders/[id]/amend | getProcurementPOById | /api/v1/procurement/pos/:param | procurement → /v1/procurement/pos/:param | ✓ `/v1/procurement/pos/:id` | ✓ | ✅ WIRED |
 | procurement | /procurement/orders/[id] | getProcurementPOById | /api/v1/procurement/pos/:param | procurement → /v1/procurement/pos/:param | ✓ `/v1/procurement/pos/:id` | ✓ | ✅ WIRED |
 | procurement | /procurement/orders/new | — | — | — | — | — | — NO_LOADER |
@@ -804,11 +829,13 @@ Generated: 2026-10-24T05:08:40.812Z
 | procurement | /procurement/vendors/[id] | getProcurementVendorById | /api/v1/procurement/vendors/:param | procurement → /v1/procurement/vendors/:param | ✓ `/v1/procurement/vendors/:id` | ✓ | ✅ WIRED |
 | procurement | /procurement/vendors/[id]/scorecard | getProcurementVendorScorecard | /api/v1/procurement/vendors/ | procurement → /v1/procurement/vendors/ | ✓ `/v1/procurement/vendors` | ✓ | ✅ WIRED |
 | procurement | /procurement/vendors/[id]/scorecard | getProcurementVendorById | /api/v1/procurement/vendors/:param | procurement → /v1/procurement/vendors/:param | ✓ `/v1/procurement/vendors/:id` | ✓ | ✅ WIRED |
+| procurement | /procurement/vendors/blacklist | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/vendors/new | — | — | — | — | — | — NO_LOADER |
 | procurement | /procurement/vendors | getProcurementVendorSummary | /api/v1/procurement/vendors/summary | procurement → /v1/procurement/vendors/summary | ✓ `/v1/procurement/vendors/summary` | ✓ | ✅ WIRED |
 | projects | /projects/[id]/members | getProjectMembers | /api/v1/projects/:param/members | projects → /v1/projects/:param/members | ✓ `/v1/projects/:id/members` | ✓ | ✅ WIRED |
 | projects | /projects/[id] | getProjectById | /api/v1/project/projects/:param | project → /v1/projects/projects/:param | ✓ `/v1/projects/projects/:id` | ✓ | ✅ WIRED |
 | projects | /projects/[id]/risks | getProjectRisks | /api/v1/projects/:param/risks | projects → /v1/projects/:param/risks | ✓ `/v1/projects/:id/risks` | ✓ | ✅ WIRED |
+| projects | /projects/[id]/staff-cost | — | — | — | — | — | — NO_LOADER |
 | projects | /projects/[id]/tasks | getProjectTasks | /api/v1/projects/:param/tasks | projects → /v1/projects/:param/tasks | ✓ `/v1/projects/:id/tasks` | ✓ | ✅ WIRED |
 | projects | /projects/beneficiaries | getProjectBeneficiaries | /api/v1/projects/beneficiaries | projects → /v1/projects/beneficiaries | ✓ `/v1/projects/beneficiaries` | ✓ | ✅ WIRED |
 | projects | /projects/dashboard | getProjectsDashboard | /api/v1/project/dashboard | project → /v1/projects/dashboard | ✓ `/v1/projects/dashboard` | ✓ | ✅ WIRED |
@@ -873,6 +900,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | telephony | /telephony/dispositions | — | — | — | — | — | — NO_LOADER |
 | telephony | /telephony/list | — | — | — | — | — | — NO_LOADER |
 | telephony | /telephony | — | — | — | — | — | — NO_LOADER |
+| tenant | /tenant/code-lists/[code] | — | — | — | — | — | — NO_LOADER |
 | tenant | /tenant/code-lists | — | — | — | — | — | — NO_LOADER |
 | tenant | /tenant/consent-exchange | — | — | — | — | — | — NO_LOADER |
 | tenant | /tenant/data-migration | — | — | — | — | — | — NO_LOADER |
@@ -894,6 +922,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | tenant-admin | /tenant-admin/breakglass | getBreakglassLog | /api/v1/admin/breakglass | admin → /v1/admin/breakglass | ✓ `/v1/admin/breakglass` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/compliance | getComplianceOverview | /api/v1/admin/compliance | admin → /v1/admin/compliance | ✓ `/v1/admin/compliance` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/data-export | getDataExports | /api/v1/admin/data-exports | admin → /v1/admin/data-exports | ✓ `/v1/admin/data-exports` | ✓ | ✅ WIRED |
+| tenant-admin | /tenant-admin/data-export | getExportableModules | /api/v1/admin/data-export/modules | admin → /v1/admin/data-export/modules | ✓ `/v1/admin/data-export/modules` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/domain | getCustomDomains | /api/v1/admin/custom-domains | admin → /v1/admin/custom-domains | ✓ `/v1/admin/custom-domains` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/idp | getIdpProviders | /api/v1/admin/idp/providers | admin → /v1/admin/idp/providers | ✓ `/v1/admin/idp/providers` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/install | getInstallSteps | /api/v1/install/steps | install → /v1/install/steps | ✓ `/v1/install/steps` | ✓ | ✅ WIRED |
@@ -904,7 +933,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | tenant-admin | /tenant-admin/org-hierarchy | getOrgHierarchy | /api/v1/admin/org-hierarchy | admin → /v1/admin/org-hierarchy | ✓ `/v1/admin/org-hierarchy` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/org-type | getCurrentTenantOrgType | /api/v1/tenants/current | tenant → /v1/tenants/current | ✓ `/v1/tenants/current` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin | getTenantAdminDashboard | /api/v1/admin/health | admin → /v1/admin/health | ✓ `/v1/admin/health` | ✓ | ✅ WIRED |
-| tenant-admin | /tenant-admin/plans | getPlansData | /api/v1/billing/plans | billing → /v1/billing/plans | ✓ `/v1/billing/plans` | ✓ | ✅ WIRED |
+| tenant-admin | /tenant-admin/plans | getDowngradeRequests | /api/v1/tenant/subscription/downgrade-requests | tenant-singular → /v1/tenant/subscription/downgrade-requests | ✓ `/v1/tenant/subscription/downgrade-requests` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/platform-config | — | — | — | — | — | — NO_LOADER |
 | tenant-admin | /tenant-admin/readiness | getTenantAdminDashboard | /api/v1/admin/health | admin → /v1/admin/health | ✓ `/v1/admin/health` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/roles/[id] | getAdminRoleById | /api/policy/roles/:param | policy → /policy/roles/:param | ✓ `/policy/roles/:id` | ✓ | ✅ WIRED |
@@ -914,9 +943,11 @@ Generated: 2026-10-24T05:08:40.812Z
 | tenant-admin | /tenant-admin/sessions | getActiveSessions | /api/identity/sessions | identity → /identity/sessions | ✓ `/identity/sessions` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/settings | getTenantModules | /api/v1/admin/tenant/modules | admin → /v1/admin/tenant/modules | ✓ `/v1/admin/tenant/modules` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/settings | getCurrentTenantOrgType | /api/v1/tenants/current | tenant → /v1/tenants/current | ✓ `/v1/tenants/current` | ✓ | ✅ WIRED |
+| tenant-admin | /tenant-admin/settings | getModuleSettings | /api/v1/admin/composition/settings | admin → /v1/admin/composition/settings | ✓ `/v1/admin/composition/settings` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/siem | getSiemAlerts | /api/v1/admin/siem/alerts | admin → /v1/admin/siem/alerts | ✓ `/v1/admin/siem/alerts` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/sso | getSsoProviders | /api/v1/admin/sso/providers | admin → /v1/admin/sso/providers | ✓ `/v1/admin/sso/providers` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/subscription | getSubscription | /api/v1/billing/subscriptions | billing → /v1/billing/subscriptions | ✓ `/v1/billing/subscriptions` | ✓ | ✅ WIRED |
+| tenant-admin | /tenant-admin/subscription | getTenantInvoices | /api/v1/billing/invoices | billing → /v1/billing/invoices | ✓ `/v1/billing/invoices` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/usage | getUsageQuotas | /api/v1/admin/usage | admin → /v1/admin/usage | ✓ `/v1/admin/usage` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/users/[id] | getAdminUserById | /api/identity/users/:param | identity → /identity/users/:param | ✓ `/identity/users/:id` | ✓ | ✅ WIRED |
 | tenant-admin | /tenant-admin/users | getAdminUsers | /api/identity/users | identity → /identity/users | ✓ `/identity/users` | ✓ | ✅ WIRED |
@@ -928,6 +959,7 @@ Generated: 2026-10-24T05:08:40.812Z
 | themes | /themes/tokens | getThemeTokens | /api/v1/themes/tokens | theme → /v1/themes/tokens | ✓ `/v1/themes/tokens` | ✓ | ✅ WIRED |
 | visitor | /visitor/admin | — | — | — | — | — | — NO_LOADER |
 | visitor | /visitor/guard | — | — | — | — | — | — NO_LOADER |
+| visitor | /visitor/host/new | — | — | — | — | — | — NO_LOADER |
 | visitor | /visitor/host | — | — | — | — | — | — NO_LOADER |
 | visitor | /visitor | — | — | — | — | — | — NO_LOADER |
 | workflow | /workflow/definitions/[id] | — | — | — | — | — | — NO_LOADER |

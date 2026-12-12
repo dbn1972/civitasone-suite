@@ -11,6 +11,8 @@
  */
 export const NO_CONSUMER_CATEGORY = "NO CONSUMER BY DESIGN (audit/status)";
 export const NO_CONSUMER_DECISION_REF = "owner decision 2026-10-07 (PR #1929)";
+/** Separate, later decision: DEF-49 (PR #2759) physical-verification audit events. Do not reuse for other events. */
+export const NO_CONSUMER_DECISION_REF_2026_12_12 = "owner decision 2026-12-12 (UAT completion session)";
 
 function nc(purpose: string): string {
   return `${NO_CONSUMER_CATEGORY} — 2026-10-07 — ${purpose}; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`;

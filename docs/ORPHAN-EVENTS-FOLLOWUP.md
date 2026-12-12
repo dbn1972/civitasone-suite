@@ -46,6 +46,11 @@ The probable consumer is a judgement from the topic name and emit site, not a ve
 | `vendor.lifecycle.decided` | vendor-service | vendor-service licence updater (nothing updates `vendor_licences`; see `lifecycle/consumer.ts:252-260`) | #614 |
 | `vendor.licence.fee_recorded` | vendor-service | finance-service | #614 |
 
+## Added 2026-12-12 (DEF-49, PR #2759): physical-count variance GL posting
+
+- `stock.physical.approved` (stock-service) is tracked debt, baselined in `known-defects.json` (`orphanEvents`, now 947). GAP-INV "physical-count variance GL posting": an approved count adjusts on-hand inside stock-service but its shrinkage/surplus is never posted to the GL. This is a PRE-EXISTING inventory gap (the pre-DEF-49 direct adjustment never posted either), not part of DEF-49. Probable consumer: finance-service, needing an `adjustment` kind in `gl/inventory-movement.ts`, shrinkage/surplus heads and the variance value in the event payload.
+- `stock.physical.pending_approval` and `stock.physical.rejected` are allow-listed no-consumer-by-design audit/status events under a separate decision, owner decision 2026-12-12 (UAT completion session); their effect is carried by `finance.audit.event`.
+
 ## Related (left in their current class)
 - `parking.pass.created` (parking-service, class b): carries an amount and a paymentRef but no challan, so a finance/revenue consumer may eventually be wanted. Review when scheduling the parking payment consumers.
 - `admin.tenant.reactivated` (admin-service, class b): sibling of `admin.tenant.lifecycle_notification` (class a); review together when the tenant-lifecycle notification consumer is built.
