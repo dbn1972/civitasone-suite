@@ -6,7 +6,7 @@
  * Also: POST /v1/finance/bills refuses a deactivated vendor (409).
  * repo / masters repo / commands are mocked; no Postgres needed.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import Fastify from "fastify";
 import { signToken } from "@civitasone/auth";
 
@@ -127,6 +127,9 @@ describe("bills routes with passed / on_hold rows", () => {
 
 describe("POST /v1/finance/bills vendor check", () => {
   const body = { billNo: "INV-1", vendorId: VENDOR, headId: HEAD, ddoCode: "DDO12345", grossMinor: "100000" };
+  // Vendor-bill-number uniqueness (default ON, DEF-48) is not under test here and payments/repo is mocked without it: opt out.
+  beforeEach(() => { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", "0"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   beforeEach(() => { getVendorById.mockReset(); createBill.mockReset().mockResolvedValue({ id: "x", status: "accepted", correlationId: "c" }); });
 
   it("409 VENDOR_INACTIVE for a deactivated vendor, and nothing is queued", async () => {

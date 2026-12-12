@@ -3,7 +3,7 @@
  * tenant is refused exactly as before. Real route + real validators; repo / masters / commands / DB access are mocked, so no
  * Postgres is needed.
  */
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import Fastify from "fastify";
 import { signToken } from "@civitasone/auth";
 
@@ -45,7 +45,9 @@ const head = (over: Record<string, unknown> = {}) => ({ id: HEAD, tenantId: TENA
 let prev: string | undefined;
 beforeAll(() => { prev = process.env.TENANT_PROFILES_ENABLED; process.env.TENANT_PROFILES_ENABLED = "true"; });
 afterAll(() => { if (prev === undefined) delete process.env.TENANT_PROFILES_ENABLED; else process.env.TENANT_PROFILES_ENABLED = prev; });
-beforeEach(() => { createBill.mockReset().mockResolvedValue({ id: "x", status: "accepted", correlationId: "c" }); state.hasChildren = false; });
+// Vendor-bill-number uniqueness (default ON, DEF-48) is not under test here and its repo lookup is not mocked: opt out.
+beforeEach(() => { vi.stubEnv("FINANCE_VENDOR_BILL_NO_UNIQUE", "0"); createBill.mockReset().mockResolvedValue({ id: "x", status: "accepted", correlationId: "c" }); state.hasChildren = false; });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("B3 route: non-govt bills need no HoA and no DDO", () => {
   it.each(["commercial", "nonprofit"])("%s: a NULL-hoaCode leaf expense head and no ddoCode is accepted (202)", async (template) => {
