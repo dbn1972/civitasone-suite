@@ -21,6 +21,10 @@
  * every other outcome is a terminal step status plus an audit event.
  */
 import { z } from "zod";
+import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
 import { STEP_TYPES, type StepType, type StepStatus } from "./domain.js";
 
 /** Failure classes a step can end in. `retryable` decides queue retry vs terminal. */
@@ -333,13 +337,25 @@ function allowedHosts(): string[] {
     .filter((h) => h.length > 0);
 }
 
-/** Literal addresses that must never be reachable, allowlisted or not. */
-function isBlockedAddressLiteral(hostname: string): boolean {
+/** Addresses that must never be reachable, allowlisted or not (literal host OR resolved IP). */
+export function isBlockedAddressLiteral(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost")) return true;
-  // IPv6 loopback / link-local / unique-local
-  if (host === "::1" || host === "::" || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
-    return true;
+  if (net.isIPv6(host)) {
+    // IPv4-mapped (::ffff:a.b.c.d or ::ffff:hhhh:hhhh) -> judge the embedded v4
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+    if (mapped) return isBlockedAddressLiteral(mapped[1]!);
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1]!, 16);
+      const lo = parseInt(mappedHex[2]!, 16);
+      return isBlockedAddressLiteral(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    // loopback / unspecified / link-local fe80::/10 / unique-local fc00::/7 / NAT64 / 6to4
+    return (
+      host === "::1" || host === "::" || /^fe[89ab]/.test(host) || /^f[cd]/.test(host) ||
+      host.startsWith("64:ff9b:") || host.startsWith("2002:")
+    );
   }
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (!v4) return false;
@@ -348,8 +364,65 @@ function isBlockedAddressLiteral(hostname: string): boolean {
   if (a === 169 && b === 254) return true; // link-local, incl. cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast / reserved / broadcast
   return false;
 }
+
+/**
+ * Connect-time DNS guard (DEF-45). Resolves ALL addresses, rejects the lookup
+ * if ANY is blocked, and hands the socket the validated address, so the
+ * address that is checked is the address that is connected to (no
+ * check-then-resolve-again rebinding window).
+ */
+export function guardedLookup(
+  hostname: string,
+  options: dns.LookupOptions | number | undefined,
+  cb: (err: NodeJS.ErrnoException | null, address?: string | dns.LookupAddress[], family?: number) => void,
+): void {
+  const wantAll = typeof options === "object" && options !== null && options.all === true;
+  dns.lookup(hostname, { all: true, verbatim: true }, (err, addrs) => {
+    if (err) return cb(err);
+    const bad = addrs.find((a) => isBlockedAddressLiteral(a.address));
+    if (bad || addrs.length === 0) {
+      const e: NodeJS.ErrnoException = new Error(
+        `api_call host '${hostname}' resolves to a blocked (loopback, link-local, private or metadata) address`,
+      );
+      e.code = "EBLOCKEDADDR";
+      return cb(e);
+    }
+    if (wantAll) return cb(null, addrs);
+    cb(null, addrs[0]!.address, addrs[0]!.family);
+  });
+}
+
+/**
+ * Production api_call transport: node http(s) with the guarded lookup, and NO
+ * redirect following (a 3xx is returned as-is and classified as a rejection).
+ */
+export const safeFetch: Fetcher = (input, init) =>
+  new Promise((resolve, reject) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url);
+    const mod = url.protocol === "http:" ? http : https;
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).forEach((v, k) => (headers[k] = v));
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    if (body !== undefined) headers["content-length"] = String(Buffer.byteLength(body));
+    const req = mod.request(
+      url,
+      { method: init?.method ?? "GET", headers, lookup: guardedLookup as net.LookupFunction, signal: init?.signal ?? undefined },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(new Response(null, { status: res.statusCode ?? 502 })));
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+
+export type Fetcher = typeof fetch;
 
 /**
  * Validate an `api_call` target. Throws StepDispatchError (non-retryable) when
@@ -406,7 +479,6 @@ export interface ApiCallOutcome {
   status: number;
 }
 
-export type Fetcher = typeof fetch;
 
 /**
  * Execute an `api_call` step's request. MUST be called outside a DB transaction.
@@ -422,7 +494,7 @@ export type Fetcher = typeof fetch;
 export async function performApiCall(
   request: ApiCallRequest,
   meta: { idempotencyKey: string; correlationId: string; tenantId: string },
-  fetchImpl: Fetcher = fetch,
+  fetchImpl: Fetcher = safeFetch,
 ): Promise<ApiCallOutcome> {
   const url = assertUrlAllowed(request.url);
   const controller = new AbortController();
@@ -439,8 +511,17 @@ export async function performApiCall(
       },
       body: JSON.stringify(request.body ?? {}),
       signal: controller.signal,
+      redirect: "manual",
     });
 
+    // Redirects are never followed (DEF-45): a hop could target an internal address.
+    if (res.status >= 300 && res.status < 400) {
+      throw new StepDispatchError(
+        FAILURE_CODES.apiCallRejected,
+        `api_call endpoint answered with a redirect (${res.status}); redirects are not followed`,
+        false,
+      );
+    }
     if (res.status >= 200 && res.status < 300) return { status: res.status };
     if (res.status === 429 || res.status >= 500) {
       throw new StepDispatchError(
