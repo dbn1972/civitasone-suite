@@ -1,36 +1,59 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import {
+  createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync,
+  sign as edSign, verify as edVerify, timingSafeEqual, type KeyObject,
+} from "node:crypto";
+import { readFileSync } from "node:fs";
 
 /**
- * AUD-2: tamper-evident signing for audit export artifacts (the regulator
+ * AUD-2 / DEF-44: tamper-evident signing for audit export artifacts (the regulator
  * deliverable). An export gets two integrity controls:
  *
- *   1. contentSha256 — a SHA-256 digest of the exact artifact bytes. Any change
- *      to a single byte of the file changes this digest.
- *   2. signature — a detached HMAC-SHA256 over a *canonical manifest* that binds
- *      the content digest to the export's identity (exportId, tenantId, window,
- *      format, row count, PII flag) and the signing key id. This proves both that
- *      the bytes are unchanged AND that they belong to this export request, signed
- *      by a holder of the signing key. A regulator holding the key can recompute
- *      and verify without trusting the service.
+ *   1. contentSha256 — a SHA-256 digest of the exact artifact bytes.
+ *   2. signature — a detached **Ed25519** (asymmetric) signature over a *canonical
+ *      manifest* that binds the content digest to the export's identity (exportId,
+ *      tenantId, window, format, row count, PII flag) and the signing key id.
  *
- * The signing secret is taken from EXPORT_SIGNING_KEY (falls back to JWT_SECRET so
- * the feature is always live in dev/test; production must set a dedicated key).
- * The signing *key id* (EXPORT_SIGNING_KEY_ID) is persisted with the artifact so
- * keys can be rotated and verifiers know which key to use.
+ * Asymmetric on purpose (DEF-44): the service holds only the PRIVATE key; a regulator
+ * verifies with the PUBLIC key and cannot forge exports. There is NO shared-secret
+ * signing and NO fallback to JWT_SECRET.
+ *
+ * Keys:
+ *   EXPORT_SIGNING_PRIVATE_KEY       PEM (PKCS#8) Ed25519 private key, or
+ *   EXPORT_SIGNING_PRIVATE_KEY_PATH  path to that PEM (e.g. a mounted KMS-/secret-manager-released file)
+ *   EXPORT_SIGNING_PUBLIC_KEY        optional PEM public key for verify-only nodes
+ *   EXPORT_SIGNING_KEY_ID            key id persisted with each artifact (rotation)
+ * In production a configured key is mandatory (signing throws otherwise). Outside
+ * production, when no key is configured, an ephemeral per-process keypair is generated
+ * so dev/test work (artifacts are then verifiable only until the process restarts).
  */
 
-export const SIGNATURE_ALG = "HMAC-SHA256";
+export const SIGNATURE_ALG = "Ed25519";
 
 export function signingKeyId(): string {
   return process.env.EXPORT_SIGNING_KEY_ID ?? "audit-export-default";
 }
 
-function signingSecret(): string {
-  const secret = process.env.EXPORT_SIGNING_KEY ?? process.env.JWT_SECRET;
-  if (!secret) {
-    throw new Error("export signing requires EXPORT_SIGNING_KEY (or JWT_SECRET) to be set");
+let _ephemeral: { priv: KeyObject; pub: KeyObject } | null = null;
+
+function loadPrivateKey(): KeyObject {
+  const pem =
+    process.env.EXPORT_SIGNING_PRIVATE_KEY ??
+    (process.env.EXPORT_SIGNING_PRIVATE_KEY_PATH ? readFileSync(process.env.EXPORT_SIGNING_PRIVATE_KEY_PATH, "utf8") : undefined);
+  if (pem) {
+    const key = createPrivateKey(pem);
+    if (key.asymmetricKeyType !== "ed25519") throw new Error("export signing key must be an Ed25519 private key");
+    return key;
   }
-  return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("export signing requires EXPORT_SIGNING_PRIVATE_KEY (or EXPORT_SIGNING_PRIVATE_KEY_PATH) in production");
+  }
+  _ephemeral ??= (() => { const k = generateKeyPairSync("ed25519"); return { priv: k.privateKey, pub: k.publicKey }; })();
+  return _ephemeral.priv;
+}
+
+function loadPublicKey(): KeyObject {
+  if (process.env.EXPORT_SIGNING_PUBLIC_KEY) return createPublicKey(process.env.EXPORT_SIGNING_PUBLIC_KEY);
+  return createPublicKey(loadPrivateKey());
 }
 
 /** SHA-256 hex digest of the exact artifact bytes. */
@@ -72,14 +95,14 @@ export function canonicalManifest(m: Omit<ExportManifest, "signingKeyId" | "alg"
   ]);
 }
 
-/** Detached HMAC-SHA256 signature (hex) over the canonical manifest. */
+/** Detached Ed25519 signature (hex) over the canonical manifest. */
 export function signManifest(m: Omit<ExportManifest, "signingKeyId" | "alg">): string {
-  return createHmac("sha256", signingSecret()).update(canonicalManifest(m)).digest("hex");
+  return edSign(null, Buffer.from(canonicalManifest(m)), loadPrivateKey()).toString("hex");
 }
 
 /**
- * Constant-time verification that (a) the bytes still hash to contentSha256 and
- * (b) the signature matches a freshly computed HMAC over the manifest. Returns a
+ * Verification that (a) the bytes still hash to contentSha256 and (b) the Ed25519
+ * signature is valid over the manifest, using only the PUBLIC key. Returns a
  * structured result so callers can distinguish a content-tamper from a
  * signature-mismatch.
  */
@@ -90,8 +113,17 @@ export function verifyArtifact(
 ): { ok: boolean; contentMatch: boolean; signatureMatch: boolean } {
   const actualDigest = contentDigest(content);
   const contentMatch = safeEqualHex(actualDigest, expected.contentSha256);
-  const recomputed = signManifest({ ...m, contentSha256: expected.contentSha256 });
-  const signatureMatch = safeEqualHex(recomputed, expected.signature);
+  let signatureMatch = false;
+  try {
+    signatureMatch = edVerify(
+      null,
+      Buffer.from(canonicalManifest({ ...m, contentSha256: expected.contentSha256 })),
+      loadPublicKey(),
+      Buffer.from(expected.signature, "hex"),
+    );
+  } catch {
+    signatureMatch = false;
+  }
   return { ok: contentMatch && signatureMatch, contentMatch, signatureMatch };
 }
 
@@ -121,8 +153,15 @@ export function downloadTtlSeconds(): number {
 
 type DownloadBinding = { exportId: string; tenantId: string; actorId: string };
 
+// Download tokens are a short-lived stateless MAC (authorisation, not artifact signing).
+function downloadSecret(): string {
+  const secret = process.env.EXPORT_DOWNLOAD_TOKEN_SECRET ?? process.env.JWT_SECRET;
+  if (!secret) throw new Error("export download tokens require EXPORT_DOWNLOAD_TOKEN_SECRET (or JWT_SECRET)");
+  return secret;
+}
+
 function downloadMac(b: DownloadBinding, expSec: number): string {
-  return createHmac("sha256", signingSecret())
+  return createHmac("sha256", downloadSecret())
     .update(`export-download-v1|${b.exportId}|${b.tenantId}|${b.actorId}|${expSec}`)
     .digest("hex");
 }
@@ -148,81 +187,3 @@ export function verifyDownloadToken(
   if (!safeEqualHex(downloadMac(b, expSec), m[2]!)) return "invalid";
   return expSec * 1000 < nowMs ? "expired" : "ok";
 }
-
-// ── PKI / DSC (Digital Signature Certificate) path ────────────────
-//
-// When EXPORT_SIGNING_MODE=pki, uses RSA/ECDSA private key signing instead of HMAC.
-// This enables regulator-verifiable signatures using the organization's DSC
-// (Class 3 / CCA-issued certificate as per IT Act 2000, Section 3).
-//
-// Env vars:
-//   EXPORT_SIGNING_MODE      — "hmac" (default) | "pki"
-//   EXPORT_PKI_KEY_PATH      — path to PEM-encoded private key (RSA/ECDSA)
-//   EXPORT_PKI_CERT_PATH     — path to PEM-encoded certificate (for verification)
-//   EXPORT_PKI_ALG           — "RS256" | "ES256" (default: RS256)
-
-import { createSign, createVerify, type KeyObject } from "node:crypto";
-import { readFileSync } from "node:fs";
-
-const SIGNING_MODE = (process.env.EXPORT_SIGNING_MODE ?? "hmac") as "hmac" | "pki";
-
-let _pkiKey: string | null = null;
-let _pkiCert: string | null = null;
-
-function loadPkiKey(): string {
-  if (_pkiKey) return _pkiKey;
-  const keyPath = process.env.EXPORT_PKI_KEY_PATH;
-  if (!keyPath) throw new Error("EXPORT_PKI_KEY_PATH is required when EXPORT_SIGNING_MODE=pki");
-  _pkiKey = readFileSync(keyPath, "utf8");
-  return _pkiKey;
-}
-
-function loadPkiCert(): string {
-  if (_pkiCert) return _pkiCert;
-  const certPath = process.env.EXPORT_PKI_CERT_PATH;
-  if (!certPath) throw new Error("EXPORT_PKI_CERT_PATH is required for PKI verification");
-  _pkiCert = readFileSync(certPath, "utf8");
-  return _pkiCert;
-}
-
-const PKI_ALG = (process.env.EXPORT_PKI_ALG ?? "RS256") as "RS256" | "ES256";
-const HASH_ALG = PKI_ALG === "ES256" ? "sha256" : "sha256";
-
-/**
- * Sign a manifest using PKI (RSA/ECDSA).
- * Returns a base64url-encoded detached signature.
- */
-export function signManifestPki(m: Omit<ExportManifest, "signingKeyId" | "alg">): string {
-  const key = loadPkiKey();
-  const canonical = canonicalManifest(m);
-  const sign = createSign(HASH_ALG);
-  sign.update(canonical);
-  return sign.sign(key, "base64url");
-}
-
-/**
- * Verify a PKI signature over a manifest.
- */
-export function verifyManifestPki(
-  m: Omit<ExportManifest, "signingKeyId" | "alg">,
-  signature: string,
-): boolean {
-  const cert = loadPkiCert();
-  const canonical = canonicalManifest(m);
-  const verify = createVerify(HASH_ALG);
-  verify.update(canonical);
-  return verify.verify(cert, signature, "base64url");
-}
-
-/**
- * Unified signing function that uses HMAC or PKI based on EXPORT_SIGNING_MODE.
- */
-export function signManifestUnified(m: Omit<ExportManifest, "signingKeyId" | "alg">): { signature: string; alg: string } {
-  if (SIGNING_MODE === "pki") {
-    return { signature: signManifestPki(m), alg: PKI_ALG };
-  }
-  return { signature: signManifest(m), alg: SIGNATURE_ALG };
-}
-
-/** Returns the active signing mode. */
-export function getSigningMode(): "hmac" | "pki" { return SIGNING_MODE; }
