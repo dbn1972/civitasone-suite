@@ -12,6 +12,7 @@ import { registerFacilitiesConsumers } from "./modules/facilities/consumer.js";
 import { registerSpacesConsumers } from "./modules/spaces/consumer.js";
 import { registerLegalConsumers }     from "./modules/legal/consumer.js";
 import { registerRtiIntakeConsumers } from "./modules/legal/intake-consumer.js";
+import { startRtiOverdueSweep } from "./modules/legal/sweep.js";
 import { registerLinkageConsumers }   from "./modules/linkage/consumer.js";
 import { registerApprovalRuleConsumers } from "./modules/approval-rules/consumer.js";
 import { registerDfaConsumers }       from "./modules/dfa/consumer.js";
@@ -97,9 +98,13 @@ void ensurePartitions();
 const partitionMaint = setInterval(() => void ensurePartitions(), 24 * 60 * 60_000);
 partitionMaint.unref();
 
+// DEF-59: RTI overdue sweep - emits estab.rti.overdue once per RTI past its statutory deadline.
+const rtiSweep = startRtiOverdueSweep(log);
+
 async function shutdown(signal: string): Promise<void> {
   log.info({ signal }, "shutting down");
   clearInterval(partitionMaint);
+  clearInterval(rtiSweep);
   clearInterval(purge);
   clearInterval(relay);
   await queue.stop();

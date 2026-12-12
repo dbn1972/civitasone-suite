@@ -48,6 +48,8 @@ export const estabRtiRequests = legalSchema.table("estab_rti_requests", {
   responseUrl: text("response_url"),
   respondedAt: timestamp("responded_at", { withTimezone: true }),
   status:      varchar("status", { length: 24 }).notNull().default("pending"),
+  /** DEF-59: set by the overdue sweep when `estab.rti.overdue` is emitted; null = not yet alerted. */
+  overdueNotifiedAt: timestamp("overdue_notified_at", { withTimezone: true }),
   createdAt:   timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:   timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:   uuid("created_by").notNull(),
