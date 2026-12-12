@@ -9,6 +9,7 @@ import { uploadFileBody, updateFileTagsBody, moveFileBody, classifyFileBody } fr
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
 import { aclScope } from "./access.js";
+import { getFilePorts, isTenantContentKey } from "./ports.js";
 
 const ROLES = ["document_user", "document_admin", "super_admin"];
 
@@ -65,6 +66,27 @@ export async function fileRoutes(app: FastifyInstance): Promise<void> {
     const file = await queries.getFile(aclScope(ctx), id);
     if (!file) throw new HttpError(404, "NOT_FOUND", "file not found");
     return reply.send(file);
+  });
+
+  // DEF-64: download the stored bytes. getFile applies the per-file ACL (owner / open / share / admin, DEF-34): 404 when
+  // the caller cannot read it, so existence is never confirmed. The key is the row's own (never client supplied).
+  app.get("/v1/documents/files/:id/download", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ROLES);
+    const { id } = idParam.parse(req.params);
+    const file = await queries.getFile(aclScope(ctx), id);
+    if (!file || file.status !== "active") throw new HttpError(404, "NOT_FOUND", "file not found");
+    if (!file.storageKey || !isTenantContentKey(ctx.tenantId, file.storageKey)) throw new HttpError(404, "NO_CONTENT", "file has no downloadable content");
+    let bytes: Buffer;
+    try { bytes = await getFilePorts().store.get(file.storageKey); }
+    catch { throw new HttpError(503, "STORAGE_UNAVAILABLE", "file content is temporarily unavailable"); }
+    const safeName = file.name.replace(/[^\w.\- ]+/g, "_");
+    return reply
+      .header("content-type", file.mimeType ?? "application/octet-stream")
+      .header("content-disposition", `attachment; filename="${safeName}"`)
+      .header("x-content-type-options", "nosniff")
+      .header("cache-control", "private, no-store")
+      .send(bytes);
   });
 
   // Soft-delete file
