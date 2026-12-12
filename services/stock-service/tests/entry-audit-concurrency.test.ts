@@ -32,6 +32,7 @@ import { COMMANDS, CONSUMED } from "../src/topics.js";
 const TENANT    = "a9b9c900-0000-4000-8000-00000000e101";
 const OFFICER   = "a9b9c900-0000-4000-8000-00000000e10f";
 const WAREHOUSE = "a9b9c900-0000-4000-8000-00000000e1fb";
+const CHECKER   = "a9b9c900-0000-4000-8000-00000000e1c0";
 
 /** Replicate the worker's per-message runWithTenant wrapping. */
 function tenantWrapped(queue: Queue): Queue {
@@ -92,21 +93,30 @@ describe("stock entry consumer — audit + concurrency", () => {
     expect(events.some((e) => e.action === "create")).toBe(true);
   });
 
-  it("GAP2-STOCK-ENTRY-01: physical.verification.create emits an audit event for the adjustment", async () => {
+  it("GAP2-STOCK-ENTRY-01: an APPROVED physical verification emits an audit event for the adjustment (DEF-49: create alone does not)", async () => {
     await clean();
     const q = tenantWrapped(new MemoryQueue());
     registerEntryConsumers(q);
     await q.start();
 
     const itemId = randomUUID();
+    const id = randomUUID();
     await q.publish(COMMANDS.physicalCreate, {
       messageId: randomUUID(), type: COMMANDS.physicalCreate, tenantId: TENANT,
       actorId: OFFICER, correlationId: randomUUID(), schemaVersion: "1.0",
       payload: {
-        id: randomUUID(), tenantId: TENANT, warehouseId: WAREHOUSE,
+        id, tenantId: TENANT, warehouseId: WAREHOUSE,
         postingDate: "2026-09-10",
         items: [{ itemId, countedQty: 12 }],
       },
+    });
+    await q.drain();
+    expect((await auditEvents("stock_entry")).some((e) => e.action === "adjust")).toBe(false);
+
+    await q.publish(COMMANDS.physicalApprove, {
+      messageId: randomUUID(), type: COMMANDS.physicalApprove, tenantId: TENANT,
+      actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { id, tenantId: TENANT },
     });
     await q.drain();
     await q.stop();
@@ -232,9 +242,18 @@ describe("stock entry consumer — forced interleave on first insert (no valuati
         items: [{ itemId, countedQty }],
       },
     });
+    // DEF-49: record both counts (pending), then approve them concurrently.
+    const create = handlers.get(COMMANDS.physicalCreate)!;
+    const approve = handlers.get(COMMANDS.physicalApprove)!;
+    const c1 = mk(5), c2 = mk(8);
+    await create(c1); await create(c2);
+    const ap = (c: ReturnType<typeof mk>) => ({
+      messageId: randomUUID(), type: COMMANDS.physicalApprove, tenantId: TENANT,
+      actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { id: c.payload.id, tenantId: TENANT },
+    });
     installBarrier();
-    const h = handlers.get(COMMANDS.physicalCreate)!;
-    await Promise.all([h(mk(5)), h(mk(8))]);
+    await Promise.all([approve(ap(c1)), approve(ap(c2))]);
 
     const { rates, ledger } = await runWithTenant(TENANT, () => db.transaction(async (tx) => ({
       rates: await tx.select().from(stockValuationRates)

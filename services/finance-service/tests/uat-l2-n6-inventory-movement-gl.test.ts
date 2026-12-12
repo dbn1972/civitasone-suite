@@ -112,6 +112,26 @@ describe("cash basis (the default): stores memorandum, no GL journal", () => {
   });
 });
 
+describe("DEF-49 transfer (inventory-service inter-store transfer)", () => {
+  const transfer = (movementId: string) => ({ type: "inventory_movement", movementId, kind: "transfer", totalMinor: "11000", postingDate: "2026-12-01", storeId: randomUUID(), toStoreId: randomUUID() });
+  it("cash basis: recorded in the stores memorandum with its destination store, no journal", async () => {
+    const mv = randomUUID(); const p = transfer(mv);
+    await publish(CASH, p);
+    expect(q.dlq.length).toBe(0);
+    expect(await memoOf(CASH, mv)).toMatchObject([{ kind: "transfer", totalMinor: 11000n, basis: "cash", journalId: null, storeId: p.storeId, toStoreId: p.toStoreId }]);
+    expect(await journalsOfType(CASH)).toHaveLength(0);
+  });
+  it("accrual basis: a balanced Dr/Cr pair on Stores / Inventory 1400 (net nil), idempotent", async () => {
+    const mv = randomUUID();
+    await publish(ACC, transfer(mv));
+    await publish(ACC, transfer(mv));
+    const js = await movementJournal(ACC, mv);
+    expect(js).toHaveLength(1);
+    expect(await linesOf(ACC, js[0]!.id)).toEqual([["1400", "0", "11000"], ["1400", "11000", "0"]].sort());
+    expect(await memoOf(ACC, mv)).toMatchObject([{ kind: "transfer", basis: "accrual", journalId: js[0]!.id }]);
+  });
+});
+
 describe("accrual basis", () => {
   it("GRN receipt: Dr Stores 1400 / Cr GRNI 2080 (never the budget head), voucher from the AUTO series", async () => {
     const mv = randomUUID(); const grn = randomUUID();

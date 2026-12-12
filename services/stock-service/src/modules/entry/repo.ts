@@ -1,7 +1,7 @@
 import { eq, and, gte, lte, desc, inArray, sql, SQL } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 import { db, scopedRead } from "../../shared/db.js";
-import { stockEntries, stockEntryItems, type EntryInsert, type EntryItemInsert, type EntryRow } from "./schema.js";
+import { stockEntries, stockEntryItems, physicalVerifications, type PhysicalVerificationRow, type EntryInsert, type EntryItemInsert, type EntryRow } from "./schema.js";
 import { stockLedger, type LedgerInsert } from "../ledger/schema.js";
 import { stockValuationRates } from "../valuation/schema.js";
 import { stockItems } from "../item/schema.js";
@@ -168,5 +168,15 @@ export async function findLedger(
       itemName: itemById.get(r.itemId)?.name ?? null,
       warehouseName: warehouseById.get(r.warehouseId) ?? null,
     }));
+  }));
+}
+
+/** DEF-49: tenant-scoped read of one physical-verification record (route pre-check + detail). */
+export async function findPhysicalVerification(id: string, tenantId: string): Promise<PhysicalVerificationRow | null> {
+  return runWithTenant(tenantId, () => scopedRead(async (tx) => {
+    const rows = await tx.select().from(physicalVerifications)
+      .where(and(eq(physicalVerifications.id, id), eq(physicalVerifications.tenantId, tenantId)))
+      .limit(1);
+    return rows[0] ?? null;
   }));
 }

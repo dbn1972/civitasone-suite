@@ -108,6 +108,7 @@ export function registerMovementConsumers(queue: Queue): void {
       await insertLines(tx, msg, p.id, p.lines);
 
       const low: LowStockHit[] = [];
+      let transferValueMinor = 0n;
       for (const line of p.lines) {
         const src = await repo.lockBalance(tx, p.tenantId, line.itemId, p.fromStoreId);
         // Same deterministic-rejection reasoning as issueCreate above.
@@ -123,6 +124,7 @@ export function registerMovementConsumers(queue: Queue): void {
 
         // Carry the source cost into the destination's moving average.
         const dst = await repo.lockBalance(tx, p.tenantId, line.itemId, p.toStoreId);
+        transferValueMinor += valuationMinor(line.qty, src.rateMinor); // carried (source) cost
         const newDstRate = weightedAvgRate(dst, line.qty, src.rateMinor);
         const newDstQty = dst.qty + line.qty;
         await repo.upsertBalance(tx, p.tenantId, line.itemId, p.toStoreId, newDstQty, newDstRate, line.currency);
@@ -131,6 +133,8 @@ export function registerMovementConsumers(queue: Queue): void {
         await collectLowStock(tx, p.tenantId, line.itemId, p.fromStoreId, newSrcQty, low);
       }
       await emitDomain(tx, msg, EVENTS.transferPosted, { movementId: p.id, fromStoreId: p.fromStoreId, toStoreId: p.toStoreId, lines: p.lines.length });
+      // DEF-49 / GAP-INV-005: book the transfer in finance (same finance.gl.post contract as receipt / issue).
+      await emitGl(tx, msg, p.id, "transfer", transferValueMinor, { postingDate: p.postingDate, storeId: p.fromStoreId, toStoreId: p.toStoreId, refNo: p.refNo });
       await audit(tx, msg, "create", "transfer", p.id);
       await emitLowStock(tx, msg, low);
     });
@@ -441,8 +445,8 @@ async function emitDomain(tx: Tx, msg: CommandEnvelope, eventType: string, paylo
 
 /** UAT L2-N6: the stock value of the movement to the GL (finance posts Dr stock / Cr GRN clearing, or the issue). */
 async function emitGl(
-  tx: Tx, msg: CommandEnvelope, movementId: string, kind: "receipt" | "issue", totalMinor: bigint,
-  ref: { postingDate: string; storeId?: string | null | undefined; refDoc?: string | null | undefined; refNo?: string | null | undefined },
+  tx: Tx, msg: CommandEnvelope, movementId: string, kind: "receipt" | "issue" | "transfer", totalMinor: bigint,
+  ref: { postingDate: string; storeId?: string | null | undefined; toStoreId?: string | null | undefined; refDoc?: string | null | undefined; refNo?: string | null | undefined },
 ): Promise<void> {
   await enqueue(tx as EnqueueTx, {
     topic: INTEGRATION.glPost, eventType: INTEGRATION.glPost,

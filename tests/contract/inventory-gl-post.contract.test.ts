@@ -71,6 +71,16 @@ describe("finance.gl.post inventory_movement contract (inventory-service -> fina
     expect(() => accrualJournal(m)).toThrow(/INVENTORY_MOVEMENT_PAYLOAD: legacy receipt/);
   });
 
+  it("DEF-49: a transfer parses (store -> toStore) and books a balanced Dr/Cr on the stores head", () => {
+    const [from, to] = [randomUUID(), randomUUID()];
+    const p = inventoryGlPostPayload({ movementId: randomUUID(), kind: "transfer", totalMinor: 7000n, postingDate: "2026-12-01", storeId: from, toStoreId: to });
+    const m = parseInventoryMovement(p, "2099-01-01");
+    expect(m).toMatchObject({ kind: "transfer", storeId: from, toStoreId: to, totalMinor: "7000", legacy: false });
+    const j = accrualJournal(m);
+    expect(codes(j.lines)).toEqual([[STORES_INVENTORY, "7000", "0"], [STORES_INVENTORY, "0", "7000"]]);
+    expect(balanced(j.lines)).toBe(true);
+  });
+
   it("the stores heads are accrual-only: not seeded for a (cash-basis) new tenant", () => {
     const standard = new Set(standardGlHeads().map((h) => h.code));
     const accrual = accrualStoresHeads().map((h) => h.code);
