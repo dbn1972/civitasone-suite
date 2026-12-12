@@ -40,7 +40,7 @@ function scoped<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 
 async function cleanup(): Promise<void> {
   await scoped(async (tx) => {
-    for (const t of ["faqs", "guided_flows", "categories", "retention_policies", "document_versions", "policy_documents"]) {
+    for (const t of ["faqs", "guided_flows", "categories", "retention_policies", "document_versions", "policy_documents", "documents"]) {
       await tx.unsafe(`DELETE FROM knowledge.${t} WHERE tenant_id = $1`, [TENANT]);
     }
   });
@@ -58,6 +58,8 @@ beforeAll(async () => {
              VALUES (${ids.category}, ${TENANT}, 'w6b cat', ${"w6b-" + ids.category.slice(0, 8)}, ${ACTOR}, ${ACTOR})`;
     await tx`INSERT INTO knowledge.retention_policies (id, tenant_id, name, retention_years, created_by, updated_by)
              VALUES (${ids.retention}, ${TENANT}, 'w6b retention', 5, ${ACTOR}, ${ACTOR})`;
+    await tx`INSERT INTO knowledge.documents (id, tenant_id, title, category, status, access_level, created_by, updated_by)
+             VALUES (${ids.document}, ${TENANT}, 'w6b doc', ${ids.category}, 'approved', 'internal', ${ACTOR}, ${ACTOR})`;
     await tx`INSERT INTO knowledge.document_versions (id, tenant_id, document_id, version_no, s3_key, created_by, updated_by)
              VALUES (${ids.version}, ${TENANT}, ${ids.document}, 1, 'w6b/key', ${ACTOR}, ${ACTOR})`;
     await tx`INSERT INTO knowledge.policy_documents (id, tenant_id, title, author_id, created_by, updated_by)

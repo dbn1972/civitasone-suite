@@ -17,8 +17,6 @@ import { registerPaymentEOfficeDecisionConsumers } from "./modules/payments/eoff
 import { registerIntegrationConsumers }   from "./modules/integrations/consumer.js";
 import { registerRevenueBillingConsumers } from "./modules/revenue-billing/consumer.js";
 import { registerGrantDisbursementConsumers } from "./modules/grant-disbursement/consumer.js";
-import { registerRefundPayoutConsumers } from "./modules/revenue-gl/refund-payout-consumer.js";
-import { registerRevenueReceivableConsumers } from "./modules/revenue-gl/receivable-consumer.js";
 import { registerTenantOnboardConsumers } from "./modules/tenant-onboard/consumer.js";
 import { registerBankReconConsumers }     from "./modules/bank-recon/consumer.js";
 import { registerCashbookConsumers }      from "./modules/cashbook/consumer.js";
@@ -50,6 +48,8 @@ import { registerAnomalyConsumers }       from "./modules/anomaly/consumer.js";
 import { registerGrantReconciler }        from "./modules/grants/reconciler.js";
 import { registerResolutionIntakeConsumers } from "./modules/resolution-intake/consumer.js";
 import { registerReconConsumers } from "./modules/recon/consumer.js";
+import { registerRefundPayoutConsumers } from "./modules/revenue-gl/refund-payout-consumer.js";
+import { registerRevenueReceivableConsumers } from "./modules/revenue-gl/receivable-consumer.js";
 import { registerRevenueGlConsumers } from "./modules/revenue-gl/consumer.js";
 import { registerSimplifiedConsumers } from "./modules/simplified/consumer.js";
 import { registerScanLinkConsumers } from "./modules/scan-link/consumer.js";
