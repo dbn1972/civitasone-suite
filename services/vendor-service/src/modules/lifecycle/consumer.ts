@@ -9,11 +9,14 @@ import {
   municipalDecisionNotificationEventType,
   MUNICIPAL_EVENT_TYPES,
 } from "../../shared/cross-events.js";
+import { cache } from "../../shared/infra.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import { displayName } from "../../shared/pii-crypto.js";
 import * as repo from "./repo.js";
 import * as licenceRepo from "../licences/repo.js";
 import * as regRepo from "../registrations/repo.js";
+import * as committeeRepo from "../committee/repo.js";
+import { renewedValidUntil } from "../licences/domain.js";
 import { calculateRenewalFeeMinor } from "./domain.js";
 
 /**
@@ -241,10 +244,27 @@ export function registerLifecycleConsumers(rawQueue: Queue): void {
     // service.
     const renewal = await repo.findById(p.id, msg.tenantId);
     const vendorName = renewal ? await resolveVendorName(renewal.licenceId, msg.tenantId) : null;
+    // DEF-57: an approved RENEWAL is applied to the licence. Read the licence and the
+    // binding committee decision before the transaction (no nested transactions).
+    const applyRenewal = !!renewal && renewal.renewalType === "renewal" && p.decision === "approved";
+    const licence = applyRenewal ? await licenceRepo.findById(renewal!.licenceId, msg.tenantId) : null;
+    const committee = applyRenewal && licence
+      ? await committeeRepo.bindingDecision(licence.registrationId, msg.tenantId)
+      : null;
     let applied = false;
+    let renewedTo: Date | null = null;
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
-      const newValid = p.newValidUntil ? new Date(p.newValidUntil) : null;
+      if (applyRenewal && (!licence || licence.status !== "active" || committee !== "approved")) {
+        log.warn(
+          { id: p.id, licenceFound: !!licence, licenceStatus: licence?.status, committee },
+          "renewal approval refused: licence not active or Town Vending Committee decision not approved",
+        );
+        return;
+      }
+      const newValid = applyRenewal
+        ? (p.newValidUntil ? new Date(p.newValidUntil) : renewedValidUntil(licence!.validUntil))
+        : (p.newValidUntil ? new Date(p.newValidUntil) : null);
       // updateDecision's boolean return (renewal request actually matched
       // tenant+id) was previously discarded, so a stale/mismatched decide
       // command still published lifecycleRequestDecided and wrote an audit
@@ -259,16 +279,20 @@ export function registerLifecycleConsumers(rawQueue: Queue): void {
       // surrendered status). That is a real, separate functional gap
       // spanning all 4 renewal types, not a one-line fix like the
       // discarded-boolean pattern fixed elsewhere in this PR.
-      const ok = await repo.updateDecision(tx, p.id, msg.tenantId, p.decision, msg.actorId, p.reason ?? null, newValid);
+      const ok = await repo.updateDecision(tx, p.id, msg.tenantId, p.decision, msg.actorId, p.reason ?? null, newValid, applyRenewal ? licence!.validUntil : null);
       if (!ok) return;
       applied = true;
+      if (applyRenewal) {
+        await licenceRepo.extendValidity(tx, licence!.id, msg.tenantId, newValid!, msg.actorId);
+        renewedTo = newValid;
+      }
       await enqueue(tx, {
         topic: EVENTS.lifecycleRequestDecided,
         eventType: EVENTS.lifecycleRequestDecided,
         tenantId: msg.tenantId,
         actorId: msg.actorId,
         correlationId: msg.correlationId,
-        payload: { requestId: p.id, decision: p.decision, reason: p.reason },
+        payload: { requestId: p.id, decision: p.decision, reason: p.reason, newValidUntil: renewedTo ? (renewedTo as Date).toISOString() : undefined },
       });
       if (renewal && vendorName) {
         await emitMunicipalNotification(tx, ctxOf(msg), {
@@ -289,6 +313,7 @@ export function registerLifecycleConsumers(rawQueue: Queue): void {
         resourceId: p.id,
       });
     });
+    if (applied && applyRenewal && licence) await cache.invalidate(cache.makeKey(msg.tenantId, "licence", licence.id));
     if (applied) log.info({ id: p.id, decision: p.decision }, "lifecycle request decided");
   });
 }

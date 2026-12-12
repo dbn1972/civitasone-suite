@@ -91,3 +91,24 @@ export async function nextLicenceNumber(tx: ScopedTx): Promise<number> {
   )) as Array<{ seq: number }>;
   return Number(row!.seq);
 }
+
+/** DEF-57: apply an approved renewal to the licence itself (new expiry; back to active). */
+export async function extendValidity(
+  tx: ScopedTx,
+  id: string,
+  tenantId: string,
+  validUntil: Date,
+  updatedBy: string,
+): Promise<boolean> {
+  const result = await tx.update(vendorLicences)
+    .set({
+      validUntil,
+      status: "active",
+      updatedBy,
+      updatedAt: new Date(),
+      version: sql`${vendorLicences.version} + 1`,
+    })
+    .where(and(eq(vendorLicences.id, id), eq(vendorLicences.tenantId, tenantId)))
+    .returning({ id: vendorLicences.id });
+  return result.length > 0;
+}

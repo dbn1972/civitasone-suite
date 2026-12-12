@@ -59,7 +59,7 @@ async function approvedRegistrationForTenantA(): Promise<string> {
   await waitFor(async () => (await app.inject({ method: "GET", url: `/v1/vendor/registrations/${regId}`, headers: hdr() })).statusCode === 200);
   await app.inject({ method: "POST", url: `/v1/vendor/registrations/${regId}/submit`, headers: hdr(ACTOR_A, TENANT_A) });
   await drainQueue();
-  const assign = await app.inject({ method: "POST", url: "/v1/vendor/committee/reviews", headers: hdr(ACTOR_A, TENANT_A), payload: { registrationId: regId, committeeType: "zone_committee" } });
+  const assign = await app.inject({ method: "POST", url: "/v1/vendor/committee/reviews", headers: hdr(ACTOR_A, TENANT_A), payload: { registrationId: regId, committeeType: "town_vending_committee" } });
   await drainQueue();
   const reviewId = (assign.json() as { id: string }).id;
   await app.inject({ method: "POST", url: `/v1/vendor/committee/reviews/${reviewId}/complete`, headers: hdr(ACTOR_A, TENANT_A), payload: { findings: {}, recommendation: "approve" } });

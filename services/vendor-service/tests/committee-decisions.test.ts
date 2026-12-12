@@ -53,7 +53,7 @@ async function assignReview(registrationId: string): Promise<string> {
     method: "POST",
     url: "/v1/vendor/committee/reviews",
     headers: hdr(),
-    payload: { registrationId, committeeType: "zone_committee" },
+    payload: { registrationId, committeeType: "town_vending_committee" },
   });
   expect(assign.statusCode).toBe(202);
   await drainQueue();

@@ -4,6 +4,7 @@ import { resolveContext, requireRole, ownerScope, HttpError } from "../../shared
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import * as licRepo from "../licences/repo.js";
+import * as committeeRepo from "../committee/repo.js";
 import { canDecideLifecycle } from "./domain.js";
 
 const VENDOR_ROLES = ["vendor_user", "vendor_admin", "super_admin"];
@@ -112,6 +113,22 @@ export async function lifecycleRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) throw new HttpError(404, "REQUEST_NOT_FOUND", "Lifecycle request not found");
     if (!canDecideLifecycle(existing.status)) {
       throw new HttpError(422, "INVALID_STATUS", `Cannot decide request in status '${existing.status}'`);
+    }
+    // DEF-57: approving a renewal extends the licence, so it needs an active licence
+    // and a binding (approved) Town Vending Committee decision.
+    if (existing.renewalType === "renewal" && body.decision === "approved") {
+      const lic = await licRepo.findById(existing.licenceId, ctx.tenantId);
+      if (!lic) throw new HttpError(404, "LICENCE_NOT_FOUND", "Licence not found");
+      if (lic.status !== "active") {
+        throw new HttpError(422, "INVALID_STATUS", `Cannot renew licence in status '${lic.status}'`);
+      }
+      const committee = await committeeRepo.bindingDecision(lic.registrationId, ctx.tenantId);
+      if (committee !== "approved") {
+        throw new HttpError(422, "COMMITTEE_DECISION_NOT_APPROVED", `Town Vending Committee decision is '${committee}'; renewal cannot be approved until it is approved`);
+      }
+      if (body.newValidUntil && lic.validUntil && new Date(body.newValidUntil) <= lic.validUntil) {
+        throw new HttpError(422, "INVALID_VALIDITY", "newValidUntil must be after the licence's current expiry");
+      }
     }
     return reply.code(202).send(
       await commands.decideLifecycleRequest(ctx, id, body.decision, body.reason, body.newValidUntil),

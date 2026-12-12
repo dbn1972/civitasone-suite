@@ -10,8 +10,8 @@ export async function issueLicence(
   registrationId: string,
   zone: string,
   spotNumber: string,
-  validFrom: string,
-  validUntil: string,
+  validFrom?: string,
+  validUntil?: string,
 ): Promise<Accepted> {
   const id = randomUUID();
   return publishCommand(ctx, COMMANDS.issueLicence, id, {

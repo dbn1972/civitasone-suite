@@ -1,5 +1,6 @@
 import { eq, and, desc } from "drizzle-orm";
 import { scopedRead, type ScopedTx } from "../../shared/db.js";
+import { committeeDecisionOf, type CommitteeDecision } from "./domain.js";
 import { vendorCommitteeReviews, type CommitteeReviewRow, type CommitteeReviewInsert } from "./schema.js";
 
 export async function findById(id: string, tenantId: string): Promise<CommitteeReviewRow | null> {
@@ -47,4 +48,9 @@ export async function completeReview(
     .where(and(eq(vendorCommitteeReviews.id, id), eq(vendorCommitteeReviews.tenantId, tenantId)))
     .returning({ id: vendorCommitteeReviews.id });
   return result.length > 0;
+}
+
+/** DEF-57: the binding Town Vending Committee decision for a registration. */
+export async function bindingDecision(registrationId: string, tenantId: string): Promise<CommitteeDecision> {
+  return committeeDecisionOf(await listByRegistration(registrationId, tenantId));
 }
