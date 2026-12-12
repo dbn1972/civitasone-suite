@@ -154,7 +154,7 @@ No secret value appears in this document. "Stored" names the env var and the on-
 | `CONFIG_ENC_KEY` | AES-256-GCM key sealing integration secrets and the SMTP password in admin central-config (src: `admin-service/src/modules/central-config/domain.ts:66`) | Manual | env | Optional: when unset, secret writes answer 503 `ENCRYPTION_UNAVAILABLE` and nothing is stored | Loss: stored integration secrets cannot be decrypted and must be re-entered. |
 | `KMS_MASTER_KEY` | Base64 32-byte key for the local KMS provider (src: `packages/kms/src/local-provider.ts:41`) | Manual | env | Optional (local KMS provider only) | Wrapped data keys become unusable. |
 | `METRICS_TOKEN` | Bearer for `/metrics` on every service (src: `packages/observability/src/index.ts:915`) | Manual | env | Optional | If set on services but not given to the scraper, Prometheus scrapes are denied. |
-| `EXPORT_SIGNING_KEY` | Audit export signing; falls back to `JWT_SECRET` (src: `audit-service/src/modules/exports/signing.ts:29`) | Manual | env | One of `EXPORT_SIGNING_KEY` or `JWT_SECRET` must exist or export signing throws | Signed exports cannot be produced or verified. |
+| `EXPORT_SIGNING_PRIVATE_KEY` / `EXPORT_SIGNING_PRIVATE_KEY_PATH` | DEF-44: Ed25519 PEM private key signing audit exports (asymmetric; no JWT_SECRET fallback); `EXPORT_SIGNING_PUBLIC_KEY` for verify-only nodes. Exports are stored in object storage (or a durable non-temp `EXPORT_DIR`) | Manual | env | Required in production | Exports cannot be signed; existing signatures cannot be verified without the matching public key. |
 
 ### 2.2 At-rest PII encryption keys (DPDP)
 

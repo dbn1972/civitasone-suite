@@ -9,7 +9,7 @@ const { exportArtifactPath } = await import("../src/modules/exports/routes.js");
 
 const T = globalThis.crypto.randomUUID();
 const E = globalThis.crypto.randomUUID();
-const BASE = path.resolve(process.env.EXPORT_DIR ?? "/tmp/audit-exports");
+const BASE = path.resolve(process.env.EXPORT_DIR as string);
 
 describe("exportArtifactPath", () => {
   it("builds <EXPORT_DIR>/<tenant>/<id>.<fmt> for valid inputs", () => {

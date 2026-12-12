@@ -2,7 +2,8 @@ import { z } from "zod";
 
 export const createVersionBody = z.object({
   documentId: z.string().uuid(),
-  s3Key: z.string().min(1).max(1024),
+  // DEF-46: no client s3Key. The storage key is generated server-side (commands.versionCreate); an `s3Key` sent by a
+  // client is stripped by zod (non-strict object) and never read.
   sizeBytes: z.number().int().min(0).optional(),
   changeNote: z.string().max(2000).default(""),
 });

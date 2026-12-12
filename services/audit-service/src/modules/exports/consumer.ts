@@ -1,5 +1,3 @@
-import { chmod, mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import type { Queue } from "@civitasone/queue";
 import { db } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
@@ -8,12 +6,13 @@ import { COMMANDS, CONSUMED_EVENTS, EVENTS, RESOURCE } from "../../topics.js";
 import * as eventsRepo from "../events/repo.js";
 import * as repo from "./repo.js";
 import { MAX_EXPORT_ROWS, PII_EXPORT_ROLES } from "./validators.js";
+import { putArtifact } from "./artifact-store.js";
 import { contentDigest, signManifest, signingKeyId, SIGNATURE_ALG, type ExportManifest } from "./signing.js";
 
 const AUDIT_TOPIC = CONSUMED_EVENTS.auditEventRecord;
 
-// P1-5: where artifacts land. Tenant-scoped subdir; download served via tenant-scoped token route.
-const EXPORT_DIR = process.env.EXPORT_DIR ?? "/tmp/audit-exports";
+// DEF-44: artifacts land in durable object storage (or an explicit non-temp EXPORT_DIR), tenant-scoped;
+// download is served via the tenant-scoped token route. See ./artifact-store.ts.
 // P1-5: how long a completed artifact is retained / downloadable.
 const RETENTION_DAYS = Number(process.env.EXPORT_RETENTION_DAYS ?? 7);
 
@@ -126,22 +125,15 @@ export function registerExportConsumers(queue: Queue): void {
 
       const now = Date.now();
       const expiresAt = new Date(now + RETENTION_DAYS * 86_400_000);
-      const tenantDir = path.join(EXPORT_DIR, p.tenantId);
-      const fileName = `${p.id}.${p.format}`;
-      // H2: artifacts may carry PII. Lock the tree down to the service user only —
-      // dir 0700, file 0600 — so co-tenants / other local users cannot read them.
-      // (mkdir mode is masked by umask, so chmod explicitly to guarantee perms.)
-      await mkdir(tenantDir, { recursive: true, mode: 0o700 });
-      await chmod(tenantDir, 0o700);
-      const filePath = path.join(tenantDir, fileName);
-      await writeFile(filePath, content, { encoding: "utf8", mode: 0o600 });
-      await chmod(filePath, 0o600);
+      await putArtifact(p.tenantId, `${p.id}.${p.format}`, content);
 
       // AUD-2: detached signature sidecar — lets a regulator verify the artifact
-      // offline (recompute SHA-256 of the data file, recompute HMAC of manifest).
-      const sigPath = path.join(tenantDir, `${p.id}.sig.json`);
-      await writeFile(sigPath, JSON.stringify({ ...manifest, signature, signedAt: signedAt.toISOString() }, null, 2), { encoding: "utf8", mode: 0o600 });
-      await chmod(sigPath, 0o600);
+      // offline (recompute SHA-256 of the data file, verify the Ed25519 signature
+      // over the manifest with the public key).
+      await putArtifact(
+        p.tenantId, `${p.id}.sig.json`,
+        JSON.stringify({ ...manifest, signature, signedAt: signedAt.toISOString() }, null, 2),
+      );
 
       // Tenant-scoped download location. NO token is persisted: a short-lived,
       // requester-bound token is minted on demand by the status/list endpoints.
