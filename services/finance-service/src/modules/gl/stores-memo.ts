@@ -16,6 +16,7 @@ export const storesValuationMemo = glSchema.table("stores_valuation_memo", {
   totalMinor:  bigint("total_minor", { mode: "bigint" }).notNull(),
   postingDate: date("posting_date").notNull(),
   storeId:     uuid("store_id"),
+  toStoreId:   uuid("to_store_id"),
   refDoc:      varchar("ref_doc", { length: 64 }),
   refNo:       varchar("ref_no", { length: 64 }),
   basis:       varchar("basis", { length: 8 }).notNull(),
@@ -33,7 +34,7 @@ export async function recordStoresMovementTx(
 ): Promise<boolean> {
   const rows = await tx.insert(storesValuationMemo).values({
     tenantId, movementId: m.movementId, kind: m.kind, totalMinor: BigInt(m.totalMinor), postingDate: m.postingDate,
-    storeId: m.storeId, refDoc: m.refDoc, refNo: m.refNo, basis, journalId, createdBy: actorId,
+    storeId: m.storeId, toStoreId: m.toStoreId, refDoc: m.refDoc, refNo: m.refNo, basis, journalId, createdBy: actorId,
   }).onConflictDoNothing().returning({ id: storesValuationMemo.movementId });
   return rows.length > 0;
 }

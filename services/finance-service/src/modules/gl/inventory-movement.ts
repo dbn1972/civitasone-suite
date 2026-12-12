@@ -29,10 +29,13 @@ export const INVENTORY_MOVEMENT_TYPE = "inventory_movement";
 /** One stock movement as finance records it (gl.stores_valuation_memo). */
 export interface StoresMovement {
   movementId: string;
-  kind: "receipt" | "issue";
+  kind: "receipt" | "issue" | "transfer";
   totalMinor: string;
   postingDate: string;
+  /** The store the stock sits in (receipt), leaves (issue) or leaves FROM (transfer). */
   storeId: string | null;
+  /** Transfer only: the receiving store. */
+  toStoreId: string | null;
   refDoc: string | null;
   refNo: string | null;
   expenseHeadCode: string | null;
@@ -69,15 +72,17 @@ export function parseInventoryMovement(raw: Record<string, unknown>, today: stri
   const movementId = raw.movementId;
   if (typeof movementId !== "string" || !UUID.test(movementId)) throw new InventoryMovementPayloadError("movementId must be a uuid");
   const kind = raw.kind;
-  if (kind !== "receipt" && kind !== "issue") throw new InventoryMovementPayloadError(`kind must be receipt or issue, got ${String(kind)}`);
+  if (kind !== "receipt" && kind !== "issue" && kind !== "transfer") throw new InventoryMovementPayloadError(`kind must be receipt, issue or transfer, got ${String(kind)}`);
   const total = typeof raw.totalMinor === "number" && Number.isSafeInteger(raw.totalMinor) ? String(raw.totalMinor) : raw.totalMinor;
   if (typeof total !== "string" || !MINOR.test(total)) throw new InventoryMovementPayloadError("totalMinor must be a non-negative integer paise string");
   const dated = typeof raw.postingDate === "string" && DATE.test(raw.postingDate);
   const storeId = str(raw.storeId);
+  const toStoreId = str(raw.toStoreId);
   return {
     movementId, kind, totalMinor: BigInt(total).toString(),
     postingDate: dated ? (raw.postingDate as string) : today,
     storeId: storeId && UUID.test(storeId) ? storeId : null,
+    toStoreId: toStoreId && UUID.test(toStoreId) ? toStoreId : null,
     refDoc: str(raw.refDoc), refNo: str(raw.refNo), expenseHeadCode: str(raw.expenseHeadCode),
     legacy: !dated,
   };
@@ -104,6 +109,14 @@ export function accrualJournal(m: StoresMovement): InventoryMovementJournal {
       grn
         ? { accountCode: GRNI, debitMinor: "0", creditMinor: amount, narration: `Goods received not invoiced${ref}` }
         : { accountCode: STORES_SUSPENSE, debitMinor: "0", creditMinor: amount, narration: `Stores receipt without GRN${ref}` },
+    ];
+  } else if (m.kind === "transfer") {
+    // DEF-49 / GAP-INV-005: an inter-store transfer moves stock between two stores of the SAME Stores / Inventory
+    // control head: value leaves the issuing store and enters the receiving one at the carried cost. Net nil on the
+    // head, but booked as a balanced pair so the movement is on the ledger and auditable.
+    lines = [
+      { accountCode: STORES_INVENTORY, debitMinor: amount, creditMinor: "0", narration: `Stock transferred in${m.toStoreId ? ` to store ${m.toStoreId}` : ""}${ref}` },
+      { accountCode: STORES_INVENTORY, debitMinor: "0", creditMinor: amount, narration: `Stock transferred out${m.storeId ? ` from store ${m.storeId}` : ""}${ref}` },
     ];
   } else {
     const head = m.expenseHeadCode ?? STORES_CONSUMPTION;
