@@ -59,12 +59,27 @@ const moduleGuardBreaker = new CircuitBreaker({
 /** Map route name to module key for enforcement */
 const ROUTE_TO_MODULE: Record<string, string> = {
   finance: "finance",
+  // GAP-MODULEGATE-PARITY: revenue-service (/api/v1/revenue) is the Revenue &
+  // Receipts surface of the finance backbone. MODULE_CATALOGUE revenue.gatewayKeys
+  // = ["finance"] (revenue hardDeps finance), so it is entitled through the finance
+  // key. Gate it so a direct API call is subscription-enforced, matching the web
+  // ModuleGate moduleKey="revenue" (resolved to finance via MODULE_ALIASES). Was
+  // unmapped => fail-open: any authenticated tenant could call it.
+  revenue: "finance",
   procurement: "procurement",
   hrms: "hrms",
   hr: "hrms",
+  // DEF-37: `careers` proxies to hrms-service (registry.ts) and is in HRMS_ROUTE_NAMES. In composition source it
+  // resolves path-aware to `hrms-recruitment`; the legacy source has only the coarse `hrms` key, exactly like `hr`.
+  careers: "hrms",
   payroll: "payroll",
   project: "projects",
   projects: "projects",
+  // GAP-MODULEGATE-PARITY: works-service (/api/v1/works) is Works & Contracts
+  // Execution. MODULE_CATALOGUE works.gatewayKeys = ["projects"], so gate it on the
+  // projects key (web ModuleGate moduleKey="works" resolves to projects via
+  // MODULE_ALIASES). Was unmapped => fail-open.
+  works: "projects",
   asset: "assets",
   assets: "assets",
   stock: "stock",
@@ -82,6 +97,9 @@ const ROUTE_TO_MODULE: Record<string, string> = {
   analytics: "analytics",
   ml: "analytics",
   meeting: "meeting",
+  // DEF-37: plural alias of `meeting` (registry.ts proxies /api/v1/meetings to the same meeting-service);
+  // catalogue module `meeting` projects gatewayKeys ["meeting"].
+  meetings: "meeting",
   court: "court",
   courts: "court",
   visitor: "visitor",
@@ -158,6 +176,14 @@ const PLATFORM_ROUTES = new Set([
   "tenant-code-lists", "tenant-positions", "tenant-data-governance", "tenant-consent",
   // Platform document/eOffice backend (spec §1 — "document" is platform).
   "documents", "eoffice",
+  // DEF-37: platform aliases / core surfaces with no sellable catalogue module of their own.
+  //   identity-v1, admin-operators  identity-service aliases of platform routes (`identity`, `admin-users`);
+  //   metadata                      the config/metadata engine = catalogue module `config` (isCore, gatewayKeys: []).
+  // KNOWN_UNCATALOGUED (deliberately in NEITHER this set NOR ROUTE_TO_MODULE): cdp, journeys, loyalty,
+  // recommendations, ai, catalogue. They have no catalogue module, so they deny-by-default (403) under `enforce`.
+  // That is the secure interim: pending the owner decision to catalogue the CX services as sellable modules
+  // (DEF-67 / CX-catalogue). Do NOT move them to PLATFORM_ROUTES without that decision (silent entitlement bypass).
+  "identity-v1", "admin-operators", "metadata",
   // Platform location sub-routes that share the location upstream with "locations".
   "geofences", "jurisdictions", "hierarchy", "pincodes",
 ]);

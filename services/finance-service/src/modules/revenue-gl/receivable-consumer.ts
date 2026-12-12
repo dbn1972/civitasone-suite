@@ -65,13 +65,15 @@ export function registerRevenueReceivableConsumers(queue: Queue): void {
         if (kind === "demand") {
           const assesseeId = typeof p.assesseeId === "string" ? p.assesseeId : "";
           if (!assesseeId) throw new NonRetryableError("MALFORMED_REVENUE_EVENT: revenue.demand.raised needs assesseeId");
-          await openAccruedDemandTx(execTx, msg.tenantId, { demandId: id, assesseeId, amount, date: todayIST() });
+          // A receipt that beat this accrual was parked (Dr cash / Cr 1300 already booked); opening the demand nets it.
+          const netted = await openAccruedDemandTx(execTx, msg.tenantId, { demandId: id, assesseeId, amount, date: todayIST() });
+          if (netted > 0n) await memo(tx, msg, "revenue_demand_netted_parked_receipt", resourceType, id, { amountMinor: netted.toString(), reason: "receipt arrived before the demand accrual" });
         } else {
           // Release only what was accrued: a demand raised before this shipped (or on the cash basis) has no accrued
           // receivable, so there is nothing to release -- booking Cr 1300 would leave a permanent negative balance.
           const demandId = typeof p.demandId === "string" ? p.demandId : undefined;
           const assesseeId = typeof p.assesseeId === "string" ? p.assesseeId : undefined;
-          postable = await clearAccruedTx(execTx, msg.tenantId, { amount, demandId, assesseeId });
+          postable = await clearAccruedTx(execTx, msg.tenantId, { amount, demandId, assesseeId, doc: { type: kind, id } });
           if (postable < amount) {
             await memo(tx, msg, `revenue_${kind}_unaccrued_remainder`, resourceType, id, {
               amountMinor: (amount - postable).toString(), reason: "demand was never accrued in the ledger; nothing to release",
