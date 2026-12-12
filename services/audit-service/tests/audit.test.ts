@@ -293,7 +293,7 @@ describe("DB-backed audit ledger", () => {
   const TENANT_A = randomUUID();
   const TENANT_B = randomUUID();
   const ACTOR = randomUUID();
-  const EXPORT_DIR = process.env.EXPORT_DIR ?? "/tmp/audit-exports";
+  const EXPORT_DIR = process.env.EXPORT_DIR as string;
 
   let db: typeof import("../src/shared/db.js")["db"];
   let sqlClient: typeof import("../src/shared/db.js")["sqlClient"];

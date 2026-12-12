@@ -39,7 +39,7 @@ function token(roles: string[], tenantId: string, actorId: string): string {
   return signToken({ sub: actorId, tid: tenantId, roles, sid: "sess-1" }, SECRET, 3600);
 }
 
-const EXPORT_DIR = process.env.EXPORT_DIR ?? "/tmp/audit-exports";
+const EXPORT_DIR = process.env.EXPORT_DIR as string;
 
 // The requester tenant/actor: the completed export's createdBy MUST equal
 // ACTOR for canDownload() (routes.ts) to expose the download token.

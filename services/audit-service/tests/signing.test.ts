@@ -40,8 +40,8 @@ describe("Audit export signing (pure)", () => {
   it("signManifest produces non-empty hex signature", () => {
     const m = { ...manifest, contentSha256: contentDigest("test content") };
     const sig = signManifest(m);
-    expect(sig.length).toBe(64); // HMAC-SHA256 hex
-    expect(sig).toMatch(/^[0-9a-f]{64}$/);
+    expect(sig.length).toBe(128); // Ed25519 hex (DEF-44)
+    expect(sig).toMatch(/^[0-9a-f]{128}$/);
   });
 
   it("canonicalManifest is deterministic regardless of property order", () => {

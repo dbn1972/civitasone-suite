@@ -1,6 +1,9 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { sharedTestTimeouts } from "../../vitest.shared";
 import { testDbHostPort } from "../../vitest.testdb";
+// DEF-44: durable, non-/tmp export dir for tests (git-ignored).
+const TEST_EXPORT_DIR = fileURLToPath(new URL("./.test-export-artifacts", import.meta.url));
 export default defineConfig({
   test: {
     ...sharedTestTimeouts,
@@ -16,6 +19,7 @@ export default defineConfig({
                 "REL-035: DATABASE_URL is not set. This test suite no longer silently falls back to the shared, long-lived civitasone-postgres:5435 dev instance outside CI — export DATABASE_URL explicitly (point it at your own disposable Postgres) before running tests.",
               );
             })()),
+      EXPORT_DIR: TEST_EXPORT_DIR,
       QUEUE_DRIVER: "memory",
       CACHE_DRIVER: "memory",
     },
