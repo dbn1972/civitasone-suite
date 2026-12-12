@@ -13,6 +13,7 @@ import { queue as appQueue } from "../src/shared/infra.js";
 import { registerWorkflowConsumers } from "../src/modules/workflow/consumer.js";
 import * as commands from "../src/modules/workflow/commands.js";
 import type { RequestContext } from "@civitasone/types";
+import { setFilePorts } from "../src/modules/files/ports.js";
 import { auditsOf } from "./bulk-scan-review-helpers.js";
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
@@ -88,6 +89,8 @@ describe("file create storageKey linkage", () => {
     const tid = randomUUID(); const me = randomUUID();
     const h = as(["document_user"], tid, me);
     const own = `uploads/${tid}/document/${me}/${randomUUID()}.pdf`;
+    // DEF-47: the presigned object is fetched and scanned before the record is created.
+    setFilePorts({ store: { put: async () => undefined, get: async () => Buffer.from("x"), del: async () => undefined }, scanner: { scan: async () => "clean" } });
     const ok = await app.inject({ method: "POST", url: "/v1/documents/files", headers: h, payload: { name: "a.pdf", storageKey: own } });
     expect(ok.statusCode).toBe(202);
     await appQueue.drain();
