@@ -262,6 +262,10 @@ export function registerLifecycleConsumers(rawQueue: Queue): void {
         );
         return;
       }
+      if (applyRenewal && p.newValidUntil && licence!.validUntil && new Date(p.newValidUntil) <= licence!.validUntil) {
+        log.warn({ id: p.id }, "renewal approval refused: newValidUntil is not after the current expiry");
+        return;
+      }
       const newValid = applyRenewal
         ? (p.newValidUntil ? new Date(p.newValidUntil) : renewedValidUntil(licence!.validUntil))
         : (p.newValidUntil ? new Date(p.newValidUntil) : null);
@@ -283,7 +287,9 @@ export function registerLifecycleConsumers(rawQueue: Queue): void {
       if (!ok) return;
       applied = true;
       if (applyRenewal) {
-        await licenceRepo.extendValidity(tx, licence!.id, msg.tenantId, newValid!, msg.actorId);
+        const extended = await licenceRepo.extendValidity(tx, licence!.id, msg.tenantId, newValid!, msg.actorId);
+        // Licence changed state since the read (e.g. cancelled): roll the decision back.
+        if (!extended) throw new Error("renewal approval aborted: licence is no longer active");
         renewedTo = newValid;
       }
       await enqueue(tx, {

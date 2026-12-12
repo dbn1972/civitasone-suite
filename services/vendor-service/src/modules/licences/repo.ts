@@ -108,7 +108,7 @@ export async function extendValidity(
       updatedAt: new Date(),
       version: sql`${vendorLicences.version} + 1`,
     })
-    .where(and(eq(vendorLicences.id, id), eq(vendorLicences.tenantId, tenantId)))
+    .where(and(eq(vendorLicences.id, id), eq(vendorLicences.tenantId, tenantId), eq(vendorLicences.status, "active")))
     .returning({ id: vendorLicences.id });
   return result.length > 0;
 }

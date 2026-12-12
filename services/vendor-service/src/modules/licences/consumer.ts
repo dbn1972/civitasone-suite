@@ -70,6 +70,11 @@ export function registerLicenceConsumers(rawQueue: Queue): void {
       // DEF-57: expiry is always set — from the caller's dates, else the configured validity.
       const validFrom = p.validFrom ? new Date(p.validFrom) : new Date();
       const validUntil = p.validUntil ? new Date(p.validUntil) : computeValidUntil(validFrom);
+      if (!(validUntil.getTime() > validFrom.getTime())) {
+        log.warn({ registrationId: p.registrationId }, "issueLicence refused: validUntil is not after validFrom");
+        refused = true;
+        return;
+      }
       // `Date.now() % 999999` (periodic on ~16.7 minutes) replaced with a
       // real Postgres SEQUENCE reserved inside this same transaction — see
       // repo.ts's nextLicenceNumber for the full rationale.

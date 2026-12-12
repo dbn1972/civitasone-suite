@@ -7,6 +7,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
@@ -15,6 +17,7 @@ import { registerRegistrationConsumers } from "../src/modules/registrations/cons
 import { registerCommitteeConsumers } from "../src/modules/committee/consumer.js";
 import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
 import { registerLifecycleConsumers } from "../src/modules/lifecycle/consumer.js";
+import * as lifecycleCommands from "../src/modules/lifecycle/commands.js";
 import * as licenceCommands from "../src/modules/licences/commands.js";
 import { addMonthsUtc, computeValidUntil, renewedValidUntil } from "../src/modules/licences/domain.js";
 import { committeeDecisionOf } from "../src/modules/committee/domain.js";
@@ -295,5 +298,54 @@ describe("DEF-57(a) — renewal extends the licence (MUN-05)", () => {
     expect((await decide(renewal.id, { decision: "approved" })).statusCode).toBe(202);
     await drainQueue();
     expect(new Date((await getLicence(licId)).validUntil!).getTime()).toBeGreaterThan(new Date(before.validUntil!).getTime());
+  });
+
+  it("the consumer refuses a renewal decision with an earlier newValidUntil published around the route", async () => {
+    const { regId } = await registration("approve");
+    const licId = await issueAndWait(regId);
+    const before = await getLicence(licId);
+    const renewal = await renewalOf(licId);
+    await lifecycleCommands.decideLifecycleRequest(
+      { tenantId: TENANT_A, actorId: ACTOR_A, correlationId: randomUUID() } as never,
+      renewal.id,
+      "approved",
+      undefined,
+      new Date(new Date(before.validUntil!).getTime() - 30 * 24 * 3600 * 1000).toISOString(),
+    );
+    await drainQueue();
+    expect((await getLicence(licId)).validUntil).toBe(before.validUntil);
+  });
+});
+
+describe("DEF-57 — migration 0008 backfills committee approval for existing approved data", () => {
+  const sqlText = readFileSync(
+    fileURLToPath(new URL("../migrations/0008_backfill_tvc_review.sql", import.meta.url)),
+    "utf8",
+  );
+  const runMigration = () =>
+    sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      await tx.unsafe(sqlText);
+    });
+  const reviewCount = async (regId: string) =>
+    (await sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      return tx`SELECT id FROM vendor.vendor_committee_reviews WHERE registration_id = ${regId} AND committee_type = 'town_vending_committee'`;
+    })).length;
+
+  it("an approved registration with no TVC review is stranded until the backfill, which is idempotent", async () => {
+    const { regId } = await registration("approve");
+    // simulate legacy data: drop the review
+    await sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      await tx`DELETE FROM vendor.vendor_committee_reviews WHERE registration_id = ${regId}`;
+    });
+    expect((await issue(regId)).statusCode).toBe(422);
+    await runMigration();
+    expect(await reviewCount(regId)).toBe(1);
+    await runMigration();
+    expect(await reviewCount(regId)).toBe(1);
+    const id = await issueAndWait(regId);
+    expect((await getLicence(id)).status).toBe("active");
   });
 });
