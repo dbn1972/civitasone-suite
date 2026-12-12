@@ -7,7 +7,7 @@
     "undeliverableDispatch": 1,
     "orphanEvents": 946,
     "phantomConsumption": 5,
-    "unemittedEvents": 34
+    "unemittedEvents": 33
   },
   "deadSubscriptions": [
     "asset-service|asset.disposal.file_decided",
@@ -1063,7 +1063,6 @@
     "billing-service|billing.subscription.expired",
     "catalogue-service|catalogue.eligibility.updated",
     "crm-service|crm.lead.score_recalculated",
-    "estab-service|estab.rti.overdue",
     "inspection-service|inspection.tada_claim.published",
     "meeting-service|meeting.action_item.overdue",
     "meeting-service|meeting.attendance.quorum_lost",
