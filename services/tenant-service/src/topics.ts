@@ -35,6 +35,9 @@ export const COMMANDS = {
   // ── settings ───────────────────────────────────────────────────────
   settingUpsert: "tenant.setting.upsert",
   settingDelete: "tenant.setting.delete",
+  // ── tenant config (modules / feature flags / billing) ───────────────
+  /** DEF-55: queue-first write of tenant_configs; the consumer is the only DB writer and emits the audit event. */
+  tenantConfigPatch: "tenant.config.patch",
 } as const;
 
 export const EVENTS = {

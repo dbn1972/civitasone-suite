@@ -5,11 +5,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
-import { db, readScoped } from "../../shared/db.js";
-import { tenantQuotas, tenantConfigs } from "../tenant/schema.js";
+import { readScoped } from "../../shared/db.js";
+import { tenantQuotas } from "../tenant/schema.js";
 import { findByIdTx as findTenantByIdTx } from "../tenant/repo.js";
 import { eq } from "drizzle-orm";
-import { runWithTenant } from "@civitasone/db";
+import { getOrInitConfig } from "./config-repo.js";
+import * as commands from "./commands.js";
 
 const ADMIN  = ["platform_admin", "super_admin", "tenant_admin"];
 const PLAT   = ["platform_admin", "super_admin"];
@@ -28,15 +29,6 @@ const configBody          = z.object({ settings: z.record(z.unknown()).optional(
 const modulesBody         = z.object({ modules: z.record(z.boolean()) });
 const featureFlagsBody    = z.object({ featureFlags: z.record(z.boolean()) });
 const billingBody         = z.object({ billing: z.record(z.unknown()) });
-
-async function getOrInitConfig(tx: any, tenantId: string) {
-  const [row] = await tx.select().from(tenantConfigs).where(eq(tenantConfigs.tenantId, tenantId));
-  if (!row) {
-    await tx.insert(tenantConfigs).values({ tenantId, modules: {}, featureFlags: {}, billing: {}, updatedBy: null }).onConflictDoNothing();
-    return { tenantId, modules: {}, featureFlags: {}, billing: {} };
-  }
-  return row;
-}
 
 export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void> {
   // ── CONFIG (thin wrapper — mirrors the generic settings, structured) ──
@@ -64,22 +56,11 @@ export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void>
         throw new HttpError(403, "FORBIDDEN", `platform role required to change: ${forbidden.join(", ")}`);
       }
     }
-    await runWithTenant(tenantId, () =>
-      db.transaction(async (tx) => {
-        // UAT W8-C: the tenant must exist, read in the same tenant-scoped transaction. Previously an unknown
-        // tenantId got a config row created for it (getOrInitConfig) and a 202.
-        if (!(await findTenantByIdTx(tx, tenantId))) throw new HttpError(404, "NOT_FOUND", "tenant not found");
-        const existing = await getOrInitConfig(tx, tenantId);
-        await tx.update(tenantConfigs).set({
-          billing:  (body as any).billing      ?? existing.billing,
-          modules:  (body as any).modules      ?? existing.modules,
-          featureFlags: (body as any).featureFlags ?? existing.featureFlags,
-          updatedAt: new Date(),
-          updatedBy: ctx.actorId,
-        }).where(eq(tenantConfigs.tenantId, tenantId));
-      }),
-    );
-    return reply.code(202).send({ tenantId, status: "accepted", correlationId: ctx.correlationId });
+    // UAT W8-C: the tenant must exist (read-only check). DEF-55: the write itself is queue-first.
+    if (!(await readScoped(tenantId, (tx) => findTenantByIdTx(tx, tenantId)))) throw new HttpError(404, "NOT_FOUND", "tenant not found");
+    const b = body as { modules?: Record<string, boolean>; featureFlags?: Record<string, boolean>; billing?: Record<string, unknown> };
+    const res = await commands.tenantConfigPatch(ctx, { tenantId, mode: "replace", modules: b.modules, featureFlags: b.featureFlags, billing: b.billing });
+    return reply.code(202).send(res);
   });
 
   // ── MODULES ──────────────────────────────────────────────────────────
@@ -89,16 +70,8 @@ export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void>
     requireRole(ctx, PLAT);
     const { tenantId } = safeParse(tenantIdParam, req.params);
     const { modules } = safeParse(modulesBody, req.body);
-    await runWithTenant(tenantId, () =>
-      db.transaction(async (tx) => {
-        const existing = await getOrInitConfig(tx, tenantId);
-        await tx.update(tenantConfigs).set({
-          modules: { ...(existing.modules as object), ...modules },
-          updatedAt: new Date(), updatedBy: ctx.actorId,
-        }).where(eq(tenantConfigs.tenantId, tenantId));
-      }),
-    );
-    return reply.code(202).send({ tenantId, status: "accepted", correlationId: ctx.correlationId });
+    const res = await commands.tenantConfigPatch(ctx, { tenantId, mode: "merge", modules: modules });
+    return reply.code(202).send(res);
   });
 
   // ── FEATURE FLAGS ─────────────────────────────────────────────────────
@@ -116,16 +89,8 @@ export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void>
     requireRole(ctx, PLAT);
     const { tenantId } = safeParse(tenantIdParam, req.params);
     const { featureFlags } = safeParse(featureFlagsBody, req.body);
-    await runWithTenant(tenantId, () =>
-      db.transaction(async (tx) => {
-        const existing = await getOrInitConfig(tx, tenantId);
-        await tx.update(tenantConfigs).set({
-          featureFlags: { ...(existing.featureFlags as object), ...featureFlags },
-          updatedAt: new Date(), updatedBy: ctx.actorId,
-        }).where(eq(tenantConfigs.tenantId, tenantId));
-      }),
-    );
-    return reply.code(202).send({ tenantId, status: "accepted", correlationId: ctx.correlationId });
+    const res = await commands.tenantConfigPatch(ctx, { tenantId, mode: "merge", featureFlags: featureFlags });
+    return reply.code(202).send(res);
   });
 
   // ── STATS ─────────────────────────────────────────────────────────────
@@ -162,15 +127,7 @@ export async function tenantExtensionRoutes(app: FastifyInstance): Promise<void>
     requireRole(ctx, PLAT);
     const { tenantId } = safeParse(tenantIdParam, req.params);
     const { billing } = safeParse(billingBody, req.body);
-    await runWithTenant(tenantId, () =>
-      db.transaction(async (tx) => {
-        const existing = await getOrInitConfig(tx, tenantId);
-        await tx.update(tenantConfigs).set({
-          billing: { ...(existing.billing as object), ...billing },
-          updatedAt: new Date(), updatedBy: ctx.actorId,
-        }).where(eq(tenantConfigs.tenantId, tenantId));
-      }),
-    );
-    return reply.code(202).send({ tenantId, status: "accepted", correlationId: ctx.correlationId });
+    const res = await commands.tenantConfigPatch(ctx, { tenantId, mode: "merge", billing: billing });
+    return reply.code(202).send(res);
   });
 }
