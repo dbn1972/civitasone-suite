@@ -72,6 +72,14 @@ describe("DEF-46 knowledge version ownership", () => {
     expect((await restore(ADMIN, ["knowledge_admin"], DOC, VER, T2)).statusCode).toBe(404);
   });
 
+  it("a cross-tenant knowledge_admin creating a version for a document absent from its tenant gets 404 and publishes nothing", async () => {
+    const spy = vi.spyOn(queue, "publish");
+    expect((await create(ADMIN, ["knowledge_admin"], DOC, { changeNote: "n" }, T2)).statusCode).toBe(404);
+    expect((await create(ADMIN, ["super_admin"], randomUUID(), { changeNote: "n" })).statusCode).toBe(404);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it("the owner and knowledge_admin / super_admin are accepted (202)", async () => {
     expect((await create(OWNER, undefined, DOC)).statusCode).toBe(202);
     expect((await restore(OWNER, undefined, DOC, VER)).statusCode).toBe(202);

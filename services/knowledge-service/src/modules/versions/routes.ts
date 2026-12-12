@@ -36,8 +36,11 @@ function requireUuid(...ids: string[]): void {
  * author (documents.created_by) -> 403. knowledge_admin/super_admin (null clearance scope) pass.
  */
 async function assertCanModifyDocument(ctx: RequestContext, documentId: string): Promise<void> {
+  // Tenant isolation beats role: the document must exist in the caller's tenant even for admins (no orphan versions).
+  const owner = await getDocumentOwner(ctx.tenantId, documentId);
+  if (owner === null) throw new HttpError(404, "NOT_FOUND", "version not found");
   if (!clearedScope(ctx)) return;
-  if ((await getDocumentOwner(ctx.tenantId, documentId)) !== ctx.actorId) {
+  if (owner !== ctx.actorId) {
     throw new HttpError(403, "FORBIDDEN", "only the document owner or a knowledge administrator may change its versions");
   }
 }
