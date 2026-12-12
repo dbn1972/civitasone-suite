@@ -32,6 +32,7 @@ import * as repo from "./repo.js";
 import {
   planStep,
   performApiCall,
+  safeFetch,
   StepDispatchError,
   type StepPlan,
   type Fetcher,
@@ -123,7 +124,7 @@ export function registerStepConsumers(rawQueue: Queue): void {
         const outcome = await performApiCall(
           plan.request,
           { idempotencyKey: msg.messageId, correlationId: msg.correlationId, tenantId: msg.tenantId },
-          fetchImpl ?? fetch,
+          fetchImpl ?? safeFetch,
         );
         log.info({ stepExecutionId: p.id, status: outcome.status }, "api_call step dispatched");
       } catch (err) {

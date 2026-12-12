@@ -6,7 +6,8 @@
  * default; and the api_call SSRF allowlist, which is the one place a
  * tenant-authored value reaches the network.
  */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import dns from "node:dns";
 import {
   planStep,
   performApiCall,
@@ -15,6 +16,9 @@ import {
   evaluate,
   StepDispatchError,
   FAILURE_CODES,
+  isBlockedAddressLiteral,
+  guardedLookup,
+  safeFetch,
 } from "../src/modules/steps/dispatch.js";
 
 const PROFILE = "eeeeeeee-1111-4000-8000-000000000001";
@@ -374,5 +378,65 @@ describe("performApiCall — request shape and failure classification", () => {
       performApiCall({ ...request, url: "https://attacker.example.net/x" }, meta, fetchImpl),
     ).rejects.toMatchObject({ code: FAILURE_CODES.apiCallBlocked });
     expect(called).toBe(false);
+  });
+});
+
+// ── DEF-45: DNS rebinding + redirect residual ────────────────────────────────
+describe("DEF-45 — resolved-IP guard and redirects", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const lookupReturning = (...addresses: string[]) =>
+    vi.spyOn(dns, "lookup").mockImplementation(((_h: string, _o: unknown, cb: (e: null, a: unknown) => void) =>
+      cb(null, addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 })))) as never);
+
+  it("blocks private, metadata, mapped-v6 and CGNAT addresses", () => {
+    for (const ip of ["10.1.2.3", "169.254.169.254", "127.0.0.1", "192.168.0.1", "172.20.0.1", "100.64.0.1", "::ffff:10.0.0.1", "::ffff:a9fe:a9fe", "fe80::1", "fd00::1"]) {
+      expect(isBlockedAddressLiteral(ip), ip).toBe(true);
+    }
+    expect(isBlockedAddressLiteral("93.184.216.34")).toBe(false);
+  });
+
+  it("rejects an allowlisted NAME that rebinds to an internal IP at connect time", async () => {
+    lookupReturning("10.0.0.5");
+    const err = await new Promise<NodeJS.ErrnoException>((resolve) =>
+      guardedLookup("hooks.example.gov.in", { all: true }, (e) => resolve(e as NodeJS.ErrnoException)),
+    );
+    expect(err.code).toBe("EBLOCKEDADDR");
+  });
+
+  it("rejects when ANY resolved address is internal (multi-A rebinding)", async () => {
+    lookupReturning("93.184.216.34", "169.254.169.254");
+    const err = await new Promise<NodeJS.ErrnoException | null>((resolve) =>
+      guardedLookup("hooks.example.gov.in", undefined, (e) => resolve(e)),
+    );
+    expect(err?.code).toBe("EBLOCKEDADDR");
+  });
+
+  it("passes a public resolution through (pinned to the validated address)", async () => {
+    lookupReturning("93.184.216.34");
+    const out = await new Promise<unknown>((resolve) =>
+      guardedLookup("hooks.example.gov.in", undefined, (_e, a) => resolve(a)),
+    );
+    expect(out).toBe("93.184.216.34");
+  });
+
+  it("safeFetch never connects when the host resolves internal", async () => {
+    lookupReturning("10.0.0.5");
+    await expect(safeFetch("https://hooks.example.gov.in/x", { method: "POST", body: "{}" })).rejects.toThrow(/blocked/);
+  });
+
+  it("performApiCall does not follow redirects: a 302 to an internal target is a terminal rejection", async () => {
+    process.env["JOURNEY_API_CALL_ALLOWED_HOSTS"] = "hooks.example.gov.in";
+    let redirectMode: unknown;
+    const fetcher = (async (_u: string, init: RequestInit) => {
+      redirectMode = init.redirect;
+      return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } });
+    }) as unknown as typeof fetch;
+    const req = { url: "https://hooks.example.gov.in/j", method: "POST" as const, timeoutMs: 1000, body: {} };
+    const err = await performApiCall(req, { idempotencyKey: "k", correlationId: "c", tenantId: "t" }, fetcher).catch((e) => e);
+    expect(redirectMode).toBe("manual");
+    expect(err).toBeInstanceOf(StepDispatchError);
+    expect(err.retryable).toBe(false);
+    expect(err.message).toMatch(/redirect/);
   });
 });
