@@ -24,7 +24,7 @@ beforeEach(() => {
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); guard.moduleCache.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); guard.moduleCache.clear(); });
 
 // deny-by-default under enforce; pending owner decision to catalogue CX services as modules (DEF-67 / CX-catalogue) -
 // do NOT move to PLATFORM without that decision
@@ -94,6 +94,8 @@ describe("DEF-37 enforcement behaviour (mode=enforce)", () => {
   });
 
   it("uncatalogued CX routes deny by default (403) under enforce", async () => {
+    // unmapped routes fail closed only in composition source (legacy source allows unknown routes)
+    vi.stubEnv("COMPOSITION_ENFORCEMENT", "on");
     allow = ["finance"];
     for (const p of KNOWN_UNCATALOGUED) {
       guard.moduleCache.clear();
