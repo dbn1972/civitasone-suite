@@ -36,6 +36,8 @@ import { eq } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 import { db, sqlClient } from "../src/shared/db.js";
 import { tenants } from "../src/modules/tenant/schema.js";
+import { queue as infraQueue } from "../src/shared/infra.js";
+import { registerTenantConfigConsumers } from "../src/modules/tenant-extensions/consumer.js";
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
 
@@ -44,6 +46,17 @@ function token(roles: string[], tid: string) {
 }
 
 const app = await buildApp();
+
+// DEF-55: config writes are queue-first now. Run the real consumer on the in-memory queue and drain it
+// after every PATCH so the read-your-write assertions below still observe the committed state.
+registerTenantConfigConsumers(infraQueue);
+await infraQueue.start();
+const rawInject = app.inject.bind(app) as (o: any) => Promise<any>;
+(app as any).inject = async (o: any) => {
+  const r = await rawInject(o);
+  if (o?.method === "PATCH") await infraQueue.drain();
+  return r;
+};
 
 afterAll(async () => {
   await app.close();
