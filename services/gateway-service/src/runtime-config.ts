@@ -47,6 +47,23 @@ const config: GatewayRuntimeConfig = {
   bodyLimitBytes: Number(process.env.GATEWAY_BODY_LIMIT_BYTES ?? 1_048_576),
 };
 
+/**
+ * Keys changed through applyConfig() since boot (or the last reset). Env-derived defaults are still read by the
+ * enforcement points at registration time; a key listed here has been explicitly overridden by an operator, so the
+ * enforcement point must follow the live value (DEF-60: the limits were accepted but never applied).
+ */
+const overridden = new Set<keyof GatewayRuntimeConfig>();
+
+/** The live value of `key` iff an operator overrode it at runtime; otherwise undefined (caller keeps its env default). */
+export function runtimeOverride<K extends keyof GatewayRuntimeConfig>(key: K): GatewayRuntimeConfig[K] | undefined {
+  return overridden.has(key) ? config[key] : undefined;
+}
+
+/** Test seam: forget runtime overrides (config values themselves are re-applied by the next applyConfig). */
+export function resetConfigOverrides(): void {
+  overridden.clear();
+}
+
 /** Read the current runtime config (immutable copy). */
 export function getConfig(): Readonly<GatewayRuntimeConfig> {
   return { ...config };
@@ -97,6 +114,7 @@ export function applyConfig(patch: Partial<GatewayRuntimeConfig>): GatewayRuntim
       throw new ConfigError("rateLimitMax must be between 10 and 100000");
     }
     config.rateLimitMax = patch.rateLimitMax;
+    overridden.add("rateLimitMax");
   }
 
   if (patch.rateLimitTenantMax !== undefined) {
@@ -104,6 +122,7 @@ export function applyConfig(patch: Partial<GatewayRuntimeConfig>): GatewayRuntim
       throw new ConfigError("rateLimitTenantMax must be between 10 and 10000");
     }
     config.rateLimitTenantMax = patch.rateLimitTenantMax;
+    overridden.add("rateLimitTenantMax");
   }
 
   if (patch.authRateLimitMax !== undefined) {
@@ -111,6 +130,7 @@ export function applyConfig(patch: Partial<GatewayRuntimeConfig>): GatewayRuntim
       throw new ConfigError("authRateLimitMax must be between 3 and 1000");
     }
     config.authRateLimitMax = patch.authRateLimitMax;
+    overridden.add("authRateLimitMax");
   }
 
   if (patch.bodyLimitBytes !== undefined) {
@@ -118,6 +138,7 @@ export function applyConfig(patch: Partial<GatewayRuntimeConfig>): GatewayRuntim
       throw new ConfigError("bodyLimitBytes must be between 1024 and 52428800 (50MB)");
     }
     config.bodyLimitBytes = patch.bodyLimitBytes;
+    overridden.add("bodyLimitBytes");
   }
 
   log.info({ config }, "gateway runtime config updated");
