@@ -47,6 +47,8 @@ export interface PredictionResponse {
   factors: ExplainabilityFactor[];
   fallback: boolean;
   reason?: string;
+  /** DEF-66: true when scoring was blocked because no usable model is registered. */
+  noModel?: boolean;
   modelVersion?: number;
   advisory: true;
   lowConfidence?: boolean;
@@ -86,7 +88,10 @@ const inferenceBreaker = new CircuitBreaker({
 // ─── Fallback Response ───────────────────────────────────────────────────────
 
 function buildFallbackResponse(reason: string): PredictionResponse {
+  // DEF-66: null-model fallback flag — callers must not treat this as a score.
+  const noModel = reason === "model_unavailable" || reason === "model_artifact_missing";
   return {
+    ...(noModel ? { noModel: true } : {}),
     prediction: null,
     confidence: 0,
     factors: [],
@@ -94,6 +99,12 @@ function buildFallbackResponse(reason: string): PredictionResponse {
     reason,
     advisory: true,
   };
+}
+
+class ModelArtifactMissingError extends Error {
+  constructor() {
+    super("model artifact missing");
+  }
 }
 
 // ─── Model Loading ───────────────────────────────────────────────────────────
@@ -141,19 +152,28 @@ async function loadModel(tenantId: string, domain: FeatureDomain): Promise<Loade
     return null;
   }
 
-  // If no artifact available, construct from metadata feature list and default weights
-  // This handles the case where a model is registered but artifact not yet cached
+  // DEF-66: a registered model row without a trained artifact must NOT be scored.
+  // Zero weights + zero bias would yield sigmoid(0)=0.5 — a fabricated score.
   const featureNames = metadata.featureList ?? [];
-  const weights = artifact?.weights as number[] ?? new Array(featureNames.length).fill(0) as number[];
-  const bias = (artifact?.bias as number) ?? 0;
-  const normalization = (artifact?.normalization as { mean: number[]; std: number[] }) ?? {
+  const weights = artifact?.weights;
+  if (
+    !artifact ||
+    !Array.isArray(weights) ||
+    weights.length === 0 ||
+    weights.length !== featureNames.length
+  ) {
+    log.warn({ tenantId, domain }, "model registered but artifact missing/invalid — scoring blocked");
+    throw new ModelArtifactMissingError();
+  }
+  const bias = (artifact.bias as number) ?? 0;
+  const normalization = (artifact.normalization as { mean: number[]; std: number[] }) ?? {
     mean: new Array(featureNames.length).fill(0) as number[],
     std: new Array(featureNames.length).fill(1) as number[],
   };
 
   const loaded: LoadedModel = {
     type: "logistic_regression",
-    weights,
+    weights: weights as number[],
     bias,
     featureNames,
     normalization,
@@ -270,7 +290,15 @@ export async function predict(
       );
 
       // Load model (lazy, cached in-memory)
-      const model = await loadModel(tenantId, domain);
+      let model: LoadedModel | null;
+      try {
+        model = await loadModel(tenantId, domain);
+      } catch (err) {
+        if (err instanceof ModelArtifactMissingError) {
+          return buildFallbackResponse("model_artifact_missing");
+        }
+        throw err;
+      }
       if (!model) {
         return buildFallbackResponse("model_unavailable");
       }

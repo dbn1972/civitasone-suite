@@ -34,6 +34,8 @@ export interface MlPredictionResponse {
   factors: ExplainabilityFactor[];
   fallback: boolean;
   reason?: string;
+  /** DEF-66: ml-service blocked scoring — no usable model registered. */
+  noModel?: boolean;
   modelVersion?: number;
   advisory: true;
   lowConfidence?: boolean;
