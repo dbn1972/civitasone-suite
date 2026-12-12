@@ -50,8 +50,21 @@
 import { Redis } from "ioredis";
 import { redisClientOptions } from "@civitasone/cache";
 import { pino } from "pino";
+import { decryptPii, encryptPii } from "../../shared/pii-crypto.js";
 
 const log = pino({ name: "evacuation-roster" });
+
+/**
+ * DEF-42: the roster holds decrypted name/phone, so (a) every entry is sealed with the service's
+ * enc:v2 PII envelope before it reaches Redis, and (b) both keys carry a TTL so PII can never
+ * persist indefinitely if a check-out is missed. Refreshed on every add. Default 48h covers a
+ * multi-day visit's day-to-day check-ins; override with VISITOR_ROSTER_TTL_SECONDS.
+ */
+export const ROSTER_TTL_SECONDS_DEFAULT = 48 * 60 * 60;
+export function rosterTtlSeconds(): number {
+  const n = Number.parseInt(process.env.VISITOR_ROSTER_TTL_SECONDS ?? "", 10);
+  return Number.isFinite(n) && n > 0 ? n : ROSTER_TTL_SECONDS_DEFAULT;
+}
 
 const ROSTER_KEY = (tenantId: string, locationId: string): string =>
   `visitor:${tenantId}:evacuation:roster:${locationId}`;
@@ -90,6 +103,8 @@ interface RosterStore {
   incr(key: string): Promise<void>;
   decr(key: string): Promise<void>;
   get(key: string): Promise<string | null>;
+  /** Set a TTL (seconds) on a key (Redis EXPIRE). */
+  expire(key: string, seconds: number): Promise<void>;
 }
 
 /** Real Redis-backed store (Sentinel on-prem / ElastiCache on AWS via REDIS_URL). */
@@ -115,6 +130,9 @@ class RedisRosterStore implements RosterStore {
   async get(key: string): Promise<string | null> {
     return this.redis.get(key);
   }
+  async expire(key: string, seconds: number): Promise<void> {
+    await this.redis.expire(key, seconds);
+  }
 }
 
 /**
@@ -125,6 +143,8 @@ class RedisRosterStore implements RosterStore {
 class MemoryRosterStore implements RosterStore {
   private hashes = new Map<string, Map<string, string>>();
   private counters = new Map<string, number>();
+  /** key -> TTL seconds last set (memory store does not evict; exposed for tests). */
+  readonly ttls = new Map<string, number>();
 
   async hset(key: string, field: string, value: string): Promise<boolean> {
     let h = this.hashes.get(key);
@@ -155,6 +175,9 @@ class MemoryRosterStore implements RosterStore {
     const v = this.counters.get(key);
     return v === undefined ? null : String(v);
   }
+  async expire(key: string, seconds: number): Promise<void> {
+    this.ttls.set(key, seconds);
+  }
 }
 
 let _store: RosterStore | null = null;
@@ -183,7 +206,9 @@ export function setRosterStoreForTests(store: RosterStore | null): void {
  */
 export async function addToRoster(tenantId: string, locationId: string, entry: RosterEntry): Promise<void> {
   const store = getStore();
-  const isNewMember = await store.hset(ROSTER_KEY(tenantId, locationId), entry.passId, JSON.stringify(entry));
+  const rosterKey = ROSTER_KEY(tenantId, locationId);
+  const countKey = COUNT_KEY(tenantId, locationId);
+  const isNewMember = await store.hset(rosterKey, entry.passId, encryptPii(JSON.stringify(entry)));
   // Property 23: only adjust the counter when the hash actually gained a new
   // entry. A repeat addToRoster for a passId already on the roster (e.g. a
   // multiEntryRecurring pass re-checking in without an intervening
@@ -191,8 +216,12 @@ export async function addToRoster(tenantId: string, locationId: string, entry: R
   // occupant — incrementing here would desync the counter above the true
   // hash entry count.
   if (isNewMember) {
-    await store.incr(COUNT_KEY(tenantId, locationId));
+    await store.incr(countKey);
   }
+  // DEF-42: (re)arm the TTL on both keys on every add so the PII ages out if check-outs are missed.
+  const ttl = rosterTtlSeconds();
+  await store.expire(rosterKey, ttl);
+  await store.expire(countKey, ttl);
 }
 
 /**
@@ -225,7 +254,8 @@ export async function getFullRoster(tenantId: string, locationId: string): Promi
   const entries: RosterEntry[] = [];
   for (const [field, value] of Object.entries(all)) {
     try {
-      entries.push(JSON.parse(value) as RosterEntry);
+      // decryptPii passes legacy pre-DEF-42 plaintext JSON through unchanged.
+      entries.push(JSON.parse(decryptPii(value)) as RosterEntry);
     } catch {
       // One corrupt entry must not take down the whole emergency roster. Never log the raw value (may hold PII).
       log.warn({ tenantId, locationId, field }, "evacuation roster: skipped corrupt entry");

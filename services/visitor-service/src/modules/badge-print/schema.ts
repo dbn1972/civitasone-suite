@@ -11,6 +11,7 @@
  *
  * Requirements validated: 4.1, 4.6, 5.1, 5.10
  */
+import { encryptedText } from "../../shared/pii-crypto.js";
 import {
   pgSchema,
   uuid,
@@ -57,7 +58,8 @@ export const printJobs = visitorSchema.table("print_jobs", {
   // status: queued | in_progress | completed | failed
   priority:        varchar("priority", { length: 12 }).notNull().default("standard"),
   // priority: standard | high
-  renderedPayload: text("rendered_payload"),        // Final ZPL/ESC·POS (null until rendered)
+  // DEF-42: rendered badge embeds visitor name + QR JWT -> sealed at rest (enc:v2 via encryptedText).
+  renderedPayload: encryptedText("rendered_payload"), // Final ZPL/ESC·POS (null until rendered)
   retryCount:      integer("retry_count").notNull().default(0),
   nextRetryAt:     timestamp("next_retry_at", { withTimezone: true }),
   completedAt:     timestamp("completed_at", { withTimezone: true }),
