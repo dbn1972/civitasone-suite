@@ -16,7 +16,7 @@ describe("DEF-38: dev-login excluded from production bundles (source-structure g
     expect(route).not.toMatch(/createHmac|civitasone-dev|demo\.gov\.in|alg: "HS256"/);
   });
   it("the dynamic import of ./handler sits INSIDE the NODE_ENV !== production branch, and only there", () => {
-    const m = route.match(/if \(process\.env\.NODE_ENV !== "production"\) \{([\s\S]*?)\n  \}/);
+    const m = route.match(/if \(process\.env\.NODE_ENV !== "production"\) \{([\s\S]*?)\n {2}\}/);
     expect(m).not.toBeNull();
     expect(m![1]).toContain('await import("./handler")');
     expect(route.split('import("./handler")').length - 1).toBe(1);
