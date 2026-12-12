@@ -628,7 +628,7 @@ describe("versions routes", () => {
     expect(body.status).toBe("accepted");
   });
 
-  it("POST /v1/knowledge/documents/:docId/versions rejects missing s3Key", async () => {
+  it("POST /v1/knowledge/documents/:docId/versions needs no s3Key (server-generated, DEF-46)", async () => {
     const app = await buildApp();
     const res = await app.inject({
       method: "POST",
@@ -640,7 +640,7 @@ describe("versions routes", () => {
       body: JSON.stringify({ changeNote: "No key" }),
     });
     await app.close();
-    expect([400, 500]).toContain(res.statusCode);
+    expect(res.statusCode).toBe(202);
   });
 
   it("POST /v1/knowledge/documents/:docId/versions/:versionId/restore returns 202 accepted", async () => {
