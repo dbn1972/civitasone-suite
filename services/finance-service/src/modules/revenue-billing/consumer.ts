@@ -18,7 +18,7 @@ import { COMMANDS, CONSUMED_EVENTS } from "../../topics.js";
 import { pino } from "pino";
 import { todayIST } from "../../shared/ist-date.js";
 import { loadSettingsTx } from "../approvals/repo.js";
-import { clearAccruedTx } from "../revenue-gl/receivable-ledger.js";
+import { applyReceiptTx } from "../revenue-gl/receivable-ledger.js";
 import { receiptLines } from "../revenue-gl/posting.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -64,9 +64,14 @@ export function registerRevenueBillingConsumers(queue: Queue): void {
       const accrual = (p.demandId || p.assesseeId)
         ? (await loadSettingsTx(tx as unknown as Parameters<typeof loadSettingsTx>[0], msg.tenantId)).accountingBasis === "accrual"
         : false;
-      const cleared = accrual
-        ? await clearAccruedTx(tx as unknown as Parameters<typeof clearAccruedTx>[0], msg.tenantId, { amount, demandId: p.demandId, assesseeId: p.assesseeId })
-        : 0n;
+      // A receipt that names a demand finance has no accrual row for YET (revenue.demand.raised travels on another topic and
+      // can lose the race) is parked: it credits 1300, never income, and the accrual nets it when it lands -- otherwise the
+      // accrual would count the same revenue a second time and leave the receivable open forever. Replays under a new
+      // messageId are keyed on receiptId and clear nothing twice.
+      const applied = accrual
+        ? await applyReceiptTx(tx as unknown as Parameters<typeof applyReceiptTx>[0], msg.tenantId, { receiptId: p.receiptId, amount, demandId: p.demandId, assesseeId: p.assesseeId })
+        : { cleared: 0n, parked: 0n };
+      const cleared = applied.cleared + applied.parked;
       const lines = receiptLines(amount, cleared, p.headId ?? REVENUE_INCOME, p.receiptId).map((l) => ({
         accountCode: l.accountCode, debitMinor: BigInt(l.debitMinor).toString(), creditMinor: BigInt(l.creditMinor).toString(), narration: l.narration,
       }));

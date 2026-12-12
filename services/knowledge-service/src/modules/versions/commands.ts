@@ -12,6 +12,8 @@ const RESOURCE = "document-version";
 
 export async function versionCreate(ctx: RequestContext, body: CreateVersionBody): Promise<Accepted> {
   const id = randomUUID();
+  // DEF-46: server-generated, tenant/document/version-scoped key; never taken from the request.
+  const s3Key = `knowledge/${ctx.tenantId}/${body.documentId}/${id}`;
   const nextVersionNo = (await repo.getLatestVersionNo(ctx.tenantId, body.documentId)) + 1;
 
   const projected: DocumentVersionView = {
@@ -19,7 +21,7 @@ export async function versionCreate(ctx: RequestContext, body: CreateVersionBody
     tenantId: ctx.tenantId,
     documentId: body.documentId,
     versionNo: nextVersionNo,
-    s3Key: body.s3Key,
+    s3Key,
     sizeBytes: body.sizeBytes ?? null,
     changeNote: body.changeNote ?? "",
     createdBy: ctx.actorId,
