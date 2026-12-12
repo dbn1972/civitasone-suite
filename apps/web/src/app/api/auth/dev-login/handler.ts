@@ -4,8 +4,8 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { isDevLoginEnabled, assertDevLoginConfig } from "@/lib/auth/env";
 
-// DEF-38: this module holds the HS256 mint + demo personas. It is loaded ONLY via the
-// build-time-guarded dynamic import in ./route.ts, so production builds never bundle it.
+// DEF-38: DEV-ONLY. HS256 mint + demo personas. Reached only via the dynamic import inside the
+// NODE_ENV !== "production" branch of ./route.ts, so it is excluded from production bundles.
 
 const TENANT = process.env.DEMO_TENANT_ID ?? "00000000-0000-0000-0000-000000000001";
 // Second demo tenant — used by the cross-department / consent-exchange persona.
