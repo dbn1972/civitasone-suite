@@ -40,6 +40,7 @@ import { quotaRoutes } from "./modules/channels/quota-routes.js";
 import { conversationRoutes } from "./modules/conversations/routes.js";
 import { reviewQueueRoutes } from "./modules/inbox/review-queue-routes.js";
 import { attachmentRoutes } from "./modules/attachments/routes.js";
+import { receiptRoutes } from "./modules/receipts/routes.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -122,6 +123,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(reviewQueueRoutes);
   // CH-19: attachment upload/download with MIME validation + malware scan
   await app.register(attachmentRoutes);
+  // DEF-77 (G-08): provider delivery-receipt ingestion.
+  await app.register(receiptRoutes);
 
   return app;
 }

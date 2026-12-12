@@ -172,3 +172,46 @@ export const encryptedText = customType<{ data: string; driverData: string }>({
     return decryptPii(value);
   },
 });
+
+/**
+ * DEF-41: Drizzle `jsonb` column whose whole value is sealed at rest. The JSON document is serialised and
+ * wrapped in an enc:v2 envelope; the column then holds a JSON *string scalar* ("enc:v2:..."), which keeps the
+ * column type `jsonb` (no table rewrite, existing rows stay valid). Used for columns that carry rendered message
+ * content (subject, body, merge variables) as a JSON document.
+ *
+ * Reads accept every historical shape so legacy rows keep working until the retention purge removes them:
+ *   - a parsed object/array (legacy plaintext jsonb),
+ *   - a raw JSON-text string (driver without jsonb parsing),
+ *   - the sealed envelope, bare or as a JSON string scalar.
+ */
+export function sealJson(value: unknown): string {
+  return JSON.stringify(encryptPii(JSON.stringify(value)));
+}
+
+export function unsealJson(stored: unknown): unknown {
+  let x: unknown = stored;
+  if (typeof x === "string") {
+    if (isEncrypted(x)) return JSON.parse(decryptPii(x));
+    try {
+      x = JSON.parse(x);
+    } catch {
+      return x;
+    }
+    if (typeof x === "string" && isEncrypted(x)) return JSON.parse(decryptPii(x));
+  }
+  return x;
+}
+
+export function encryptedJsonb<T>(name: string) {
+  return customType<{ data: T; driverData: string }>({
+    dataType() {
+      return "jsonb";
+    },
+    toDriver(value: T): string {
+      return sealJson(value);
+    },
+    fromDriver(value: unknown): T {
+      return unsealJson(value) as T;
+    },
+  })(name);
+}

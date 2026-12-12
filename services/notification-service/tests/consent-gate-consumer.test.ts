@@ -17,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { randomUUID } from "node:crypto";
 import { MemoryQueue } from "@civitasone/queue";
 import { sqlClient } from "../src/shared/db.js";
-import { encryptPii, blindIndex } from "../src/shared/pii-crypto.js";
+import { encryptPii, blindIndex, unsealJson } from "../src/shared/pii-crypto.js";
 import { emailAdapter, smsAdapter } from "../src/adapters/index.js";
 import {
   registerDeliveryConsumers,
@@ -245,7 +245,9 @@ describe("R1 gate (consumer) — DND window defers instead of sending", () => {
     expect(held).toHaveLength(1);
     expect(held[0]?.status).toBe("held");
     // The release must update the SAME delivery row, not create a second one.
-    expect(held[0]?.delivery_payload?.deliveryId).toBeTruthy();
+    // DEF-41: the payload is sealed at rest (enc:v2) — unseal the raw column to inspect it.
+    const heldPayload = unsealJson(held[0]?.delivery_payload) as { deliveryId?: string };
+    expect(heldPayload.deliveryId).toBeTruthy();
   });
 
   it("a DISABLED window does not hold the send", async () => {

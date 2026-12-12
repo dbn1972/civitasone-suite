@@ -37,7 +37,7 @@ export const inAppMessages = pushSchema.table("in_app_messages", {
   tenantId:   uuid("tenant_id").notNull(),
   userId:     uuid("user_id").notNull(),
   title:      varchar("title", { length: 200 }).notNull(),
-  body:       text("body").notNull(),
+  body:       encryptedText("body").notNull(), // DEF-41: sealed at rest (enc:v2)
   /** info | warning | action_required */
   severity:   varchar("severity", { length: 24 }).notNull().default("info"),
   actionUrl:  varchar("action_url", { length: 2048 }),

@@ -1,5 +1,7 @@
 import { pgSchema, uuid, varchar, boolean, integer, timestamp, jsonb, time } from "drizzle-orm/pg-core";
 
+import { encryptedJsonb } from "../../shared/pii-crypto.js";
+
 export const dndSchema = pgSchema("dnd");
 
 export const dndWindows = dndSchema.table("dnd_windows", {
@@ -22,7 +24,7 @@ export const heldNotifications = dndSchema.table("held_notifications", {
   id:              uuid("id").primaryKey().defaultRandom(),
   tenantId:        uuid("tenant_id").notNull(),
   userId:          uuid("user_id").notNull(),
-  deliveryPayload: jsonb("delivery_payload").notNull(),
+  deliveryPayload: encryptedJsonb<Record<string, unknown>>("delivery_payload").notNull(), // DEF-41: sealed at rest
   holdUntil:       timestamp("hold_until", { withTimezone: true }).notNull(),
   status:          varchar("status", { length: 24 }).notNull().default("held"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

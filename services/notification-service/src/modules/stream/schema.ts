@@ -1,4 +1,6 @@
-import { pgSchema, uuid, varchar, text, jsonb, integer, timestamp } from "drizzle-orm/pg-core";
+import { pgSchema, uuid, varchar, jsonb, integer, timestamp } from "drizzle-orm/pg-core";
+
+import { encryptedText } from "../../shared/pii-crypto.js";
 
 export const streamSchema = pgSchema("stream");
 
@@ -8,7 +10,7 @@ export const notifications = streamSchema.table("notifications", {
   userId:    uuid("user_id").notNull(),
   type:      varchar("type", { length: 64 }).notNull(),
   title:     varchar("title", { length: 256 }).notNull(),
-  body:      text("body").notNull().default(""),
+  body:      encryptedText("body").notNull().default(""), // DEF-41: sealed at rest (enc:v2)
   metadata:  jsonb("metadata").notNull().default({}),
   readAt:    timestamp("read_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

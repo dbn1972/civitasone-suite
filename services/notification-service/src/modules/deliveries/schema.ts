@@ -1,5 +1,5 @@
-import { pgSchema, uuid, varchar, text, integer, timestamp, jsonb } from "drizzle-orm/pg-core";
-import { encryptedText } from "../../shared/pii-crypto.js";
+import { pgSchema, uuid, varchar, text, integer, timestamp } from "drizzle-orm/pg-core";
+import { encryptedText, encryptedJsonb } from "../../shared/pii-crypto.js";
 
 /**
  * V4-G-07: the original send content a retry needs to reproduce the first
@@ -35,7 +35,12 @@ export const notificationDeliveries = deliveriesSchema.table("deliveries", {
   nextRetryAt:  timestamp("next_retry_at", { withTimezone: true }),
   errorDetail:  text("error_detail"),
   /** V4-G-07: original send content, set when a retry is scheduled. */
-  retryPayload: jsonb("retry_payload").$type<RetryPayload>(),
+  /** DEF-41: sealed at rest (enc:v2 envelope inside the jsonb) — carries subject/body/merge variables. */
+  retryPayload: encryptedJsonb<RetryPayload>("retry_payload"),
+  /** DEF-77 (G-08): the provider-assigned message id, when a receipt supplies one. */
+  providerMessageId: varchar("provider_message_id", { length: 128 }),
+  /** DEF-41: set when the retention sweep has scrubbed recipient + retry content from this row. */
+  purgedAt:     timestamp("purged_at", { withTimezone: true }),
   createdAt:  timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:  timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy:  uuid("created_by").notNull(),
@@ -46,4 +51,23 @@ export const notificationDeliveries = deliveriesSchema.table("deliveries", {
 export type DeliveryRow    = typeof notificationDeliveries.$inferSelect;
 export type DeliveryInsert = typeof notificationDeliveries.$inferInsert;
 
-export const deliveriesModuleSchema = { notificationDeliveries };
+/**
+ * DEF-77 (G-08): provider delivery receipts (Twilio / Meta / SES status callbacks). Append-only; the
+ * normalised outcome is also folded into `deliveries.status` (see modules/receipts).
+ */
+export const deliveryReceipts = deliveriesSchema.table("delivery_receipts", {
+  id:                uuid("id").primaryKey().defaultRandom(),
+  tenantId:          uuid("tenant_id").notNull(),
+  deliveryId:        uuid("delivery_id").notNull(),
+  provider:          varchar("provider", { length: 32 }).notNull(),
+  providerMessageId: varchar("provider_message_id", { length: 128 }),
+  /** Normalised: sent | delivered | read | failed. */
+  status:            varchar("status", { length: 16 }).notNull(),
+  /** The provider's own status word, verbatim. */
+  providerStatus:    varchar("provider_status", { length: 64 }).notNull(),
+  errorCode:         varchar("error_code", { length: 64 }),
+  occurredAt:        timestamp("occurred_at", { withTimezone: true }).notNull(),
+  createdAt:         timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const deliveriesModuleSchema = { notificationDeliveries, deliveryReceipts };
