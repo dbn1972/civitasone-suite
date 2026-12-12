@@ -33,6 +33,7 @@ import { registerInboxConsumers } from "./modules/inbox/consumer.js";
 import { registerConversationConsumers } from "./modules/conversations/consumer.js";
 import { registerDltConsumers } from "./modules/dlt/consumer.js";
 import { registerDpdpErasureConsumers } from "./modules/dpdp/consumer.js";
+import { startRetentionSweeper } from "./modules/retention/sweeper.js";
 
 const log = pino({ name: "notification-worker" });
 
@@ -97,6 +98,8 @@ const digestFlushSweeper = startDigestFlushSweeper(queue);
 const dndReleaseSweeper = startDndReleaseSweeper(queue);
 // CR-MKT-04: the ONLY component that performs DNS lookups. Route handlers never do.
 const domainAuthSweeper = startDomainAuthSweeper(queue);
+// DEF-41: retention purge of message content + recipients past NOTIFICATION_RETENTION_DAYS (default 90).
+const retentionSweeper = startRetentionSweeper();
 
 // G6.4: Partition maintenance — auto-create monthly partitions 3 months ahead.
 // Runs daily. Safe to call repeatedly (idempotent, IF NOT EXISTS guards).
@@ -125,6 +128,7 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(digestFlushSweeper);
   clearInterval(dndReleaseSweeper);
   clearInterval(domainAuthSweeper);
+  clearInterval(retentionSweeper);
   await queue.stop();
   await sqlClient.end();
   process.exit(0);

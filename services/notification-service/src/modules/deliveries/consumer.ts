@@ -31,6 +31,7 @@ import { deskFor } from "./role-recipients.js";
 import { fanOutToDesk } from "./role-fanout.js";
 import { checkQuota } from "../channels/quota-guard.js";
 import * as quotaRepo from "../channels/quota-repo.js";
+import { checkAndIncrementFrequency, getMaxPerContactPerDay } from "../frequency-cap/index.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -245,6 +246,24 @@ async function processSend(msg: CommandEnvelope<SendPayload>): Promise<void> {
     // preferred channel must not fall back onto a refused one.
     const consentedChannels = decision.channels;
 
+    // DEF-77 (G-06): per-contact daily frequency cap. Commercial (marketing / campaign) sends only —
+    // transactional traffic (OTPs, approvals, statutory notices) must never be throttled by a marketing
+    // cap. Counted once per message: a retry (retryCount > 0) was already counted on its first attempt, and
+    // a DND release (retryCount 0 + deliveryId) is counted here for the first time, after the hold.
+    // Contacts without a uuid identity cannot be keyed and are not capped.
+    if (marketing.required && retryCount === 0 && prefUserId) {
+      const capChannel = consentedChannels[0] ?? preferred;
+      const allowed = await checkAndIncrementFrequency(tx, msg.tenantId, prefUserId, capChannel);
+      if (!allowed) {
+        await recordFrequencyCap(tx, msg, {
+          deliveryId, hasExistingDelivery: Boolean(p.deliveryId),
+          templateId: effectiveTemplateId, recipient: effectiveRecipient, recipientId,
+          channel: capChannel, retryCount,
+        });
+        return;
+      }
+    }
+
     if (!p.deliveryId) {
       await repo.insertDelivery(tx, {
         id: deliveryId, tenantId: msg.tenantId, templateId: effectiveTemplateId,
@@ -429,6 +448,39 @@ async function recordGateSkip(
     payload: {
       service: "notification", action: "send", resourceType: "delivery", resourceId: ctx.deliveryId,
       outcome: "skipped", channel: ctx.channel, reason: ctx.reason,
+      recipient: maskRecipient(ctx.recipient),
+    },
+  });
+}
+
+/**
+ * DEF-77: over the per-contact daily cap — terminal `skipped` (suppressed, not retried; a retry would just
+ * burn the same cap), with an audit record. Mirrors recordGateSkip minus the consent-blocked event, which
+ * would misreport a cap as a consent refusal.
+ */
+async function recordFrequencyCap(
+  tx: Tx,
+  msg: CommandEnvelope<SendPayload>,
+  ctx: GateContext,
+): Promise<void> {
+  if (!ctx.hasExistingDelivery) {
+    await repo.insertDelivery(tx, {
+      id: ctx.deliveryId, tenantId: msg.tenantId, templateId: ctx.templateId,
+      recipient: ctx.recipient, recipientId: ctx.recipientId, channel: ctx.channel,
+      status: "skipped", retryCount: ctx.retryCount,
+      createdBy: msg.actorId, updatedBy: msg.actorId, version: 1,
+    });
+  } else {
+    await repo.updateDeliveryStatus(tx, ctx.deliveryId, "skipped", msg.actorId, ctx.retryCount + 1);
+  }
+  await mirrorCampaignOutcome(tx, msg, ctx.recipientId, "skipped", ctx.deliveryId);
+  await enqueue(tx as Parameters<typeof enqueue>[0], {
+    topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC, tenantId: msg.tenantId,
+    actorId: msg.actorId, correlationId: msg.correlationId,
+    payload: {
+      service: "notification", action: "send", resourceType: "delivery", resourceId: ctx.deliveryId,
+      outcome: "skipped", channel: ctx.channel, reason: "frequency_capped",
+      maxPerContactPerDay: getMaxPerContactPerDay(),
       recipient: maskRecipient(ctx.recipient),
     },
   });
