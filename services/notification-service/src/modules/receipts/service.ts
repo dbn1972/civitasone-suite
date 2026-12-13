@@ -45,6 +45,20 @@ export async function recordDeliveryReceipt(
     const delivery = rows[0];
     if (!delivery) return { result: "unknown_delivery" } as const;
 
+    // The UNIQUE key includes occurred_at, so a replay with no caller-supplied `occurredAt` (defaulted to now())
+    // would never collide. Without a provider timestamp, dedupe on delivery + provider status (+ provider
+    // message id when supplied) instead of relying on occurred_at.
+    if (!input.occurredAt) {
+      const providerStatus = input.providerStatus.trim().toLowerCase().slice(0, 64);
+      const prior = await tx.select({ id: deliveryReceipts.id }).from(deliveryReceipts).where(and(
+        eq(deliveryReceipts.tenantId, ctx.tenantId),
+        eq(deliveryReceipts.deliveryId, delivery.id),
+        eq(deliveryReceipts.providerStatus, providerStatus),
+        input.providerMessageId ? eq(deliveryReceipts.providerMessageId, input.providerMessageId) : undefined,
+      )).limit(1);
+      if (prior.length > 0) return { result: "duplicate", deliveryId: delivery.id } as const;
+    }
+
     const inserted = await tx.insert(deliveryReceipts).values({
       tenantId: ctx.tenantId,
       deliveryId: delivery.id,

@@ -246,24 +246,6 @@ async function processSend(msg: CommandEnvelope<SendPayload>): Promise<void> {
     // preferred channel must not fall back onto a refused one.
     const consentedChannels = decision.channels;
 
-    // DEF-77 (G-06): per-contact daily frequency cap. Commercial (marketing / campaign) sends only —
-    // transactional traffic (OTPs, approvals, statutory notices) must never be throttled by a marketing
-    // cap. Counted once per message: a retry (retryCount > 0) was already counted on its first attempt, and
-    // a DND release (retryCount 0 + deliveryId) is counted here for the first time, after the hold.
-    // Contacts without a uuid identity cannot be keyed and are not capped.
-    if (marketing.required && retryCount === 0 && prefUserId) {
-      const capChannel = consentedChannels[0] ?? preferred;
-      const allowed = await checkAndIncrementFrequency(tx, msg.tenantId, prefUserId, capChannel);
-      if (!allowed) {
-        await recordFrequencyCap(tx, msg, {
-          deliveryId, hasExistingDelivery: Boolean(p.deliveryId),
-          templateId: effectiveTemplateId, recipient: effectiveRecipient, recipientId,
-          channel: capChannel, retryCount,
-        });
-        return;
-      }
-    }
-
     if (!p.deliveryId) {
       await repo.insertDelivery(tx, {
         id: deliveryId, tenantId: msg.tenantId, templateId: effectiveTemplateId,
@@ -309,6 +291,25 @@ async function processSend(msg: CommandEnvelope<SendPayload>): Promise<void> {
         },
       });
       return;
+    }
+
+    // DEF-77 (G-06): per-contact daily frequency cap. Commercial (marketing / campaign) sends only —
+    // transactional traffic (OTPs, approvals, statutory notices) must never be throttled by a marketing
+    // cap. Counted once per message, and only AFTER the DLT and quota checks pass (a send rejected for DLT/quota never
+    // consumed the contact's allowance): a retry (retryCount > 0) was already counted on its first attempt, and
+    // a DND release (retryCount 0 + deliveryId) is counted here for the first time, after the hold.
+    // Contacts without a uuid identity cannot be keyed and are not capped.
+    if (marketing.required && retryCount === 0 && prefUserId) {
+      const capChannel = sendChannel;
+      const allowed = await checkAndIncrementFrequency(tx, msg.tenantId, prefUserId, capChannel);
+      if (!allowed) {
+        await recordFrequencyCap(tx, msg, {
+          deliveryId, hasExistingDelivery: true, // row already written as `sending` above
+          templateId: effectiveTemplateId, recipient: effectiveRecipient, recipientId,
+          channel: capChannel, retryCount,
+        });
+        return;
+      }
     }
 
     const sendResult = await sendWithFallback(consentedChannels, {

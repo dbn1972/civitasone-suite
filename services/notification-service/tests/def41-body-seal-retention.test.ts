@@ -12,6 +12,7 @@ import { db, sqlClient } from "../src/shared/db.js";
 import { notificationDeliveries } from "../src/modules/deliveries/schema.js";
 import { heldNotifications } from "../src/modules/dnd/schema.js";
 import { inAppMessages } from "../src/modules/push/schema.js";
+import { notifications as streamNotifications } from "../src/modules/stream/schema.js";
 import { sealJson, unsealJson, isEncrypted } from "../src/shared/pii-crypto.js";
 import { purgeExpired, getRetentionDays, DEFAULT_RETENTION_DAYS } from "../src/modules/retention/purge.js";
 
@@ -124,6 +125,21 @@ describe("DEF-41 — message content is sealed at rest", () => {
       VALUES (${legacy}, ${TENANT}, ${USER}, 'Old', 'legacy plaintext in-app body', ${ACTOR}, ${ACTOR})`);
     const rows = await asT((tx) => tx.select().from(inAppMessages).where(eq(inAppMessages.id, legacy)));
     expect(rows[0]?.body).toBe("legacy plaintext in-app body");
+  });
+
+  it("stream.notifications.body is enc:v2 at the RAW row (no plaintext) and reads back transparently", async () => {
+    const id = randomUUID();
+    await asT((tx) => tx.insert(streamNotifications).values({
+      id, tenantId: TENANT, userId: USER, type: "info", title: "Notice", body: SECRET_BODY, createdBy: ACTOR,
+    }));
+    const raw = await sqlAsTenant((sql) => sql`SELECT body FROM stream.notifications WHERE id = ${id}`);
+    const stored = String((raw[0] as { body: string }).body);
+    expect(stored.startsWith("enc:v2:")).toBe(true);
+    expect(stored).not.toContain("482913");
+    expect(stored).not.toContain("Asha");
+
+    const rows = await asT((tx) => tx.select().from(streamNotifications).where(eq(streamNotifications.id, id)));
+    expect(rows[0]?.body).toBe(SECRET_BODY);
   });
 });
 
