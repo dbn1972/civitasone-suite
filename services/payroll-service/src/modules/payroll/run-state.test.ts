@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   RUN_TRANSITIONS, runActionDenial, runAcceptsComputation, assertRunStatusTransition, DomainError,
   RUN_NOT_READY_FOR_APPROVAL, RUN_ALREADY_APPROVED, RUN_NOT_READY_FOR_DISBURSEMENT, RUN_ALREADY_DISBURSED, RUN_NOT_REVERTIBLE,
@@ -110,8 +113,23 @@ describe("runAcceptsComputation", () => {
 });
 
 describe("DEF-51: cancelled is reachable, terminal, and the FSM matches the DB CHECK", () => {
-  // The states migration 0174 leaves in payroll_runs_status_check_extended.
-  const CHECK_STATES = ["draft", "processing", "computed", "approved", "disbursed", "failed", "cancelled"];
+  // Derived from the migrations (not hard-coded): the IN (...) list of the
+  // LATEST migration that (re)adds payroll_runs_status_check_extended, so this
+  // test fails if the FSM and the DB CHECK diverge.
+  const CHECK_STATES = ((): string[] => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "../../../migrations");
+    const re = /ADD CONSTRAINT payroll_runs_status_check_extended\s+CHECK\s*\(\s*status\s+IN\s*\(([^)]*)\)/i;
+    const latest = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()
+      .reverse().map((f) => readFileSync(join(dir, f), "utf8").replace(/--[^\n]*/g, ""))
+      .find((sql) => re.test(sql));
+    if (!latest) throw new Error("no migration defines payroll_runs_status_check_extended");
+    return [...latest.match(re)![1]!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+  })();
+
+  it("parsed the CHECK state list from the migrations", () => {
+    expect(CHECK_STATES.length).toBeGreaterThanOrEqual(7);
+    expect(CHECK_STATES).toContain("cancelled");
+  });
 
   it("the FSM covers exactly the states the CHECK allows (no 'paid')", () => {
     expect(Object.keys(RUN_TRANSITIONS).sort()).toEqual([...CHECK_STATES].sort());
