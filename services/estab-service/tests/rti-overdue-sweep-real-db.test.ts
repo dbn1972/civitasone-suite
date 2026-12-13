@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { sqlClient } from "../src/shared/db.js";
-import { sweepOverdueRti } from "../src/modules/legal/sweep.js";
+import { sweepOverdueRti, istDateString } from "../src/modules/legal/sweep.js";
 import { EVENTS } from "../src/topics.js";
 
 const TENANT = randomUUID();
@@ -96,5 +96,17 @@ describe("RTI overdue sweep (DEF-59)", () => {
     expect(payload).toMatchObject({ rtiId: id, rtiNo: "RTI-PAYLOAD-1", cpioRef: CPIO, daysOverdue: 10 });
     expect(String(payload.deadline)).toContain("2026-12-02");
     expect(status).toBe("pending");
+  });
+
+  it("uses the IST calendar date: a deadline day is still in time until IST midnight (18:30 UTC)", async () => {
+    expect(istDateString(new Date("2026-12-12T18:29:59Z"))).toBe("2026-12-12");
+    expect(istDateString(new Date("2026-12-12T18:30:00Z"))).toBe("2026-12-13");
+    const id = await seedRti(TENANT, "RTI-IST-BOUNDARY", "2026-12-12");
+    // 23:30 IST on 12 Dec (18:00 UTC): deadline day not yet passed.
+    await sweepOverdueRti(new Date("2026-12-12T18:00:00Z"));
+    expect(await overdueEventsFor(TENANT, id)).toBe(0);
+    // 00:30 IST on 13 Dec (19:00 UTC, still 12 Dec in UTC): now overdue.
+    await sweepOverdueRti(new Date("2026-12-12T19:00:00Z"));
+    expect(await overdueEventsFor(TENANT, id)).toBe(1);
   });
 });

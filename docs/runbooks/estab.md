@@ -236,22 +236,25 @@ curl -X POST http://estab-worker:3010/ops/dlq/redrive \
 **Commands:**
 
 ```bash
-# Check overdue RTI applications
+# Check overdue RTI requests (pending, not yet alerted, deadline is an IST calendar date).
+# RLS applies: set the tenant (or app.platform_bypass) in the session first.
 psql civitas_estab -c "
-  SELECT id, tenant_id, filed_at, due_date, status
-  FROM estab.rti_applications
-  WHERE status = 'pending' AND due_date < NOW()
-  ORDER BY due_date LIMIT 20;
+  SELECT id, tenant_id, rti_no, deadline, status, overdue_notified_at
+  FROM legal.estab_rti_requests
+  WHERE status = 'pending' AND deadline < (now() AT TIME ZONE 'Asia/Kolkata')::date
+  ORDER BY deadline LIMIT 20;
 "
 
-# Check RTI sweep job status
-curl -s http://estab-worker:3010/ops/heartbeat | jq '.scheduledJobs.rtiSweep'
+# Check the sweep is running (hourly in the estab worker; ESTAB_RTI_SWEEP_MS overrides)
+docker logs civitasone-estab-worker --since=2h 2>&1 | grep "rti overdue sweep" | tail -10
+# No ops endpoint exists: the sweep self-runs 30s after worker boot, then every interval.
+# To force a pass, restart the estab worker.
 
-# Check if sweep worker is running
-docker logs civitasone-estab-worker --since=2h 2>&1 | grep "rti.*sweep" | tail -10
-
-# Force RTI SLA check
-curl -X POST http://estab:3010/ops/rti-sweep-now
+# Check estab.rti.overdue events were enqueued for the alerted requests
+psql civitas_estab -c "
+  SELECT tenant_id, payload->>'rtiNo' AS rti_no, payload->>'daysOverdue' AS days_overdue
+  FROM _outbox.messages WHERE topic = 'estab.rti.overdue' LIMIT 20;
+"
 
 # Check notification was sent for overdue RTIs
 curl -s "http://notification:3006/ops/metrics" | grep "rti_overdue"
