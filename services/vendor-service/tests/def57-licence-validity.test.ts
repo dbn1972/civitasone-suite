@@ -5,7 +5,7 @@
  *   (b) issuance always sets the expiry (configured validity when omitted);
  *   (c) issuance / renewal are BLOCKED until the TVC decision is approved.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ import { registerLicenceConsumers } from "../src/modules/licences/consumer.js";
 import { registerLifecycleConsumers } from "../src/modules/lifecycle/consumer.js";
 import * as lifecycleCommands from "../src/modules/lifecycle/commands.js";
 import * as licenceCommands from "../src/modules/licences/commands.js";
+import * as licenceRepo from "../src/modules/licences/repo.js";
 import { addMonthsUtc, computeValidUntil, renewedValidUntil } from "../src/modules/licences/domain.js";
 import { committeeDecisionOf } from "../src/modules/committee/domain.js";
 import { hdr, drainQueue, waitFor, TENANT_A, ACTOR_A, confirmFeePaid } from "./support.js";
@@ -180,6 +181,18 @@ describe("DEF-57(b) — issuance sets the expiry", () => {
     const id = await issueAndWait(regId, { validFrom: "2026-05-01T00:00:00.000Z", validUntil });
     expect(new Date((await getLicence(id)).validUntil!).toISOString()).toBe(validUntil);
   });
+  it("the consumer refuses a command with validUntil not after validFrom published around the route", async () => {
+    const { regId } = await registration("approve");
+    const ctx = { tenantId: TENANT_A, actorId: ACTOR_A, correlationId: randomUUID() } as never;
+    const from = "2026-05-01T00:00:00.000Z";
+    // validUntil before validFrom, then validUntil equal to validFrom (must be STRICTLY after).
+    await licenceCommands.issueLicence(ctx, regId, "Zone 1", "S-1", from, "2026-04-01T00:00:00.000Z");
+    await drainQueue();
+    expect(await licenceCount(regId)).toBe(0);
+    await licenceCommands.issueLicence(ctx, regId, "Zone 1", "S-1", from, from);
+    await drainQueue();
+    expect(await licenceCount(regId)).toBe(0);
+  });
 });
 
 describe("DEF-57(c) — committee decision is binding on issuance", () => {
@@ -314,6 +327,42 @@ describe("DEF-57(a) — renewal extends the licence (MUN-05)", () => {
     );
     await drainQueue();
     expect((await getLicence(licId)).validUntil).toBe(before.validUntil);
+  });
+
+  it("rolls the renewal decision back when the licence was cancelled after the consumer read it", async () => {
+    const { regId } = await registration("approve");
+    const licId = await issueAndWait(regId);
+    const before = await getLicence(licId);
+    const renewal = await renewalOf(licId);
+
+    // The licence is cancelled between the consumer's pre-transaction read and its
+    // transaction: serve the consumer the stale (still active) row while the DB says cancelled.
+    const stale = await licenceRepo.findById(licId, TENANT_A);
+    await sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      await tx`UPDATE vendor.vendor_licences SET status = 'cancelled' WHERE id = ${licId}`;
+    });
+    const spy = vi.spyOn(licenceRepo, "findById").mockResolvedValue(stale);
+    try {
+      await lifecycleCommands.decideLifecycleRequest(
+        { tenantId: TENANT_A, actorId: ACTOR_A, correlationId: randomUUID() } as never,
+        renewal.id,
+        "approved",
+      );
+      await drainQueue();
+    } finally {
+      spy.mockRestore();
+    }
+
+    // extendValidity matched no active row -> the whole transaction rolled back.
+    const after = await getLicence(licId);
+    expect(after.status).toBe("cancelled");
+    expect(after.validUntil).toBe(before.validUntil);
+    const req = (await app.inject({ method: "GET", url: `/v1/vendor/lifecycle?licenceId=${licId}`, headers: hdr() })).json().data.find(
+      (r: { id: string }) => r.id === renewal.id,
+    );
+    expect(req.status).not.toBe("approved");
+    expect(req.newValidUntil).toBeNull();
   });
 });
 
