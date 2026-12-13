@@ -1,3 +1,16 @@
+---
+title: "Runbook: estab-service"
+doc_type: runbook
+status: draft
+owner: Estab Domain Owner
+segments: []
+version: 0.1.0
+last_updated: 2026-12-13
+grounded_in:
+  - services/estab-service/src/modules/legal/sweep.ts
+  - services/estab-service/src/modules/legal/schema.ts
+---
+
 # Runbook: estab-service
 
 > **Tier 1** | SLO: 99.9% availability, p95 read < 500 ms, command commit < 5s, zero hash-chain breaks  
