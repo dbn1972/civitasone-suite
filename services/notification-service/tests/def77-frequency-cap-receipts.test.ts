@@ -196,6 +196,16 @@ describe("DEF-77 (G-08) — provider callbacks update the delivery receipt", () 
     expect(receipts).toHaveLength(2);
   });
 
+  it("replays are idempotent even when the relay omits occurredAt (dedupe on delivery + provider status + message id)", async () => {
+    const body = { provider: "twilio", providerStatus: "read", deliveryId, providerMessageId: "SM555" };
+    const r1 = await post(body);
+    expect(r1.json()).toMatchObject({ result: "applied", status: "read" });
+    const replay = await post(body);
+    expect(replay.json()).toMatchObject({ result: "duplicate" });
+    const receipts = await sqlAsTenant((sql) => sql`SELECT 1 FROM deliveries.delivery_receipts WHERE delivery_id = ${deliveryId}`);
+    expect(receipts).toHaveLength(1);
+  });
+
   it("resolves the delivery by providerMessageId once a receipt has supplied it", async () => {
     await post({ provider: "twilio", providerStatus: "sent", deliveryId, providerMessageId: "SM777" });
     const res = await post({ provider: "twilio", providerStatus: "undelivered", providerMessageId: "SM777" });
