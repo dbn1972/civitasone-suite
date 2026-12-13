@@ -7,10 +7,19 @@ import { db, sqlClient } from "../../shared/db.js";
 import { enqueue } from "../../shared/outbox.js";
 import { EVENTS } from "../../topics.js";
 import { estabRtiRequests } from "./schema.js";
-import { toDateString } from "./domain.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 const DAY_MS = 86_400_000;
+
+type SweepLog = { error: (o: unknown, m: string) => void };
+
+/**
+ * Calendar date (YYYY-MM-DD) of `d` in Asia/Kolkata. RTI deadlines are Indian local dates, so the overdue
+ * boundary rolls at IST midnight (18:30 UTC), not UTC midnight (which lagged alerts by ~5.5h).
+ */
+export function istDateString(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
 
 /**
  * DEF-59 / UAT EST-08, CIT-06: RTI overdue sweep.
@@ -83,15 +92,17 @@ async function sweepTenant(tenantId: string, now: Date, today: string): Promise<
 /** One sweep pass over every tenant. One tenant failing must not stop the others; the next pass retries it. */
 export async function sweepOverdueRti(
   now: Date = new Date(),
+  log: SweepLog = { error: () => undefined },
 ): Promise<{ emitted: number; failedTenants: number }> {
-  const today = toDateString(now);
+  const today = istDateString(now);
   let emitted = 0;
   let failedTenants = 0;
   for (const tenantId of await tenantsWithOverdueRti(today)) {
     try {
       emitted += await runWithTenant(tenantId, () => sweepTenant(tenantId, now, today));
-    } catch {
+    } catch (err) {
       failedTenants++;
+      log.error({ tenantId, err }, "rti overdue sweep: tenant failed");
     }
   }
   return { emitted, failedTenants };
@@ -99,14 +110,14 @@ export async function sweepOverdueRti(
 
 /** Interval timer (same pattern as billing startDunningSweep). Default hourly; ESTAB_RTI_SWEEP_MS overrides. */
 export function startRtiOverdueSweep(
-  log: { error: (o: unknown, m: string) => void },
+  log: SweepLog,
   intervalMs = Number(process.env.ESTAB_RTI_SWEEP_MS ?? 3_600_000),
 ): NodeJS.Timeout {
   let running = false;
   const tick = (): void => {
     if (running) return;
     running = true;
-    void sweepOverdueRti()
+    void sweepOverdueRti(new Date(), log)
       .then((r) => { if (r.failedTenants > 0) log.error({ failedTenants: r.failedTenants }, "rti overdue sweep: tenant(s) failed"); })
       .catch((err) => log.error({ err }, "rti overdue sweep failed"))
       .finally(() => { running = false; });
