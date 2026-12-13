@@ -14,7 +14,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { queue } from "../src/shared/infra.js";
 import { db, sqlClient } from "../src/shared/db.js";
-import { outboxMessages } from "../src/shared/outbox.js";
+import { outboxMessages, processed } from "../src/shared/outbox.js";
 import { tenants, tenantConfigs } from "../src/modules/tenant/schema.js";
 import { registerTenantConfigConsumers } from "../src/modules/tenant-extensions/consumer.js";
 import { COMMANDS } from "../src/topics.js";
@@ -111,10 +111,19 @@ describe("DEF-55 consumer applies idempotently and audits", () => {
     const before = (await audits()).length;
     // an out-of-band change that a double-apply would clobber
     await runWithTenant(T, () => db.transaction((tx) => tx.update(tenantConfigs).set({ billing: { seats: 99 } }).where(eq(tenantConfigs.tenantId, T))));
-    // redeliver the identical message (same messageId)
-    await queue.publish(COMMANDS.tenantConfigPatch, publish.mock.calls[0]![1] as never);
-    await queue.drain();
+    // Redeliver the identical message straight to the consumer handler. Going through queue.publish would
+    // be vacuous: the in-process MemoryQueue dedupes by messageId BEFORE the handler runs, so markProcessed
+    // would never be reached. Capture the registered handler and invoke it directly, twice.
+    const handlers = new Map<string, (m: never) => Promise<void>>();
+    registerTenantConfigConsumers({ subscribe: (topic: string, h: (m: never) => Promise<void>) => { handlers.set(topic, h); } } as never);
+    const handler = handlers.get(COMMANDS.tenantConfigPatch)!;
+    expect(handler).toBeTypeOf("function");
+    const original = publish.mock.calls[0]![1] as never;
+    await handler(original);
+    await handler(original);
     expect(msg.messageId).toBeTruthy();
+    // markProcessed already holds this messageId (recorded by the first, queue-driven delivery)
+    expect(await db.select().from(processed).where(eq(processed.messageId, msg.messageId))).toHaveLength(1);
     const [row] = await configRows();
     expect(row!.billing).toEqual({ seats: 99 });
     expect((await audits()).length).toBe(before);
