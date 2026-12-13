@@ -354,10 +354,15 @@ describe("DEF-57(a) — renewal extends the licence (MUN-05)", () => {
       spy.mockRestore();
     }
 
-    // extendValidity matched no active row -> the whole transaction rolled back.
-    const after = await getLicence(licId);
-    expect(after.status).toBe("cancelled");
-    expect(after.validUntil).toBe(before.validUntil);
+    // The consumer THROWS ("licence is no longer active") so the whole transaction rolls back;
+    // MemoryQueue logs that as queue_consumer_error and does not rethrow, so assert the end
+    // state. Read the DB directly: GET /licences/:id is served from the (now stale) cache.
+    const [row] = await sqlClient.begin(async (tx) => {
+      await tx`SELECT set_config('app.tenant_id', ${TENANT_A}, true)`;
+      return tx`SELECT status, valid_until FROM vendor.vendor_licences WHERE id = ${licId}`;
+    });
+    expect(row.status).toBe("cancelled");
+    expect(new Date(row.valid_until).toISOString()).toBe(new Date(before.validUntil!).toISOString());
     const req = (await app.inject({ method: "GET", url: `/v1/vendor/lifecycle?licenceId=${licId}`, headers: hdr() })).json().data.find(
       (r: { id: string }) => r.id === renewal.id,
     );
