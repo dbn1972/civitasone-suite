@@ -5,7 +5,7 @@
  * (tenant).
  *   - Refused (409 RUNS_OPEN) while any run of the period is still draft /
  *     processing / computed: only final runs count.
- *   - Only APPROVED / DISBURSED / PAID runs are summed (failed / cancelled
+ *   - Only APPROVED / DISBURSED runs are summed (failed / cancelled
  *     ignored): the shortfall is max(0, minimum - admin accrued by them).
  *   - Append-only: each close records the approved run set it saw
  *     (run_set_key) and books only the DELTA against what earlier closes of
@@ -28,7 +28,7 @@ import { payrollPf, payrollEpfAdminTopups } from "./schema.js";
 import { notExcludedSlip } from "./repo.js";
 import { adminTopUpMinor, adminTopUpJournal } from "./admin-topup.js";
 
-const FINAL_RUN_STATUSES = new Set(["approved", "disbursed", "paid"]);
+const FINAL_RUN_STATUSES = new Set(["approved", "disbursed"]);
 const IGNORED_RUN_STATUSES = new Set(["failed", "cancelled"]);
 
 export interface ChallanCloseResult {

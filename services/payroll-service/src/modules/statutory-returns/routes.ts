@@ -151,7 +151,7 @@ async function deducteeWiseTds(tenantId: string, months: string[]): Promise<Map<
   // Restrict to disbursed/approved runs so we only report deposited TDS.
   const runs = await scopedRead((tx) => tx.select().from(payrollRuns)
     .where(and(eq(payrollRuns.tenantId, tenantId), inArray(payrollRuns.month, months))));
-  const validRunIds = new Set(runs.filter((r) => r.status === "approved" || r.status === "disbursed" || r.status === "paid").map((r) => r.id));
+  const validRunIds = new Set(runs.filter((r) => r.status === "approved" || r.status === "disbursed").map((r) => r.id));
   // PR #2459 review SF3: a failed / draft / processing run never counts, even
   // when the quarter has no approved run (same rule as challan-routes.ts).
   const nonFinalRunIds = new Set(runs.filter((r) => !validRunIds.has(r.id)).map((r) => r.id));
@@ -283,7 +283,7 @@ async function buildForm24Q(
   // restricted to approved/disbursed runs.
   const challanRuns = await scopedRead((tx) => tx.select().from(payrollRuns)
     .where(and(eq(payrollRuns.tenantId, ctx.tenantId), inArray(payrollRuns.month, months))));
-  const challanValidRunIds = new Set(challanRuns.filter((r) => r.status === "approved" || r.status === "disbursed" || r.status === "paid").map((r) => r.id));
+  const challanValidRunIds = new Set(challanRuns.filter((r) => r.status === "approved" || r.status === "disbursed").map((r) => r.id));
   const challanNonFinalRunIds = new Set(challanRuns.filter((r) => !challanValidRunIds.has(r.id)).map((r) => r.id));
   const challanTdsRows = await scopedRead((tx) => tx.select().from(payrollTds)
     .where(and(eq(payrollTds.tenantId, ctx.tenantId), inArray(payrollTds.period, months), notExcludedSlip(payrollTds.slipId))));
