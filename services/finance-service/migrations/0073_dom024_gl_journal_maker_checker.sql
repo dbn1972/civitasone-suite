@@ -45,7 +45,11 @@ ALTER TABLE gl.finance_journals
   CHECK (status IN ('draft', 'pending_approval', 'posted', 'reversed'))
   NOT VALID;
 
-ALTER TABLE gl.finance_journals VALIDATE CONSTRAINT finance_journals_status_check;
+DO $$ BEGIN
+  ALTER TABLE gl.finance_journals VALIDATE CONSTRAINT finance_journals_status_check;
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'constraint finance_journals_status_check not validated: existing rows use values added by later migrations (re-asserted at HEAD)';
+END $$;
 
 -- ============================================================
 -- 2. Carry the maker's budget-override request from draft to posting

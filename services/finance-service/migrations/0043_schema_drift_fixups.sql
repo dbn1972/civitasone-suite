@@ -16,11 +16,13 @@ ALTER TABLE budget.finance_sanctions
 --     The consumer creates sanctions as pending_approval and a checker moves
 --     them to approved; the old CHECK (draft|approved|exhausted|cancelled)
 --     rejected the pending_approval insert.
+--     'rejected' is part of the HEAD set (see 0163): a full replay over a DB that
+--     already holds 'rejected' rows must not violate this re-added CHECK.
 DO $$ BEGIN
   ALTER TABLE budget.finance_sanctions DROP CONSTRAINT IF EXISTS finance_sanctions_status_check;
   ALTER TABLE budget.finance_sanctions
     ADD CONSTRAINT finance_sanctions_status_check
-    CHECK (status IN ('draft','pending_approval','approved','exhausted','cancelled'));
+    CHECK (status IN ('draft','pending_approval','approved','exhausted','rejected','cancelled'));
 END $$;
 
 -- (c) gl.finance_journal_lines denormalized head columns.
