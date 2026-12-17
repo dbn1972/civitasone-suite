@@ -17,6 +17,8 @@
 -- Additive + idempotent only — no DROP TABLE, no data changes.
 
 -- ── 1. APAR status CHECK (idempotent re-apply) ────────────────────
+-- NOTE: full 10-stage set (incl. terminal disclosed/representation/finalised,
+-- as in 0017/0153); a narrower list aborts replay on DBs holding finalised rows.
 -- DROP first so re-running this migration is safe even if the constraint
 -- was already added by 0011_apar_status_check.sql in some environments.
 ALTER TABLE appraisal.hrms_appraisals
@@ -31,7 +33,10 @@ ALTER TABLE appraisal.hrms_appraisals
     'self_pending',
     'reporting_officer',
     'reviewing_officer',
-    'accepting_authority'
+    'accepting_authority',
+    'disclosed',
+    'representation',
+    'finalised'
   ));
 
 -- ── 2. RLS on appraisal schema ────────────────────────────────────

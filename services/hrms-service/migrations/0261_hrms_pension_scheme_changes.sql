@@ -39,7 +39,7 @@ SET lock_timeout = '5s';
 ALTER TABLE employee.hrms_employees DROP CONSTRAINT IF EXISTS chk_hrms_employees_pension_scheme;
 ALTER TABLE employee.hrms_employees
   ADD CONSTRAINT chk_hrms_employees_pension_scheme
-  CHECK (pension_scheme IN ('GPF', 'NPS', 'EPF', 'CPF', 'UPS')) NOT VALID;
+  CHECK (pension_scheme IN ('GPF', 'NPS', 'EPF', 'CPF', 'UPS', 'NONE')) NOT VALID;
 ALTER TABLE employee.hrms_employees VALIDATE CONSTRAINT chk_hrms_employees_pension_scheme;
 
 CREATE TABLE IF NOT EXISTS employee.hrms_pension_scheme_changes (

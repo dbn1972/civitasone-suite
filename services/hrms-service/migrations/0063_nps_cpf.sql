@@ -116,7 +116,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS hrms_cpf_ledger_period_uq
 ALTER TABLE employee.hrms_employees DROP CONSTRAINT IF EXISTS chk_hrms_employees_pension_scheme;
 ALTER TABLE employee.hrms_employees
   ADD CONSTRAINT chk_hrms_employees_pension_scheme
-  CHECK (pension_scheme IN ('GPF','NPS','EPF','CPF'));
+  CHECK (pension_scheme IN ('GPF','NPS','EPF','CPF','UPS','NONE'));
 
 -- ── RLS: FORCE tenant isolation on all four new tables ───────────────────────
 ALTER TABLE nps.hrms_nps_accounts       ENABLE ROW LEVEL SECURITY;
