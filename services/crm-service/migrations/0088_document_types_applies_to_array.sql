@@ -34,8 +34,26 @@ ALTER TABLE crm.document_types DROP CONSTRAINT IF EXISTS document_types_applies_
 
 DROP INDEX CONCURRENTLY IF EXISTS crm.idx_document_types_applies;
 
-ALTER TABLE crm.document_types
-  ALTER COLUMN applies_to TYPE varchar(16)[] USING ARRAY[applies_to];
+-- Idempotent: this directory is replayed in full (no ledger). An unconditional
+-- USING ARRAY[applies_to] re-wrapped the column on every replay once it was already an array,
+-- producing nested multi-dim values ({{{account}}}) that eventually exceed Postgres' 6-dimension
+-- limit and abort the whole tail. So: wrap only while still scalar; if it is already an array,
+-- flatten any nesting a previous replay left behind (unnest flattens all dimensions) and
+-- de-duplicate, preserving the element set (and an empty wildcard array).
+DO $$
+DECLARE col_type text;
+BEGIN
+  SELECT data_type INTO col_type FROM information_schema.columns
+   WHERE table_schema = 'crm' AND table_name = 'document_types' AND column_name = 'applies_to';
+  IF col_type = 'ARRAY' THEN
+    UPDATE crm.document_types
+       SET applies_to = ARRAY(SELECT DISTINCT e FROM unnest(applies_to) AS e ORDER BY e)
+     WHERE array_ndims(applies_to) > 1;
+  ELSE
+    ALTER TABLE crm.document_types
+      ALTER COLUMN applies_to TYPE varchar(16)[] USING ARRAY[applies_to];
+  END IF;
+END $$;
 
 -- Every element must still be one of the six known subject types; the array itself may
 -- be empty (the wildcard "applies to everything" convention above).
