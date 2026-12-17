@@ -160,4 +160,5 @@ END $$;
 -- Additive: widen the existing CHECK to include the new provenance value.
 ALTER TABLE helpdesk.tickets DROP CONSTRAINT IF EXISTS tickets_source_check;
 ALTER TABLE helpdesk.tickets ADD CONSTRAINT tickets_source_check
-  CHECK (source IS NULL OR source::text = ANY (ARRAY['telephony','crm','catalogue']::text[]));
+  CHECK (source IS NULL OR source::text = ANY (ARRAY['telephony','crm','catalogue']::text[]))
+  NOT VALID; -- replay-safe: superseded + validated by 0043
