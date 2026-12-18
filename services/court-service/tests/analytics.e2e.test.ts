@@ -24,7 +24,7 @@ function token(tid: string = T): string {
 
 let app: FastifyInstance;
 
-// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
+// CI-GATED: COURT_E2E — Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E).
 describe.skipIf(!RUN)("court-service analytics summary (e2e, RLS)", () => {
   beforeAll(async () => {
     app = await buildApp();

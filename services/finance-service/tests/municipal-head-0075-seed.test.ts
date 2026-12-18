@@ -58,7 +58,7 @@ const tenantsToClean = [FRESH, LEGACY];
 const countHead = (tenantId: string) =>
   scoped(tenantId, (tx: any) => tx.select().from(financeHeads).where(and(eq(financeHeads.tenantId, tenantId), eq(financeHeads.code, "0075"))));
 
-// FLAKY-SKIP: env-gated on DATABASE_URL, which vitest.config.ts always provides (REL-035 fails startup otherwise), so this runs in CI; the guard only sees the skipIf (expires: 2027-03-31)
+// CI-GATED: DATABASE_URL — env-gated on DATABASE_URL, which vitest.config.ts always provides (REL-035 fails startup otherwise), so this runs in CI; the guard only sees the skipIf
 describe.skipIf(!DB)("0075 for a freshly onboarded tenant (real DB)", () => {
   afterAll(async () => {
     for (const t of tenantsToClean) {

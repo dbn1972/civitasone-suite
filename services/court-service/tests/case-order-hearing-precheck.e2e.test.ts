@@ -100,7 +100,7 @@ async function signOrderDsc(orderId: string): Promise<string> {
   return signDetachedPkcs7({ content, privateKeyPem: DSC_KP.privateKeyPem, certificatePem: DSC_KP.certificatePem });
 }
 
-// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
+// CI-GATED: COURT_E2E — Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E).
 describe.skipIf(!RUN)("synchronous pre-checks for illegal state transitions", () => {
   let courtId: string;
 

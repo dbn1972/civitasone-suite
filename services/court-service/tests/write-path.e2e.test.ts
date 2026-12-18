@@ -63,7 +63,7 @@ async function waitFor(pred: () => Promise<boolean>, tries = 40, gapMs = 25): Pr
   return false;
 }
 
-// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
+// CI-GATED: COURT_E2E — Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E).
 describe.skipIf(!RUN)("court-service write-path + §47 full loop (e2e, real DB, RLS)", () => {
   const validName = `WP Valid ${Date.now()}`;
   const invalidName = `WP Invalid ${Date.now()}`;

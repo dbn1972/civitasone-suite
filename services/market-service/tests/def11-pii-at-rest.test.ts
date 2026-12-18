@@ -137,7 +137,7 @@ describe("DEF-11 market PII is ciphertext at rest", () => {
   });
 });
 
-// FLAKY-SKIP: Gated on PGHOST/PGPORT/PGUSER/PGPASSWORD all being set; ci.yml's Tests job sets all four (PGUSER=civitas is the Postgres bootstrap superuser), so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// CI-GATED: PGHOST, PGPORT, PGUSER, PGPASSWORD — Gated on PGHOST/PGPORT/PGUSER/PGPASSWORD all being set; ci.yml's Tests job sets all four (PGUSER=civitas is the Postgres bootstrap superuser), so this suite RUNS in standard CI; the guard only sees the skipIf.
 describe.skipIf(!hasSuperuser)("DEF-11 legacy plaintext rows + backfill", () => {
   let admin: ReturnType<typeof adminClient>;
   beforeAll(() => {

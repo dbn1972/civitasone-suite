@@ -16,6 +16,12 @@ import {
   hasSecondArgument,
   parseGovernanceTag,
   evaluateGovernance,
+  parseCiGatedTag,
+  evaluateCiGated,
+  parseJobEnvKeys,
+  parseJobEnvValues,
+  vitestInjectedVars,
+  extractSkipIfGate,
 } from "../../scripts/ci/flaky-skip-guard.mjs";
 
 describe("flaky-skip-guard: classifySkipOccurrence()", () => {
@@ -248,5 +254,254 @@ describe("flaky-skip-guard: REL-040 end-to-end governance composition (regressio
     const results = classifyAndGovern(source);
     expect(results).toHaveLength(1);
     expect(results[0]).toEqual({ line: 1, kind: "runtime-conditional", governance: { status: "self-documented" } });
+  });
+});
+
+describe("flaky-skip-guard: CI-GATED gate-aware governance (positive grammar, evaluated under CI env)", () => {
+  const base = {
+    ciJobEnv: new Set(["COURT_E2E", "PGHOST", "PGPORT", "BULK_SCAN_TEST_SUPERUSER_URL"]),
+    ciJobEnvValues: new Map([
+      ["COURT_E2E", "1"],
+      ["PGHOST", "localhost"],
+      ["PGPORT", "5435"],
+      ["BULK_SCAN_TEST_SUPERUSER_URL", "postgres://x"],
+    ]),
+    // BULK_SCAN_TEST_SUPERUSER_URL deliberately absent: set in ci.yml but dropped by turbo strict env.
+    turboPassThrough: new Set(["COURT_E2E", "PGHOST", "PGPORT", "CI"]),
+    configProvides: new Set(["DATABASE_URL"]),
+  };
+  /** tag line + the skipIf (and any const preamble) -> verdict. */
+  const verdict = (tag: string, skipLines: string[], pre: string[] = []) => {
+    const lines = [...pre, tag, ...skipLines];
+    const g = extractSkipIfGate(lines, pre.length + 1);
+    return { g, r: evaluateCiGated(parseCiGatedTag(tag), { ...base, gate: g }) };
+  };
+
+  it("parses leading gate vars and the reason", () => {
+    expect(parseCiGatedTag("// CI-GATED: PGHOST, PGPORT — probe of the CI Postgres")).toEqual({
+      vars: ["PGHOST", "PGPORT"],
+      reason: "probe of the CI Postgres",
+      raw: "PGHOST, PGPORT — probe of the CI Postgres",
+    });
+    expect(parseCiGatedTag("describe.skipIf(!x)(")).toBeNull();
+  });
+
+  it("accepts negated presence provisioned in ci.yml AND turbo", () => {
+    expect(verdict("// CI-GATED: PGHOST — runs in the Tests job", ['describe.skipIf(!process.env.PGHOST)("a b c", () => {});']).r).toEqual({ status: "ci-gated" });
+  });
+
+  it("accepts the COURT_E2E shape: const RUN = env === literal matching ci.yml, skipIf(!RUN)", () => {
+    const { r } = verdict(
+      "// CI-GATED: COURT_E2E — runs in the Tests job",
+      ['describe.skipIf(!RUN)("court", () => {});'],
+      ['const RUN = process.env.COURT_E2E === "1";'],
+    );
+    expect(r).toEqual({ status: "ci-gated" });
+  });
+
+  it("rejects the COURT shape if the literal does not match ci.yml", () => {
+    const { r } = verdict(
+      "// CI-GATED: COURT_E2E — runs in the Tests job",
+      ['describe.skipIf(!RUN)("court", () => {});'],
+      ['const RUN = process.env.COURT_E2E === "2";'],
+    );
+    expect(r.status).toBe("ci-gate-unsatisfied");
+  });
+
+  it("accepts a gate injected by the package vitest.config (REL-035, value unknown but present)", () => {
+    expect(verdict("// CI-GATED: DATABASE_URL — vitest config provides it", ['describe.skipIf(!process.env.DATABASE_URL)("a b c", () => {});']).r).toEqual({ status: "ci-gated" });
+  });
+
+  it("REJECTS a var set in ci.yml but missing from turbo passThroughEnv (the silent-skip hole)", () => {
+    const r = verdict("// CI-GATED: BULK_SCAN_TEST_SUPERUSER_URL — claimed to run", [
+      'describe.skipIf(!process.env.BULK_SCAN_TEST_SUPERUSER_URL)("a b c", () => {});',
+    ]).r;
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: ["BULK_SCAN_TEST_SUPERUSER_URL"] });
+  });
+
+  it("REJECTS a var provisioned nowhere, and a partially satisfied list", () => {
+    expect(verdict("// CI-GATED: RABBIT_URL — needs rabbit", ['describe.skipIf(!process.env.RABBIT_URL)("a b c", () => {});']).r.status).toBe(
+      "ci-gate-unsatisfied",
+    );
+    expect(
+      verdict("// CI-GATED: COURT_E2E, RABBIT_URL — mixed satisfied and unsatisfied", [
+        'describe.skipIf(!process.env.COURT_E2E || !process.env.RABBIT_URL)("a b c", () => {});',
+      ]).r,
+    ).toEqual({ status: "ci-gate-unsatisfied", missing: ["RABBIT_URL"] });
+  });
+
+  it("rejects an empty var list or missing reason, and a missing tag", () => {
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: — no vars here at all"), { ...base, gate: undefined as never }).status).toBe("ci-gate-empty");
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E"), { ...base, gate: undefined as never }).status).toBe("ci-gate-no-reason");
+    expect(evaluateCiGated(null, { ...base, gate: undefined as never }).status).toBe("missing");
+  });
+
+  it("SPOOF: rejects a provisioned var that the skipIf does not read (LocalStack gate tagged PGHOST/PGPORT)", () => {
+    const { g, r } = verdict(
+      "// CI-GATED: PGHOST, PGPORT — borrowed from the Postgres service",
+      ['describe.skipIf(!localstackUp)("Payroll to GL live SQS", () => {});'],
+      ["const localstackUp = await probeLocalstack(process.env.LOCALSTACK_ENDPOINT);"],
+    );
+    expect(g.vars.has("PGHOST")).toBe(false);
+    expect(r.status).not.toBe("ci-gated");
+  });
+
+  it("SPOOF: tagged vars not read by the gate", () => {
+    const { r } = verdict(
+      "// CI-GATED: PGHOST, PGPORT — borrowed",
+      ['describe.skipIf(!RUN)("x suite here", () => {});'],
+      ['const RUN = process.env.COURT_E2E === "1";'],
+    );
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: ["PGHOST", "PGPORT"], reason: "not-in-gate" });
+  });
+
+  it("rejects a runtime connectivity probe even when PGHOST/PGPORT are provisioned", () => {
+    const { g, r } = verdict(
+      "// CI-GATED: PGHOST, PGPORT — probe of CI postgres",
+      ['describe.skipIf(!reachable)("live pg", () => {});'],
+      ["const reachable = await probeReachable();"],
+    );
+    expect(g.probe).toBe(true);
+    expect(r).toEqual({ status: "ci-gate-probe" });
+  });
+
+  it("resolves env vars through a const chain and a multi-line skipIf, ?? gate needs one tagged var", () => {
+    const lines = [
+      "const DB = process.env.DATABASE_URL ?? process.env.DB_URL;",
+      "const RUN_DB = Boolean(DB);",
+      "// CI-GATED: DATABASE_URL — vitest config provides it",
+      "describe.skipIf(",
+      "  !RUN_DB,",
+      ')("chain", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 3);
+    expect([...g.vars].sort()).toEqual(["DATABASE_URL", "DB_URL"]);
+    expect(evaluateCiGated(parseCiGatedTag(lines[2]), { ...base, gate: g }).status).toBe("ci-gated");
+  });
+
+  it("an AND-style gate whose second var is not provisioned is indeterminate even if the first is tagged", () => {
+    const { r } = verdict(
+      "// CI-GATED: PGHOST — only one",
+      ['it.skipIf(!ok)("both needed", () => {});'],
+      ["const ok = Boolean(process.env.PGHOST && process.env.NEVER_SET_Y);"],
+    );
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-indeterminate" });
+  });
+
+  it("`||` is ALL-of: !PGHOST || !NEVER_SET_X is rejected whether tagged one or both", () => {
+    const skip = ['describe.skipIf(!process.env.PGHOST || !process.env.NEVER_SET_X)("two arms", () => {});'];
+    expect(verdict("// CI-GATED: PGHOST — only the satisfiable arm", skip).r).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: [],
+      reason: "gate-indeterminate",
+    });
+    expect(verdict("// CI-GATED: PGHOST, NEVER_SET_X — both arms", skip).r.status).toBe("ci-gate-unsatisfied");
+  });
+
+  it("`||` with a sync-call second arm is rejected (non-env operand)", () => {
+    const { g, r } = verdict("// CI-GATED: PGHOST — only the env arm", [
+      'describe.skipIf(!process.env.PGHOST || !fsNever())("call arm", () => {});',
+    ]);
+    expect(g.impure).toBe(true);
+    expect(r.status).toBe("ci-gate-unsatisfied");
+    expect((r as { reason?: string }).reason).toMatch(/^non-env-operand/);
+  });
+
+  it("an unresolvable identifier operand alongside an env read is rejected", () => {
+    expect(verdict("// CI-GATED: PGHOST — plus an import", ['it.skipIf(!process.env.PGHOST || importedFlag)("x y z", () => {});']).g.impure).toBe(true);
+  });
+
+  it("POLARITY: skipIf(process.env.PGHOST) (skips when set) is rejected", () => {
+    const { r } = verdict("// CI-GATED: PGHOST — positive polarity", ['describe.skipIf(process.env.PGHOST)("a b c", () => {});']);
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-skips-under-ci-env" });
+  });
+
+  it("COMPARISON: skipIf(process.env.PGHOST !== \"never\") is rejected", () => {
+    const { r } = verdict("// CI-GATED: PGHOST — comparison", ['describe.skipIf(process.env.PGHOST !== "never")("a b c", () => {});']);
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-skips-under-ci-env" });
+  });
+
+  it("COMPARISON against a value the guard cannot know (vitest-injected var) is indeterminate and rejected", () => {
+    const { r } = verdict("// CI-GATED: DATABASE_URL — comparison", ['describe.skipIf(process.env.DATABASE_URL === "x")("a b c", () => {});']);
+    expect(r.status).toBe("ci-gate-unsatisfied");
+  });
+
+  it("AMBIENT: the runner always sets GITHUB_ACTIONS=true — (GITHUB_ACTIONS ?? PGHOST) === \"true\" is indeterminate, rejected", () => {
+    const { r } = verdict("// CI-GATED: PGHOST — ambient var in a ?? arm", [
+      'describe.skipIf((process.env.GITHUB_ACTIONS ?? process.env.PGHOST) === "true")("a b c", () => {});',
+    ]);
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-indeterminate" });
+  });
+
+  it("AMBIENT: ambient CI var in a comparison, and as a ?? first arm, is indeterminate", () => {
+    expect(
+      verdict("// CI-GATED: PGHOST — ambient comparison", ['describe.skipIf(process.env.CI === "true" || !process.env.PGHOST)("a b c", () => {});']).r.reason,
+    ).toBe("gate-indeterminate");
+    expect(
+      verdict("// CI-GATED: PGHOST — ambient arm", ['describe.skipIf(!(process.env.CI ?? process.env.PGHOST))("a b c", () => {});']).r.reason,
+    ).toBe("gate-indeterminate");
+  });
+
+  it("a legit !(DATABASE_URL ?? DB_URL) with DATABASE_URL known-present is accepted (no over-reject)", () => {
+    const { r } = verdict("// CI-GATED: DATABASE_URL — vitest provides it", [
+      'describe.skipIf(!(process.env.DATABASE_URL ?? process.env.DB_URL))("a b c", () => {});',
+    ]);
+    expect(r).toEqual({ status: "ci-gated" });
+  });
+
+  it("vitestInjectedVars: only a real env-block key counts; a comment/string mention does not", () => {
+    const real = `export default { test: { env: { DATABASE_URL: process.env.CI === "true" ? "postgres://x" : (() => { throw new Error("no"); })(), NODE_ENV: "test" } } };`;
+    expect([...vitestInjectedVars(real)]).toEqual(["DATABASE_URL"]);
+    const mention = `// DATABASE_URL is set when CI === "true" (process.env.CI)\\nexport default { test: { env: { NODE_ENV: "test" } } }; const note = "DB_URL";`;
+    expect([...vitestInjectedVars(mention)]).toEqual([]);
+    const nonInjecting = `export default { test: { env: { OTHER: process.env.CI } } }; /* DB_URL: process.env.CI */`;
+    expect([...vitestInjectedVars(nonInjecting)]).toEqual([]);
+    const throwOnly = `export default { test: { env: { DB_URL: process.env.X ?? (() => { throw new Error("x"); })() } } };`;
+    expect([...vitestInjectedVars(throwOnly)]).toEqual([]);
+  });
+
+  it("unsupported operators (<, ternary, optional chaining) fail the parse", () => {
+    for (const expr of ["process.env.PGPORT < 1", "process.env.PGHOST ? true : false", "process.env.PGHOST?.length"]) {
+      expect(verdict("// CI-GATED: PGHOST, PGPORT — odd operators", [`describe.skipIf(${expr})("a b c", () => {});`]).g.impure).toBe(true);
+    }
+  });
+
+  it("const chains: 4 hops resolve; a 5-hop chain is rejected, not partially accepted", () => {
+    const four = verdict(
+      "// CI-GATED: COURT_E2E — four hops",
+      ['describe.skipIf(!c1)("four", () => {});'],
+      ['const c4 = process.env.COURT_E2E === "1";', "const c3 = c4;", "const c2 = c3;", "const c1 = c2;"],
+    );
+    expect(four.g.impure).toBe(false);
+    expect(four.r.status).toBe("ci-gated");
+    const five = verdict(
+      "// CI-GATED: COURT_E2E — five hops",
+      ['describe.skipIf(!c1)("five", () => {});'],
+      ['const c5 = process.env.COURT_E2E === "1";', "const c4 = c5;", "const c3 = c4;", "const c2 = c3;", "const c1 = c2;"],
+    );
+    expect(five.g.impure).toBe(true);
+    expect(five.r.status).toBe("ci-gate-unsatisfied");
+  });
+
+  it("parseJobEnvKeys / parseJobEnvValues read only the target job's env block", () => {
+    const yml = [
+      "jobs:",
+      "  test:",
+      "    name: Tests",
+      "    env:",
+      "      PGHOST: localhost",
+      "      COURT_E2E: '1'",
+      "    steps:",
+      "      - run: x",
+      "        env:",
+      "          NOT_JOB_LEVEL: y",
+      "  other:",
+      "    env:",
+      "      OTHER_ONLY: z",
+    ].join("\n");
+    expect([...parseJobEnvKeys(yml, "test")].sort()).toEqual(["COURT_E2E", "PGHOST"]);
+    expect([...parseJobEnvKeys(yml, "missing")]).toEqual([]);
+    expect(parseJobEnvValues(yml, "test").get("COURT_E2E")).toBe("1");
+    expect(parseJobEnvValues(yml, "test").get("PGHOST")).toBe("localhost");
   });
 });

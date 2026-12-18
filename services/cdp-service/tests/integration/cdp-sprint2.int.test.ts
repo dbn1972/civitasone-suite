@@ -98,7 +98,7 @@ async function createSegment(tenantId: string, criteria: Record<string, unknown>
   return id;
 }
 
-// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// FLAKY-SKIP: gated on a runtime Postgres connectivity probe (PGHOST/PGPORT), not a deterministic env read; observed RUNNING in main CI run 50235080993 Tests job (15 tests, 0 skipped) but env vars alone do not prove the probe succeeds (cf. packages/db jsonb-encoding.test.ts, same shape, skips 12/27 in CI). (expires: 2027-06-30)
 describe.skipIf(!reachable)("cdp sprint-2 repos — real Postgres", () => {
   afterAll(async () => {
     for (const tenantId of [TENANT_A, TENANT_B]) {
