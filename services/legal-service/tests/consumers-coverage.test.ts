@@ -12,6 +12,9 @@ import { runWithTenant, withTenantConsumer } from "@civitasone/db";
 import { db, sqlClient } from "../src/shared/db.js";
 import { legalCases } from "../src/modules/cases/schema.js";
 import { legalNotices, legalNoticeResponses } from "../src/modules/notices/schema.js";
+import { legalSettlements, legalLokAdalat } from "../src/modules/settlements/schema.js";
+import { legalReminders } from "../src/modules/reminders/schema.js";
+import { registerSettlementConsumers } from "../src/modules/settlements/consumer.js";
 import { outboxMessages, processed } from "../src/shared/outbox.js";
 import { registerNoticeConsumers } from "../src/modules/notices/consumer.js";
 import { registerReminderConsumers } from "../src/modules/reminders/consumer.js";
@@ -31,6 +34,8 @@ const TENANT  = "11111111-aaaa-4000-8000-000000000c01";
 const CASE_ID = "22222222-bbbb-4000-8000-000000000c01";
 
 const NOTICE_1  = "33333333-aaaa-4000-8000-000000000c01";
+const SETTLE_1  = "77777777-aaaa-4000-8000-000000000c01";
+const REMIND_1  = "88888888-aaaa-4000-8000-000000000c01";
 
 const MSG = (n: number): string => `66666666-cccc-4000-8000-000000000c${String(n).padStart(2, "0")}`;
 
@@ -50,6 +55,9 @@ async function wipe(): Promise<void> {
     await tx.delete(outboxMessages).where(eq(outboxMessages.tenantId, TENANT));
     await tx.delete(legalNoticeResponses).where(eq(legalNoticeResponses.tenantId, TENANT));
     await tx.delete(legalNotices).where(eq(legalNotices.tenantId, TENANT));
+    await tx.delete(legalLokAdalat).where(eq(legalLokAdalat.tenantId, TENANT));
+    await tx.delete(legalSettlements).where(eq(legalSettlements.tenantId, TENANT));
+    await tx.delete(legalReminders).where(eq(legalReminders.tenantId, TENANT));
     await tx.delete(legalCounselBriefs).where(eq(legalCounselBriefs.tenantId, TENANT));
     await tx.delete(legalCases).where(eq(legalCases.tenantId, TENANT));
     for (let i = 1; i <= 20; i++) {
@@ -196,22 +204,56 @@ describe("Settlements domain — DomainError (pure)", () => {
 });
 
 // ── Settlement consumer CQRS ───────────────────────────────────────────────────
-// NOTE: Settlement consumer runs correctly (DLQ empty) but RLS row visibility in the test
-// read path returns empty results. The consumer is covered by route-level tests in
-// routes-coverage-full.test.ts. Skipping integration consumer test until RLS visibility
-// issue is resolved.
+// The consumer runs under the message tenant (withTenantConsumer → RLS context),
+// so the row is visible to the owning tenant and hidden from any other tenant.
 describe("Settlement consumer — create with Lok Adalat (integration)", () => {
-  // FLAKY-SKIP: See NOTE above — consumer runs correctly (DLQ empty) but RLS row visibility in the test read path returns empty; covered by route-level tests in routes-coverage-full.test.ts. (expires: 2027-03-31)
-  it.skip("settlementCreate: covered via route test POST /v1/legal/settlements → 202", () => {});
+  const OTHER_TENANT = "11111111-aaaa-4000-8000-000000000c99";
+
+  it("settlementCreate: persists settlement + Lok Adalat under the owning tenant, emits audit, RLS-hidden from others", async () => {
+    const q = wireTenantAwareQueue(new MemoryQueue());
+    registerSettlementConsumers(q);
+    await q.start();
+
+    await q.publish(COMMANDS.settlementCreate, {
+      messageId: MSG(12), type: COMMANDS.settlementCreate,
+      tenantId: TENANT, actorId: ACTOR, correlationId: "corr-s-1", schemaVersion: "1.0",
+      payload: {
+        id: SETTLE_1, tenantId: TENANT, caseId: CASE_ID, settlementNo: "SET-2026-COV",
+        amountMinor: 1250000,
+        lokAdalat: { lokAdalatDate: "2026-09-15", venue: "Delhi HC Lok Adalat", outcome: "settled" },
+      },
+    });
+    await drain();
+    await q.stop();
+
+    const [row] = await runWithTenant(TENANT, () => db.transaction(async (tx) =>
+      tx.select().from(legalSettlements).where(eq(legalSettlements.id, SETTLE_1))));
+    expect(row?.tenantId).toBe(TENANT);
+    expect(row?.settlementNo).toBe("SET-2026-COV");
+    expect(row?.amountMinor).toBe(1250000n);
+    expect(row?.status).toBe("executed");
+    expect(row?.currency).toBe("INR");
+
+    const la = await runWithTenant(TENANT, () => db.transaction(async (tx) =>
+      tx.select().from(legalLokAdalat).where(eq(legalLokAdalat.settlementId, SETTLE_1))));
+    expect(la).toHaveLength(1);
+    expect(la[0]?.venue).toBe("Delhi HC Lok Adalat");
+    expect(la[0]?.tenantId).toBe(TENANT);
+
+    const events = await runWithTenant(TENANT, () => db.transaction(async (tx) =>
+      tx.select().from(outboxMessages).where(eq(outboxMessages.tenantId, TENANT))));
+    expect(events.map((e) => e.eventType)).toContain("audit.event.record");
+
+    // RLS: a different tenant context must not see the row.
+    const foreign = await runWithTenant(OTHER_TENANT, () => db.transaction(async (tx) =>
+      tx.select().from(legalSettlements).where(eq(legalSettlements.id, SETTLE_1))));
+    expect(foreign).toHaveLength(0);
+  });
 });
 
 // ── Reminder consumer CQRS ─────────────────────────────────────────────────────
-// NOTE: The reminders table's actual DB columns (migration 0003) don't match the Drizzle
-// schema column names (remind_at vs reminder_date). Consumer tests skip until migration
-// 0019 aligns the columns.
 describe("Reminder consumer — create (integration)", () => {
-  // FLAKY-SKIP: reminders column mismatch (remind_at vs reminder_date) was already fixed by migration 0030_reminders_schema_align.sql (not 0019, which is 0019_rti.sql); skip looks stale and the test is a re-enable candidate. (expires: 2027-03-31)
-  it.skip("reminderCreate: inserts reminder with sent=false and emits audit", async () => {
+  it("reminderCreate: inserts reminder with sent=false and emits audit", async () => {
     const q = wireTenantAwareQueue(new MemoryQueue());
     registerReminderConsumers(q);
     await q.start();
@@ -238,9 +280,25 @@ describe("Reminder consumer — create (integration)", () => {
     expect(events.map((e) => e.eventType)).toContain("legal.reminder.created");
   });
 
-  // FLAKY-SKIP: reminders column mismatch (remind_at vs reminder_date) was already fixed by migration 0030_reminders_schema_align.sql (not 0019, which is 0019_rti.sql); skip looks stale and the test is a re-enable candidate. (expires: 2027-03-31)
-  it.skip("idempotency: redelivered reminderCreate does not duplicate", async () => {
-    // Skipped — same migration mismatch as above.
+  it("idempotency: redelivered reminderCreate does not duplicate", async () => {
+    const q = wireTenantAwareQueue(new MemoryQueue());
+    registerReminderConsumers(q);
+    await q.start();
+    // Same messageId as the test above → markProcessed() must short-circuit.
+    await q.publish(COMMANDS.reminderCreate, {
+      messageId: MSG(10), type: COMMANDS.reminderCreate,
+      tenantId: TENANT, actorId: ACTOR, correlationId: "corr-r-1", schemaVersion: "1.0",
+      payload: {
+        id: REMIND_1, tenantId: TENANT, caseId: CASE_ID,
+        remindAt: "2026-08-01T09:00:00Z", message: "Follow up on settlement",
+      },
+    });
+    await drain();
+    await q.stop();
+
+    const rows = await runWithTenant(TENANT, () => db.transaction(async (tx) =>
+      tx.select().from(legalReminders).where(eq(legalReminders.tenantId, TENANT))));
+    expect(rows.filter((r) => r.id === REMIND_1)).toHaveLength(1);
   });
 });
 
