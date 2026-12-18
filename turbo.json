@@ -51,7 +51,8 @@
         "NODE_ENV",
         "COURT_E2E",
         "COURT_CAPTCHA_DEV_TOKEN",
-        "COURT_PII_KEY"
+        "COURT_PII_KEY",
+        "BULK_SCAN_TEST_SUPERUSER_URL"
       ]
     },
     "lint": {},
@@ -90,7 +91,8 @@
         "NODE_ENV",
         "COURT_E2E",
         "COURT_CAPTCHA_DEV_TOKEN",
-        "COURT_PII_KEY"
+        "COURT_PII_KEY",
+        "BULK_SCAN_TEST_SUPERUSER_URL"
       ]
     }
   }
