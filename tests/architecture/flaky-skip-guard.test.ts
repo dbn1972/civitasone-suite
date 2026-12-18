@@ -20,6 +20,7 @@ import {
   evaluateCiGated,
   parseJobEnvKeys,
   parseJobEnvValues,
+  vitestInjectedVars,
   extractSkipIfGate,
 } from "../../scripts/ci/flaky-skip-guard.mjs";
 
@@ -375,25 +376,24 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance (positive grammar, ev
     ];
     const g = extractSkipIfGate(lines, 3);
     expect([...g.vars].sort()).toEqual(["DATABASE_URL", "DB_URL"]);
-    expect(g.coalesce).toBe(true);
     expect(evaluateCiGated(parseCiGatedTag(lines[2]), { ...base, gate: g }).status).toBe("ci-gated");
   });
 
-  it("an AND-style gate must tag every var it reads", () => {
+  it("an AND-style gate whose second var is not provisioned is indeterminate even if the first is tagged", () => {
     const { r } = verdict(
       "// CI-GATED: PGHOST — only one",
       ['it.skipIf(!ok)("both needed", () => {});'],
-      ["const ok = Boolean(process.env.PGHOST && process.env.PGPORT);"],
+      ["const ok = Boolean(process.env.PGHOST && process.env.NEVER_SET_Y);"],
     );
-    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: ["PGPORT"], reason: "gate-var-untagged" });
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-indeterminate" });
   });
 
   it("`||` is ALL-of: !PGHOST || !NEVER_SET_X is rejected whether tagged one or both", () => {
     const skip = ['describe.skipIf(!process.env.PGHOST || !process.env.NEVER_SET_X)("two arms", () => {});'];
     expect(verdict("// CI-GATED: PGHOST — only the satisfiable arm", skip).r).toEqual({
       status: "ci-gate-unsatisfied",
-      missing: ["NEVER_SET_X"],
-      reason: "gate-var-untagged",
+      missing: [],
+      reason: "gate-indeterminate",
     });
     expect(verdict("// CI-GATED: PGHOST, NEVER_SET_X — both arms", skip).r.status).toBe("ci-gate-unsatisfied");
   });
@@ -424,6 +424,40 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance (positive grammar, ev
   it("COMPARISON against a value the guard cannot know (vitest-injected var) is indeterminate and rejected", () => {
     const { r } = verdict("// CI-GATED: DATABASE_URL — comparison", ['describe.skipIf(process.env.DATABASE_URL === "x")("a b c", () => {});']);
     expect(r.status).toBe("ci-gate-unsatisfied");
+  });
+
+  it("AMBIENT: the runner always sets GITHUB_ACTIONS=true — (GITHUB_ACTIONS ?? PGHOST) === \"true\" is indeterminate, rejected", () => {
+    const { r } = verdict("// CI-GATED: PGHOST — ambient var in a ?? arm", [
+      'describe.skipIf((process.env.GITHUB_ACTIONS ?? process.env.PGHOST) === "true")("a b c", () => {});',
+    ]);
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: [], reason: "gate-indeterminate" });
+  });
+
+  it("AMBIENT: ambient CI var in a comparison, and as a ?? first arm, is indeterminate", () => {
+    expect(
+      verdict("// CI-GATED: PGHOST — ambient comparison", ['describe.skipIf(process.env.CI === "true" || !process.env.PGHOST)("a b c", () => {});']).r.reason,
+    ).toBe("gate-indeterminate");
+    expect(
+      verdict("// CI-GATED: PGHOST — ambient arm", ['describe.skipIf(!(process.env.CI ?? process.env.PGHOST))("a b c", () => {});']).r.reason,
+    ).toBe("gate-indeterminate");
+  });
+
+  it("a legit !(DATABASE_URL ?? DB_URL) with DATABASE_URL known-present is accepted (no over-reject)", () => {
+    const { r } = verdict("// CI-GATED: DATABASE_URL — vitest provides it", [
+      'describe.skipIf(!(process.env.DATABASE_URL ?? process.env.DB_URL))("a b c", () => {});',
+    ]);
+    expect(r).toEqual({ status: "ci-gated" });
+  });
+
+  it("vitestInjectedVars: only a real env-block key counts; a comment/string mention does not", () => {
+    const real = `export default { test: { env: { DATABASE_URL: process.env.CI === "true" ? "postgres://x" : (() => { throw new Error("no"); })(), NODE_ENV: "test" } } };`;
+    expect([...vitestInjectedVars(real)]).toEqual(["DATABASE_URL"]);
+    const mention = `// DATABASE_URL is set when CI === "true" (process.env.CI)\\nexport default { test: { env: { NODE_ENV: "test" } } }; const note = "DB_URL";`;
+    expect([...vitestInjectedVars(mention)]).toEqual([]);
+    const nonInjecting = `export default { test: { env: { OTHER: process.env.CI } } }; /* DB_URL: process.env.CI */`;
+    expect([...vitestInjectedVars(nonInjecting)]).toEqual([]);
+    const throwOnly = `export default { test: { env: { DB_URL: process.env.X ?? (() => { throw new Error("x"); })() } } };`;
+    expect([...vitestInjectedVars(throwOnly)]).toEqual([]);
   });
 
   it("unsupported operators (<, ternary, optional chaining) fail the parse", () => {

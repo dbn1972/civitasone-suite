@@ -280,8 +280,11 @@ function findInitializer(fileText, name) {
 // (`!== "never"`), unset vars and `||` arms that can't be satisfied all fail by
 // construction. Any comparison against a value the guard does not know is
 // indeterminate and also rejected.
-const UNKNOWN = Symbol("present-but-unknown");
-const INDET = Symbol("indeterminate");
+// Three-valued domain: concrete JS values, PRESENT (truthy, non-nullish, value unknown —
+// a vitest-config-injected var) and UNK (nothing known: ambient runner/OS vars and any var
+// not proven provisioned). Evaluation is Kleene-style over this domain.
+const PRESENT = Symbol("present-but-unknown-value");
+const UNK = Symbol("unknown");
 const TOKEN_RE =
   /\s*(process\.env\.[A-Za-z_]\w*|process\.env\[\s*(?:"[^"]*"|'[^']*')\s*\]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|===|!==|==|!=|\?\?|&&|\|\||!|\(|\)|[A-Za-z_$][\w$]*|\S)/y;
 
@@ -382,8 +385,10 @@ function parseGateExpr(src, fileText, state, depth) {
   return ast;
 }
 
+/** Three-valued truthiness: true | false | UNK. */
 const truthy = (v) => {
-  if (v === INDET) return INDET;
+  if (v === UNK) return UNK;
+  if (v === PRESENT) return true;
   return !(v === undefined || v === null || v === false || v === "");
 };
 
@@ -395,30 +400,49 @@ function evalGate(n, envVal) {
       return envVal(n.name);
     case "not": {
       const t = truthy(evalGate(n.a, envVal));
-      return t === INDET ? INDET : !t;
+      return t === UNK ? UNK : !t;
     }
     case "bool": {
       const t = truthy(evalGate(n.a, envVal));
-      return t === INDET ? INDET : t;
+      return t === UNK ? UNK : t;
     }
     case "cmp": {
       const a = evalGate(n.a, envVal);
       const b = evalGate(n.b, envVal);
-      if ([a, b].some((x) => x === UNKNOWN || x === INDET)) return INDET;
-      const eqv = n.op === "===" || n.op === "!==" ? a === b : a == b; // eslint-disable-line eqeqeq
+      const nullish = (x) => x === undefined || x === null;
+      let eqv;
+      if (a === UNK || b === UNK) return UNK;
+      if (a === PRESENT || b === PRESENT) {
+        // a present-but-unknown value is non-nullish: only a nullish comparand is decidable
+        if (a === PRESENT && b === PRESENT) return UNK;
+        const other = a === PRESENT ? b : a;
+        if (!nullish(other)) return UNK;
+        eqv = n.op === "==" || n.op === "!=" ? false : false;
+      } else {
+        eqv = n.op === "===" || n.op === "!==" ? a === b : a == b; // eslint-disable-line eqeqeq
+      }
       return n.op.startsWith("!") ? !eqv : eqv;
     }
     case "bin": {
       const a = evalGate(n.a, envVal);
       const b = evalGate(n.b, envVal);
-      if (n.op === "??") return a === INDET ? INDET : a === undefined || a === null ? b : a;
+      if (n.op === "??") {
+        if (a === UNK) return UNK;
+        return a === undefined || a === null ? b : a; // PRESENT is non-nullish
+      }
       const ta = truthy(a);
-      if (ta === INDET) return INDET;
-      if (n.op === "&&") return ta ? b : a;
-      return ta ? a : b; // ||
+      if (n.op === "||") {
+        if (ta === true) return a;
+        if (ta === false) return b;
+        return truthy(b) === true ? PRESENT : UNK; // a unknown: a||b is truthy only if b is
+      }
+      // &&
+      if (ta === true) return b;
+      if (ta === false) return a;
+      return truthy(b) === false ? false : UNK; // a unknown but b falsy => falsy either way
     }
     default:
-      return INDET;
+      return UNK;
   }
 }
 
@@ -428,7 +452,6 @@ function evalGate(n, envVal) {
  *   probe     an `await`ed link in the chain (runtime connectivity probe)
  *   error     why the expression is outside the accepted grammar (or null)
  *   ast       the parsed expression (null on error)
- *   coalesce  the only combinator is `??` (one set var is enough)
  */
 export function extractSkipIfGate(lines, i) {
   const fileText = lines.join("\n");
@@ -455,7 +478,6 @@ export function extractSkipIfGate(lines, i) {
     error,
     ast,
     impure: error !== null,
-    coalesce: state.coalesce && !state.logical,
   };
 }
 
@@ -465,14 +487,15 @@ export function extractSkipIfGate(lines, i) {
  * `ctx`:
  *   ciJobEnv / ciJobEnvValues  ci.yml `test:` job env keys / key -> literal value
  *   turboPassThrough           turbo.json test.passThroughEnv
- *   configProvides             vars the package vitest.config injects under CI
+ *   configProvides             vars the package vitest.config injects in its env block
  *   gate                       from extractSkipIfGate()
- * A var is PROVISIONED if (ciJobEnv AND turboPassThrough) — its value is the
- * ci.yml literal — or configProvides (present, value unknown); else unset.
- * Rules: no awaited probe; the gate parses under the grammar above; every
- * tagged var is one the gate reads; every var the gate reads is tagged (except
- * under a pure `??` gate); each tagged var is provisioned; and the expression
- * evaluates definitely to NOT-skip under that env.
+ * Each env var the gate reads is classified as KNOWN (in ci.yml test env AND
+ * turbo passThroughEnv: the literal), PRESENT (vitest-injected: truthy, value
+ * unknown) or UNK (everything else — ambient runner vars such as CI /
+ * GITHUB_ACTIONS and anything unprovisioned; NEVER assumed unset). The gate is
+ * evaluated three-valued and accepted only if DEFINITELY FALSE (do not skip).
+ * Also required: no awaited probe, the gate parses under the grammar, every
+ * tagged var is read by the gate and is provisioned.
  */
 export function evaluateCiGated(tag, ctx) {
   if (!tag) return { status: "missing" };
@@ -484,24 +507,20 @@ export function evaluateCiGated(tag, ctx) {
   if (gate.error) return { status: "ci-gate-unsatisfied", missing: [], reason: `non-env-operand: ${gate.error}` };
   const notInGate = tag.vars.filter((v) => !gate.vars.has(v));
   if (notInGate.length > 0) return { status: "ci-gate-unsatisfied", missing: notInGate, reason: "not-in-gate" };
-  const untagged = [...gate.vars].filter((v) => !tag.vars.includes(v));
-  if (untagged.length > 0 && !gate.coalesce) {
-    return { status: "ci-gate-unsatisfied", missing: untagged, reason: "gate-var-untagged" };
-  }
   const provisioned = (v) => ctx.ciJobEnv.has(v) && ctx.turboPassThrough.has(v);
   const missing = tag.vars.filter((v) => !(provisioned(v) || ctx.configProvides.has(v)));
   if (missing.length > 0) return { status: "ci-gate-unsatisfied", missing };
   const envVal = (name) => {
-    if (provisioned(name)) return ctx.ciJobEnvValues?.has(name) ? ctx.ciJobEnvValues.get(name) : UNKNOWN;
-    if (ctx.configProvides.has(name)) return UNKNOWN;
-    return undefined;
+    if (provisioned(name)) return ctx.ciJobEnvValues?.has(name) ? ctx.ciJobEnvValues.get(name) : UNK;
+    if (ctx.configProvides.has(name)) return PRESENT;
+    return UNK;
   };
   const skips = truthy(evalGate(gate.ast, envVal));
   if (skips !== false) {
     return {
       status: "ci-gate-unsatisfied",
       missing: [],
-      reason: skips === INDET ? "gate-indeterminate-under-ci-env" : "gate-skips-under-ci-env",
+      reason: skips === UNK ? "gate-indeterminate" : "gate-skips-under-ci-env",
     };
   }
   return { status: "ci-gated" };
@@ -581,7 +600,7 @@ export function parseJobEnvValues(yml, jobName) {
       if (m) {
         let v = m[2].replace(/\s+#.*$/, "");
         if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
-        out.set(m[1], v.includes("${{") ? UNKNOWN : v);
+        out.set(m[1], v.includes("${{") ? UNK : v);
       }
     }
   }
@@ -589,24 +608,70 @@ export function parseJobEnvValues(yml, jobName) {
 }
 
 const _vitestCache = new Map();
-/** Vars (DATABASE_URL/DB_URL) the nearest vitest.config.* injects when CI is set. */
+
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:\\])\/\/.*$/gm, "$1");
+}
+
+/** Text of every `env: { ... }` object literal in a (comment-stripped) config. */
+function envBlocks(src) {
+  const blocks = [];
+  for (const m of src.matchAll(/\benv\s*:\s*\{/g)) {
+    let depth = 0;
+    const from = m.index + m[0].length - 1;
+    for (let k = from; k < src.length; k++) {
+      if (src[k] === "{") depth++;
+      else if (src[k] === "}" && --depth === 0) {
+        blocks.push(src.slice(from + 1, k));
+        break;
+      }
+    }
+  }
+  return blocks;
+}
+
+/** Value text of key `name:` at the top level of an env block, or null. */
+function envKeyValue(block, name) {
+  const m = new RegExp(`(?:^|[\\s,{])${name}\\s*:\\s*`).exec(block);
+  if (!m) return null;
+  let depth = 0;
+  const from = m.index + m[0].length;
+  for (let k = from; k < block.length; k++) {
+    const c = block[k];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === "," && depth <= 0) return block.slice(from, k);
+    if (depth < 0) return block.slice(from, k);
+  }
+  return block.slice(from);
+}
+
+/**
+ * Vars the nearest vitest.config.* injects into the test process under CI: the
+ * key must appear in a real `env: { KEY: ... }` object (comments stripped — a
+ * mention in a comment or elsewhere does not count) and its value must either
+ * be CI-conditional (references CI / GITHUB_ACTIONS) or never throw.
+ */
+export function vitestInjectedVars(configSource, candidates = ["DATABASE_URL", "DB_URL"]) {
+  const src = stripComments(configSource);
+  const provided = new Set();
+  for (const block of envBlocks(src)) {
+    for (const v of candidates) {
+      const val = envKeyValue(block, v);
+      if (val == null) continue;
+      if (/process\.env\.(?:CI|GITHUB_ACTIONS)\b/.test(val) || !/\bthrow\b/.test(val)) provided.add(v);
+    }
+  }
+  return provided;
+}
+
 function configProvidesFor(absTestFile) {
   let dir = dirname(absTestFile);
   while (dir.startsWith(REPO_ROOT) && dir !== REPO_ROOT) {
     for (const name of ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"]) {
       const f = join(dir, name);
       if (existsSync(f)) {
-        if (!_vitestCache.has(f)) {
-          const src = readFileSync(f, "utf8");
-          const ciAware = /GITHUB_ACTIONS|process\.env\.CI\b/.test(src);
-          const provided = new Set();
-          if (ciAware) {
-            for (const v of ["DATABASE_URL", "DB_URL"]) {
-              if (new RegExp(`\\b${v}\\b`).test(src)) provided.add(v);
-            }
-          }
-          _vitestCache.set(f, provided);
-        }
+        if (!_vitestCache.has(f)) _vitestCache.set(f, vitestInjectedVars(readFileSync(f, "utf8")));
         return _vitestCache.get(f);
       }
     }
