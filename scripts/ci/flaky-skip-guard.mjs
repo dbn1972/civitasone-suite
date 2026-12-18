@@ -199,7 +199,12 @@ export function evaluateGovernance(tag, todayISO) {
 // the package's own vitest.config (REL-035 DATABASE_URL/DB_URL). A gate that
 // fails verification is a violation: the tag cannot be used to hide a skip.
 // Genuinely never-run gates (LocalStack, RabbitMQ, Meilisearch, owner DSNs...)
-// can't be verified and stay on FLAKY-SKIP + expiry as before.
+// can't be verified and stay on FLAKY-SKIP + expiry as before. A gate that
+// resolves through an `await`ed connectivity probe (`const reachable = await
+// probe(); skipIf(!reachable)`) is NOT a deterministic gate — env vars being set
+// does not prove the probe succeeds — so it can never be CI-GATED. The tagged
+// vars must also be the ones the skipIf itself reads (extractSkipIfGate), so a
+// tag cannot borrow an unrelated provisioned var to dodge expiry governance.
 const CI_GATED_RE = /\/\/\s*CI-GATED:\s*(.*)$/;
 
 /** Parses `// CI-GATED: VAR1, VAR2 — reason`. Vars are the leading UPPER_SNAKE tokens. */
@@ -217,17 +222,101 @@ export function parseCiGatedTag(line) {
   return { vars, reason, raw };
 }
 
+const NOT_GATE_IDENT = new Set([
+  "process", "env", "Boolean", "true", "false", "null", "undefined", "typeof", "new",
+  "existsSync", "await", "async", "String", "Number", "Object", "length", "trim",
+]);
+
+/** `process.env.X` / `process.env["X"]` names referenced in a source snippet. */
+function envRefs(src) {
+  const out = [];
+  for (const m of src.matchAll(/process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g)) out.push(m[1]);
+  for (const m of src.matchAll(/process\.env\[\s*["'`]([^"'`]+)["'`]\s*\]/g)) out.push(m[1]);
+  return out;
+}
+
+/** Text of the first balanced `(...)` argument list starting at `src[openIdx] === "("`. */
+function balancedArgs(src, openIdx) {
+  let depth = 0;
+  for (let k = openIdx; k < src.length; k++) {
+    if (src[k] === "(") depth++;
+    else if (src[k] === ")" && --depth === 0) return src.slice(openIdx + 1, k);
+  }
+  return src.slice(openIdx + 1);
+}
+
+/** Initializer text of `const|let|var NAME = <init>;` in the file, or null. */
+function findInitializer(fileText, name) {
+  const m = new RegExp(`\\b(?:const|let|var)\\s+${name}\\b(?:\\s*:[^=]+)?\\s*=\\s*`).exec(fileText);
+  if (!m) return null;
+  let depth = 0;
+  const from = m.index + m[0].length;
+  for (let k = from; k < Math.min(fileText.length, from + 800); k++) {
+    const c = fileText[k];
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (c === ";" && depth <= 0) return fileText.slice(from, k);
+  }
+  return fileText.slice(from, from + 800);
+}
+
+/**
+ * Statically resolves what a `.skipIf(<expr>)` at lines[i] depends on:
+ *   vars    env var names the gate reads, directly or through local consts
+ *   probe   true if any link in the chain is `await`ed (a runtime connectivity
+ *           probe — NOT a deterministic env gate)
+ *   orLike  the expression combines vars with ?? / || (any one opens it)
+ */
+export function extractSkipIfGate(lines, i) {
+  const fileText = lines.join("\n");
+  const at = lines[i].search(/\.skipIf\(/);
+  const joined = lines.slice(i, Math.min(i + 4, lines.length)).join("\n");
+  const open = joined.indexOf("(", joined.indexOf(".skipIf"));
+  const expr = at < 0 ? "" : balancedArgs(joined, open);
+  const vars = new Set(envRefs(expr));
+  let probe = /\bawait\b/.test(expr);
+  let orLike = /\?\?|\|\|/.test(expr);
+  const seen = new Set();
+  const visit = (snippet, depth) => {
+    for (const id of snippet.match(/[A-Za-z_$][\w$]*/g) ?? []) {
+      if (NOT_GATE_IDENT.has(id) || seen.has(id) || depth > 4) continue;
+      seen.add(id);
+      const init = findInitializer(fileText, id);
+      if (init == null) continue;
+      for (const v of envRefs(init)) vars.add(v);
+      if (/\bawait\b/.test(init)) probe = true;
+      if (/\?\?|\|\|/.test(init)) orLike = true;
+      visit(init.replace(/process\.env\.[A-Za-z0-9_]+/g, ""), depth + 1);
+    }
+  };
+  visit(expr.replace(/process\.env\.[A-Za-z0-9_]+/g, ""), 0);
+  return { vars, probe, orLike };
+}
+
 /**
  * Verifies a CI-GATED tag. `ctx`:
  *   ciJobEnv         Set — env keys ci.yml's `test:` job provisions
  *   turboPassThrough Set — turbo.json test.passThroughEnv
  *   configProvides   Set — vars the package's vitest.config injects under CI
- * A var is satisfied if (ciJobEnv AND turboPassThrough) OR configProvides.
+ *   gate             {vars, probe, orLike} from extractSkipIfGate() — what THIS skipIf reads
+ * Rules: the gate must be a deterministic env read (no awaited probe); every
+ * tagged var must be one the skipIf actually consumes (no borrowing an
+ * unrelated var that happens to be provisioned); a gate var left untagged is
+ * only OK when the expression is ??/||-style; and each tagged var must be
+ * (ciJobEnv AND turboPassThrough) OR configProvides.
  */
 export function evaluateCiGated(tag, ctx) {
   if (!tag) return { status: "missing" };
   if (tag.vars.length === 0) return { status: "ci-gate-empty" };
   if (tag.reason.length < 8) return { status: "ci-gate-no-reason" };
+  const gate = ctx.gate ?? { vars: new Set(), probe: false, orLike: false };
+  if (gate.probe) return { status: "ci-gate-probe" };
+  const notInGate = tag.vars.filter((v) => !gate.vars.has(v));
+  if (notInGate.length > 0) return { status: "ci-gate-unsatisfied", missing: notInGate, reason: "not-in-gate" };
+  const untagged = [...gate.vars].filter((v) => !tag.vars.includes(v));
+  if (untagged.length > 0 && !gate.orLike) {
+    return { status: "ci-gate-unsatisfied", missing: untagged, reason: "gate-var-untagged" };
+  }
   const missing = tag.vars.filter(
     (v) => !((ctx.ciJobEnv.has(v) && ctx.turboPassThrough.has(v)) || ctx.configProvides.has(v)),
   );
@@ -359,7 +448,7 @@ function scanRepo() {
         governance = { status: "self-documented" };
       } else if (match.kind === "env-gated" && (CI_GATED_RE.test(lines[i]) || CI_GATED_RE.test(lines[i - 1] ?? ""))) {
         const ciTag = parseCiGatedTag(CI_GATED_RE.test(lines[i]) ? lines[i] : lines[i - 1]);
-        governance = evaluateCiGated(ciTag, { ...ciCtx, configProvides: configProvidesFor(abs) });
+        governance = evaluateCiGated(ciTag, { ...ciCtx, configProvides: configProvidesFor(abs), gate: extractSkipIfGate(lines, i) });
       } else {
         const sameLineTag = parseGovernanceTag(lines[i]);
         const prevLineTag = sameLineTag ? null : parseGovernanceTag(lines[i - 1]);
@@ -371,7 +460,7 @@ function scanRepo() {
       const entry = { key, file: rel, line: i + 1, kind, title, governance };
       entries.push(entry);
 
-      if (["missing", "empty", "expired", "ci-gate-empty", "ci-gate-no-reason", "ci-gate-unsatisfied"].includes(governance.status)) {
+      if (["missing", "empty", "expired", "ci-gate-empty", "ci-gate-no-reason", "ci-gate-unsatisfied", "ci-gate-probe"].includes(governance.status)) {
         violations.push({ entry, reason: governance.status });
       }
     }

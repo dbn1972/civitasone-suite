@@ -1,9 +1,10 @@
 {
-  "$comment": "TRACKED DEBT, not an approved state. Each entry is a test that is hard-skipped (.skip/.todo/xdescribe/xit/xtest), env-gated (.skipIf on an unset var/unreachable dependency), or a Playwright runtime-conditional test.skip(condition, message). REL-014: this file is the inventory scripts/ci/flaky-skip-guard.mjs ratchets against — it fails on a NEW skip not listed here, and on a STALE entry (no longer a skip in source). Every hard/env-gated entry must ALSO carry its own inline // FLAKY-SKIP: <reason> (expires: YYYY-MM-DD) comment at the call site — this file tracks identity and count so the total cannot silently grow, it does not replace the inline requirement. Regenerate with --write-baseline after adding/removing/un-skipping a test. See docs/ENTERPRISE-GAP-REPORT-2026-09-07.md REL-014.",
+  "$comment": "TRACKED DEBT, not an approved state. Each entry is a test that is hard-skipped (.skip/.todo/xdescribe/xit/xtest), env-gated (.skipIf on an unset var/unreachable dependency), a Playwright runtime-conditional test.skip(condition, message), or ci-gated (a .skipIf whose gate the guard VERIFIED is open in CI via a // CI-GATED: tag, so it RUNS in CI and needs no expiry). REL-014: this file is the inventory scripts/ci/flaky-skip-guard.mjs ratchets against — it fails on a NEW skip not listed here, and on a STALE entry (no longer a skip in source). Every hard/env-gated entry must ALSO carry its own inline // FLAKY-SKIP: <reason> (expires: YYYY-MM-DD) comment at the call site — this file tracks identity and count so the total cannot silently grow, it does not replace the inline requirement. Regenerate with --write-baseline after adding/removing/un-skipping a test. See docs/ENTERPRISE-GAP-REPORT-2026-09-07.md REL-014.",
   "generatedAt": "2026-12-18",
   "hardSkipCount": 9,
-  "envGatedCount": 61,
+  "envGatedCount": 31,
   "runtimeConditionalCount": 5,
+  "ciGatedCount": 30,
   "count": 75,
   "entries": [
     {
@@ -69,72 +70,72 @@
     {
       "key": "services/citizen-service/tests/helpdesk.perf.test.ts::citizen helpdesk query perf (p95)",
       "file": "services/citizen-service/tests/helpdesk.perf.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/analytics.e2e.test.ts::court-service analytics summary (e2e, RLS)",
       "file": "services/court-service/tests/analytics.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/case-list-pagination.e2e.test.ts::court-service case list — total + pagination (e2e, RLS)",
       "file": "services/court-service/tests/case-list-pagination.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/case-order-hearing-precheck.e2e.test.ts::synchronous pre-checks for illegal state transitions",
       "file": "services/court-service/tests/case-order-hearing-precheck.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/cause-list-lookup.e2e.test.ts::court-service cause-list lookup (e2e, RLS)",
       "file": "services/court-service/tests/cause-list-lookup.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/cause-list-purpose.e2e.test.ts::court-service cause-list item purpose (e2e, RLS)",
       "file": "services/court-service/tests/cause-list-purpose.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/court-documents.e2e.test.ts::court-documents PDF rendering (e2e, RLS)",
       "file": "services/court-service/tests/court-documents.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/hearings-flat-and-search.e2e.test.ts::court-service flat hearings + case search (e2e, RLS)",
       "file": "services/court-service/tests/hearings-flat-and-search.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/lifecycle.e2e.test.ts::court-service FULL-LIFECYCLE walkthrough (e2e, real stack, RLS)",
       "file": "services/court-service/tests/lifecycle.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/order-dsc-verification.e2e.test.ts::GAP-COURT-ORDERS-02 server-side DSC verification (real DB)",
       "file": "services/court-service/tests/order-dsc-verification.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/overdue.e2e.test.ts::court-service overdue / pendency MIS reads (e2e, RLS)",
       "file": "services/court-service/tests/overdue.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/public-lookup.e2e.test.ts::public case-status lookup (e2e — configurable OTP/captcha/open)",
       "file": "services/court-service/tests/public-lookup.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/smoke.e2e.test.ts::court-service e2e smoke (real DB, RLS through HTTP)",
       "file": "services/court-service/tests/smoke.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/court-service/tests/write-path.e2e.test.ts::court-service write-path + §47 full loop (e2e, real DB, RLS)",
       "file": "services/court-service/tests/write-path.e2e.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/document-service/tests/bulk-scan-adapter.test.ts::document_scanner role: cross-tenant read-only discovery (migration 0007)",
@@ -154,7 +155,7 @@
     {
       "key": "services/finance-service/tests/municipal-head-0075-seed.test.ts::0075 for a freshly onboarded tenant (real DB)",
       "file": "services/finance-service/tests/municipal-head-0075-seed.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/finance-service/tests/municipal-head-0075-seed.test.ts::migration 0192 backfills an already-onboarded tenant lacking 0075, and is idempotent",
@@ -169,7 +170,7 @@
     {
       "key": "services/finance-service/tests/payments.perf.test.ts::finance payments query perf (p95)",
       "file": "services/finance-service/tests/payments.perf.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/gateway-service/tests/search-readiness-real-meili.test.ts::gateway search on a legacy Meilisearch index (kind not filterable)",
@@ -179,12 +180,12 @@
     {
       "key": "services/gateway-service/tests/sec-021-actor-id-audit-log.integration.test.ts::SEC-021 — jwt-edge x-actor-id -> real hrms audit-log row, real HTTP",
       "file": "services/gateway-service/tests/sec-021-actor-id-audit-log.integration.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/gateway-service/tests/sec-024-verify-real-http.test.ts::SEC-024 — apiKeyPreHandler → identity-service, real HTTP",
       "file": "services/gateway-service/tests/sec-024-verify-real-http.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/hrms-service/tests/consultant-invoice-routes.test.ts::500 — unhandled error from insert propagates through error handler",
@@ -234,47 +235,47 @@
     {
       "key": "services/identity-service/tests/apikeys-breakglass.db.test.ts::api-keys + break-glass — DB integration",
       "file": "services/identity-service/tests/apikeys-breakglass.db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sec-006-session-revoke-denylist.db.test.ts::sessions consumer — SEC-006 denylist wiring (real consumer, real Postgres)",
       "file": "services/identity-service/tests/sec-006-session-revoke-denylist.db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sec-024-internal-verify-route.test.ts::SEC-024 — POST /internal/apikeys/verify",
       "file": "services/identity-service/tests/sec-024-internal-verify-route.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sec-025-scim-tokens-rls.test.ts::SEC-025 — scim.scim_tokens: DB-level RLS backstop for writes",
       "file": "services/identity-service/tests/sec-025-scim-tokens-rls.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/session-reaper.db.test.ts::sessions — expired-session reaper (RLS scanner-role regression guard)",
       "file": "services/identity-service/tests/session-reaper.db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sessions-cross-tenant-revoke.db.test.ts::DELETE /identity/sessions/:id — cross-tenant isolation + audit (GAP-TENANT-ADMIN-SESSIONS-06)",
       "file": "services/identity-service/tests/sessions-cross-tenant-revoke.db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sync.perf.test.ts::identity sync query perf (p95)",
       "file": "services/identity-service/tests/sync.perf.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/sync.protocol.test.ts::sync protocol — idempotency + conflict detection",
       "file": "services/identity-service/tests/sync.protocol.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/webauthn-credentials.route.test.ts::WebAuthn credential delete — ownership + real deletion (DOM-005)",
       "file": "services/identity-service/tests/webauthn-credentials.route.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/identity-service/tests/webauthn-credentials.route.test.ts::WebAuthn credential rename -- ownership + real rename (GAP-IDENTITY-WEBAUTHN-02)",
@@ -284,12 +285,12 @@
     {
       "key": "services/inspection-service/tests/migration-0033-fq9-real-db.test.ts::an existing row that violates the new CHECK never leaves the table without one (NOT VALID + NOTICE)",
       "file": "services/inspection-service/tests/migration-0033-fq9-real-db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/inspection-service/tests/migration-0033-fq9-real-db.test.ts::old shape, run twice: question_id becomes text (uuids preserved), ",
       "file": "services/inspection-service/tests/migration-0033-fq9-real-db.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/loyalty-service/tests/integration/loyalty-money.int.test.ts::loyalty repo — real Postgres (money correctness)",
@@ -299,7 +300,7 @@
     {
       "key": "services/market-service/tests/def11-pii-at-rest.test.ts::DEF-11 legacy plaintext rows + backfill",
       "file": "services/market-service/tests/def11-pii-at-rest.test.ts",
-      "kind": "env-gated"
+      "kind": "ci-gated"
     },
     {
       "key": "services/notification-service/tests/ch19-attachments-storage.localstack.test.ts::DOM-006: attachments genuinely round-trip through real S3/LocalStack",

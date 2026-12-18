@@ -19,6 +19,7 @@ import {
   parseCiGatedTag,
   evaluateCiGated,
   parseJobEnvKeys,
+  extractSkipIfGate,
 } from "../../scripts/ci/flaky-skip-guard.mjs";
 
 describe("flaky-skip-guard: classifySkipOccurrence()", () => {
@@ -255,12 +256,14 @@ describe("flaky-skip-guard: REL-040 end-to-end governance composition (regressio
 });
 
 describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
-  const ctx = {
-    ciJobEnv: new Set(["COURT_E2E", "PGHOST", "BULK_SCAN_TEST_SUPERUSER_URL"]),
+  const base = {
+    ciJobEnv: new Set(["COURT_E2E", "PGHOST", "PGPORT", "BULK_SCAN_TEST_SUPERUSER_URL"]),
     // BULK_SCAN_TEST_SUPERUSER_URL is deliberately absent: set in ci.yml but dropped by turbo strict env.
-    turboPassThrough: new Set(["COURT_E2E", "PGHOST", "CI"]),
+    turboPassThrough: new Set(["COURT_E2E", "PGHOST", "PGPORT", "CI"]),
     configProvides: new Set(["DATABASE_URL"]),
   };
+  const gate = (probe = false, orLike = false, ...vars: string[]) => ({ vars: new Set(vars), probe, orLike });
+  const ctx = (...vars: string[]) => ({ ...base, gate: gate(false, false, ...vars) });
 
   it("parses leading gate vars and the reason", () => {
     expect(parseCiGatedTag("// CI-GATED: PGHOST, PGPORT — probe of the CI Postgres")).toEqual({
@@ -272,36 +275,106 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
   });
 
   it("accepts a gate provisioned in ci.yml AND passed through turbo", () => {
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E — runs in the Tests job"), ctx)).toEqual({
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E — runs in the Tests job"), ctx("COURT_E2E"))).toEqual({
       status: "ci-gated",
     });
   });
 
   it("accepts a gate injected by the package vitest.config (REL-035)", () => {
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: DATABASE_URL — vitest config provides it"), ctx)).toEqual({
-      status: "ci-gated",
-    });
+    expect(
+      evaluateCiGated(parseCiGatedTag("// CI-GATED: DATABASE_URL — vitest config provides it"), ctx("DATABASE_URL")),
+    ).toEqual({ status: "ci-gated" });
   });
 
   it("REJECTS a var set in ci.yml but missing from turbo passThroughEnv (the silent-skip hole)", () => {
-    const r = evaluateCiGated(parseCiGatedTag("// CI-GATED: BULK_SCAN_TEST_SUPERUSER_URL — claimed to run"), ctx);
+    const r = evaluateCiGated(
+      parseCiGatedTag("// CI-GATED: BULK_SCAN_TEST_SUPERUSER_URL — claimed to run"),
+      ctx("BULK_SCAN_TEST_SUPERUSER_URL"),
+    );
     expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: ["BULK_SCAN_TEST_SUPERUSER_URL"] });
   });
 
   it("REJECTS a var provisioned nowhere, and a partially satisfied list", () => {
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: RABBIT_URL — needs rabbit"), ctx).status).toBe(
-      "ci-gate-unsatisfied",
-    );
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E, RABBIT_URL — mixed satisfied and unsatisfied"), ctx)).toEqual({
-      status: "ci-gate-unsatisfied",
-      missing: ["RABBIT_URL"],
-    });
+    expect(
+      evaluateCiGated(parseCiGatedTag("// CI-GATED: RABBIT_URL — needs rabbit"), ctx("RABBIT_URL")).status,
+    ).toBe("ci-gate-unsatisfied");
+    expect(
+      evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E, RABBIT_URL — mixed satisfied and unsatisfied"), ctx("COURT_E2E", "RABBIT_URL")),
+    ).toEqual({ status: "ci-gate-unsatisfied", missing: ["RABBIT_URL"] });
   });
 
   it("rejects an empty var list or missing reason, and a missing tag", () => {
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: — no vars here at all"), ctx).status).toBe("ci-gate-empty");
-    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E"), ctx).status).toBe("ci-gate-no-reason");
-    expect(evaluateCiGated(null, ctx).status).toBe("missing");
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: — no vars here at all"), ctx()).status).toBe("ci-gate-empty");
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E"), ctx("COURT_E2E")).status).toBe("ci-gate-no-reason");
+    expect(evaluateCiGated(null, ctx()).status).toBe("missing");
+  });
+
+  it("SPOOF: rejects a provisioned var that the skipIf does not read (LocalStack gate tagged PGHOST/PGPORT)", () => {
+    const lines = [
+      'const localstackUp = await probeLocalstack(process.env.LOCALSTACK_ENDPOINT);',
+      "// CI-GATED: PGHOST, PGPORT — borrowed from the Postgres service",
+      'describe.skipIf(!localstackUp)("Payroll to GL live SQS", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 2);
+    expect(g.vars.has("LOCALSTACK_ENDPOINT")).toBe(true);
+    expect(g.vars.has("PGHOST")).toBe(false);
+    const r = evaluateCiGated(parseCiGatedTag(lines[1]), { ...base, gate: g });
+    expect(r.status).not.toBe("ci-gated");
+  });
+
+  it("SPOOF: rejects tagged vars not consumed by a deterministic gate", () => {
+    const lines = [
+      'const RUN = process.env.COURT_E2E === "1";',
+      "// CI-GATED: PGHOST, PGPORT — borrowed",
+      'describe.skipIf(!RUN)("x suite here", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 2);
+    expect([...g.vars]).toEqual(["COURT_E2E"]);
+    expect(evaluateCiGated(parseCiGatedTag(lines[1]), { ...base, gate: g })).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: ["PGHOST", "PGPORT"],
+      reason: "not-in-gate",
+    });
+  });
+
+  it("rejects a runtime connectivity probe even when PGHOST/PGPORT are provisioned", () => {
+    const lines = [
+      "const reachable = await probeReachable();",
+      "// CI-GATED: PGHOST, PGPORT — probe of CI postgres",
+      'describe.skipIf(!reachable)("live pg", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 2);
+    expect(g.probe).toBe(true);
+    expect(evaluateCiGated(parseCiGatedTag(lines[1]), { ...base, gate: g })).toEqual({ status: "ci-gate-probe" });
+  });
+
+  it("resolves env vars through a const chain and multi-line skipIf, and accepts a ?? gate with one tagged var", () => {
+    const lines = [
+      "const DB = process.env.DATABASE_URL ?? process.env.DB_URL;",
+      "const RUN_DB = Boolean(DB);",
+      "// CI-GATED: DATABASE_URL — vitest config provides it",
+      "describe.skipIf(",
+      "  !RUN_DB,",
+      ')("chain", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 3);
+    expect([...g.vars].sort()).toEqual(["DATABASE_URL", "DB_URL"]);
+    expect(g.orLike).toBe(true);
+    expect(evaluateCiGated(parseCiGatedTag(lines[2]), { ...base, gate: g }).status).toBe("ci-gated");
+  });
+
+  it("an AND-style gate must tag every var it reads", () => {
+    const lines = [
+      "const ok = Boolean(process.env.PGHOST && process.env.PGPORT);",
+      "// CI-GATED: PGHOST — only one",
+      'it.skipIf(!ok)("both needed", () => {});',
+    ];
+    const g = extractSkipIfGate(lines, 2);
+    expect(evaluateCiGated(parseCiGatedTag(lines[1]), { ...base, gate: g })).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: ["PGPORT"],
+      reason: "gate-var-untagged",
+    });
   });
 
   it("parseJobEnvKeys reads only the target job's env block", () => {

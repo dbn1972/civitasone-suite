@@ -113,7 +113,7 @@ async function probe(): Promise<boolean> {
 
 const reachable = await probe();
 
-// CI-GATED: PGHOST, PGPORT — Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf.
+// FLAKY-SKIP: gated on a runtime Postgres connectivity probe (PGHOST/PGPORT), not a deterministic env read; observed RUNNING in main CI run 50235080993 Tests job (3 tests, 0 skipped) but env vars alone do not prove the probe succeeds (cf. packages/db jsonb-encoding.test.ts, same shape, skips 12/27 in CI). (expires: 2027-06-30)
 describe.skipIf(!reachable)(
   "REL-032 -- castVoteTx's own queries filter on tenantId, independent of RLS (superuser connection, RLS provably inert)",
   () => {

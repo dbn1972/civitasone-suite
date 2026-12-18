@@ -18,7 +18,7 @@ function wireTenantAwareQueue(q: Queue): Queue {
   return q;
 }
 
-// CI-GATED: DATABASE_URL, DB_URL — Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf.
+// CI-GATED: DB_URL — Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf.
 describe.skipIf(!dbUrl)("sync protocol — idempotency + conflict detection", () => {
   const tenantId = "00000000-0000-0000-0000-000000000001";
   const deviceId = randomUUID();
