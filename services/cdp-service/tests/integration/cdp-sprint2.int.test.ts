@@ -98,7 +98,7 @@ async function createSegment(tenantId: string, criteria: Record<string, unknown>
   return id;
 }
 
-// FLAKY-SKIP: Requires a real, reachable Postgres (probed at startup); not provisioned in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!reachable)("cdp sprint-2 repos — real Postgres", () => {
   afterAll(async () => {
     for (const tenantId of [TENANT_A, TENANT_B]) {

@@ -46,7 +46,7 @@ async function deleteOwnRows(): Promise<void> {
   await client!`DELETE FROM _outbox.messages WHERE topic LIKE 'perf008.test.%'`;
 }
 
-// FLAKY-SKIP: Requires DATABASE_URL against a real Postgres with the PERF-008 schema_version column applied; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Requires DATABASE_URL against a real Postgres with the PERF-008 schema_version column applied; unset in standard CI so this suite never executes there. (expires: 2027-06-30)
 describe.skipIf(!DATABASE_URL)("enqueue() schema_version — live Postgres (PERF-008)", () => {
   beforeEach(async () => {
     await deleteOwnRows();

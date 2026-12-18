@@ -22,7 +22,7 @@ const rabbitUrl = process.env.RABBITMQ_URL;
 const TRACEPARENT_RE = /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// FLAKY-SKIP: Requires a real RabbitMQ (RABBITMQ_URL); unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Requires a real RabbitMQ (RABBITMQ_URL); unset in standard CI so this suite never executes there. (expires: 2027-06-30)
 describe.skipIf(!rabbitUrl)("RabbitMqQueue traceparent ↔ real RabbitMQ (PERF-008)", () => {
   let queue: RabbitMqQueue;
 

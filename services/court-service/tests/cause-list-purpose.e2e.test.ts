@@ -40,7 +40,7 @@ const token = (tid: string) =>
 
 let app: FastifyInstance;
 
-// FLAKY-SKIP: Requires COURT_E2E=1 plus a live court-service stack (real Postgres); unset in standard CI runs without it. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
 describe.skipIf(!RUN)("court-service cause-list item purpose (e2e, RLS)", () => {
   beforeAll(async () => {
     app = await buildApp();

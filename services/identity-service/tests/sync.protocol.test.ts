@@ -18,7 +18,7 @@ function wireTenantAwareQueue(q: Queue): Queue {
   return q;
 }
 
-// FLAKY-SKIP: Requires DB_URL against a real Postgres for sync protocol idempotency/conflict-detection; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!dbUrl)("sync protocol — idempotency + conflict detection", () => {
   const tenantId = "00000000-0000-0000-0000-000000000001";
   const deviceId = randomUUID();

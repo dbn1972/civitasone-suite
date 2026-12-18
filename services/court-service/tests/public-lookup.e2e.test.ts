@@ -68,7 +68,7 @@ async function seedCase(tenant: string, cnr: string, title: string) {
   });
 }
 
-// FLAKY-SKIP: Requires COURT_E2E=1 plus a live court-service stack (real Postgres + HTTP); unset in standard CI so this e2e suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
 describe.skipIf(!RUN)("public case-status lookup (e2e — configurable OTP/captcha/open)", () => {
   beforeAll(async () => {
     // The captcha-mode case below sends the dev bypass token "test-captcha-ok";

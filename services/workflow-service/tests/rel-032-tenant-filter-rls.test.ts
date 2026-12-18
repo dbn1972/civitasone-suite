@@ -60,7 +60,7 @@ async function probe(): Promise<boolean> {
 
 const reachable = await probe();
 
-// FLAKY-SKIP: Requires a real, reachable Postgres (probed at startup) — REL-032's RLS backstop against a real workflow_svc connection; not provisioned in standard CI. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!reachable)(
   "REL-032 -- RLS is an independently-verified backstop for the unscoped query shape (real workflow_svc connection, no mocks)",
   () => {

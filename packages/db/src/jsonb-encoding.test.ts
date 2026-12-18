@@ -139,7 +139,7 @@ const probe = pgTable("jsonb_probe", {
   data: jsonb("data"),
 });
 
-// FLAKY-SKIP: Requires a real, reachable Postgres (probed via probeReachable() at startup); not provisioned in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT (JSONB_TEST_DATABASE_URL override), which ci.yml's Tests job provisions and bootstraps, so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!reachable)("jsonb encoding — live Postgres round-trip", () => {
   let client: postgres.Sql<{}>;
   let db: PostgresJsDatabase<Record<string, never>>;
