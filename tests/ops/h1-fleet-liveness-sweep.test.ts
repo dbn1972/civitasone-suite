@@ -5,12 +5,12 @@
 import { describe, it, expect, afterAll } from "vitest";
 import net from "node:net";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // @ts-expect-error plain .mjs module
-import { sweep, targetsFromPm2, buildAlertmanagerPayload, FAILURE_CODE } from "../../scripts/ops/fleet-liveness-sweep.mjs";
+import { sweep, targetsFromPm2, confirmFailures, buildAlertmanagerPayload, FAILURE_CODE } from "../../scripts/ops/fleet-liveness-sweep.mjs";
 
 const SCRIPT = resolve(__dirname, "../../scripts/ops/fleet-liveness-sweep.mjs");
 const servers: net.Server[] = [];
@@ -61,23 +61,44 @@ describe("fleet-liveness-sweep (H1)", () => {
     expect(alert.annotations.code).toBe(FAILURE_CODE);
   });
 
-  it("CLI: exits 1 with the greppable code + status file on a dead service; exits 0 and ok when healthy", async () => {
+  it("does not target a launching (mid-deploy) service", async () => {
+    const dead = await freeClosedPort();
+    const targets = targetsFromPm2([app("animal", dead, "launching"), app("market", dead, "online")]);
+    expect(targets.map((t: { name: string }) => t.name)).toEqual(["market"]);
+  });
+
+  it("hysteresis: a first-sweep suspect is not confirmed; a repeat suspect is; stale state is ignored", () => {
+    const s = [{ name: "animal" }];
+    const now = new Date("2026-01-01T00:10:00Z");
+    expect(confirmFailures(s, null, now)).toEqual([]);
+    expect(confirmFailures(s, { checkedAt: "2026-01-01T00:08:00Z", suspects: [] }, now)).toEqual([]);
+    expect(confirmFailures(s, { checkedAt: "2026-01-01T00:08:00Z", suspects: ["animal"] }, now)).toEqual(s);
+    expect(confirmFailures(s, { checkedAt: "2025-12-31T23:50:00Z", suspects: ["animal"] }, now)).toEqual([]); // stale (>10min)
+  });
+
+  it("CLI: quiet on the first failing sweep (deploy-safe), exits 1 + code + status file on the second; ok when healthy", async () => {
     const dir = mkdtempSync(join(tmpdir(), "h1-sweep-"));
     const statusFile = join(dir, "status.json");
     const live = await listen();
     const dead = await freeClosedPort();
+    const link = join(dir, "sweep-link.mjs");
+    symlinkSync(SCRIPT, link); // symlinked invocation must still run (monitor must never fail open)
     const run = (apps: unknown[]) => {
       const f = join(dir, "apps.json");
       writeFileSync(f, JSON.stringify(apps));
-      return spawnSync(process.execPath, [SCRIPT, "--apps-file", f], {
+      return spawnSync(process.execPath, [link, "--apps-file", f], {
         encoding: "utf8",
         env: { PATH: process.env.PATH ?? "", LIVENESS_STATUS_FILE: statusFile },
       });
     };
-    const bad = run([app("market", live), app("animal", dead)]);
-    expect(bad.status).toBe(1);
-    expect(bad.stderr).toContain(FAILURE_CODE);
-    expect(bad.stderr).toContain("H1_ALERT_NOT_SENT"); // no channel configured in test env: reported, not silent
+    const bad = [app("market", live), app("animal", dead)];
+    const first = run(bad);
+    expect(first.status).toBe(0);
+    expect(JSON.parse(readFileSync(statusFile, "utf8")).suspects).toEqual(["animal"]);
+    const second = run(bad);
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain(FAILURE_CODE);
+    expect(second.stderr).toContain("H1_ALERT_NOT_SENT"); // no channel configured in test env: reported, not silent
     const st = JSON.parse(readFileSync(statusFile, "utf8"));
     expect(st.ok).toBe(false);
     expect(st.failures.map((f: { name: string }) => f.name)).toEqual(["animal"]);

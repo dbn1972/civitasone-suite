@@ -9,16 +9,22 @@
 // the PM2 status word.
 //
 // Targets: every PM2 app that declares env.PORT (HTTP services; workers have none),
-// except apps PM2 reports as deliberately `stopped`. Source: `pm2 jlist`, or
-// --apps-file <json> (fixture / offline use).
+// except apps PM2 reports as deliberately `stopped` or mid-start (`launching`). Source:
+// `pm2 jlist`, or --apps-file <json> (fixture / offline use).
+//
+// No paging on a normal deploy/reload: a not-listening service is only a SUSPECT on the first
+// sweep; it is reported (alert + exit 1) only if it was ALSO a suspect on the previous sweep
+// (state kept in the status file, ignored when older than STATE_MAX_AGE_MS). A reload finishes
+// within one cron interval; a zombie or crash loop stays down across sweeps and is caught on
+// the second one (<= ~2 intervals), however long it has been "online".
 //
 // Loud signal, in order:
 //   1. one JSON error line per dead service with the greppable code H1_SERVICE_NOT_LISTENING
-//   2. a status file (default $LIVENESS_STATUS_FILE or /var/log/civitasone/fleet-liveness.json)
-//      the ops layer can key on: {ok, checkedAt, failures:[...]}
-//   3. the platform's EXISTING alert channel (same env contract as notify-alert-channel.mjs
-//      / infra/observability/alertmanager.yml): ALERTMANAGER_SLACK_WEBHOOK, else
-//      ALERTMANAGER_URL (POST /api/v2/alerts, severity=critical -> existing routing tree)
+//   2. a status file (default $LIVENESS_STATUS_FILE, else ~/.civitasone/fleet-liveness.json; the
+//      directory is created) the ops layer can key on: {ok, checkedAt, suspects:[...], failures:[...]}
+//   3. the platform's EXISTING alert channel via the shared lib/alert-channel.mjs (the same code
+//      notify-alert-channel.mjs uses): ALERTMANAGER_SLACK_WEBHOOK, else ALERTMANAGER_URL
+//      (POST /api/v2/alerts, severity=critical -> existing routing tree)
 //   4. exit code 1 (cron/pm2 wrapper sees a failing run). Exit 2 = usage / cannot enumerate.
 //
 // Run from cron every 1-2 minutes, e.g.:
@@ -28,10 +34,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import net from "node:net";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, writeFileSync, mkdirSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { configuredChannel, postAlert } from "./lib/alert-channel.mjs";
 
 export const FAILURE_CODE = "H1_SERVICE_NOT_LISTENING";
+export const STATE_MAX_AGE_MS = 10 * 60_000;
 
 /** TCP connect probe: true iff something accepts a connection on host:port. */
 export function tcpProbe(host, port, timeoutMs = 2000) {
@@ -54,7 +64,7 @@ export function targetsFromPm2(list) {
     const env = p?.pm2_env ?? {};
     const port = Number(env.PORT);
     if (!Number.isInteger(port) || port <= 0) continue;
-    if (env.status === "stopped") continue;
+    if (env.status === "stopped" || env.status === "launching") continue; // parked, or mid-start
     out.push({ name: p.name, host: env.BIND_HOST || "127.0.0.1", port, pm2Status: env.status ?? "unknown", pid: p.pid ?? 0 });
   }
   return out;
@@ -64,6 +74,13 @@ export function targetsFromPm2(list) {
 export async function sweep(targets, probe = tcpProbe) {
   const results = await Promise.all(targets.map(async (t) => ({ t, up: await probe(t.host, t.port) })));
   return results.filter((r) => !r.up).map((r) => r.t);
+}
+
+/** Hysteresis: only suspects that were ALSO suspects on the previous (fresh) sweep are confirmed failures. */
+export function confirmFailures(suspects, previous, now = new Date()) {
+  const fresh = previous && now.getTime() - Date.parse(previous.checkedAt) <= STATE_MAX_AGE_MS;
+  const prev = new Set(fresh && Array.isArray(previous.suspects) ? previous.suspects : []);
+  return suspects.filter((s) => prev.has(s.name));
 }
 
 export function buildAlertmanagerPayload(failures, now = new Date(), ttlMs = 5 * 60_000) {
@@ -78,31 +95,26 @@ export function buildAlertmanagerPayload(failures, now = new Date(), ttlMs = 5 *
   }));
 }
 
-async function postJson(url, body) {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
-}
-
 async function notify(failures, env = process.env) {
-  const slack = env.ALERTMANAGER_SLACK_WEBHOOK;
-  const am = env.ALERTMANAGER_URL;
-  if (!slack && !am) return { sent: false, reason: "neither ALERTMANAGER_SLACK_WEBHOOK nor ALERTMANAGER_URL configured" };
+  if (!configuredChannel(env)) return { sent: false, reason: "neither ALERTMANAGER_SLACK_WEBHOOK nor ALERTMANAGER_URL configured" };
+  const lines = failures.map((f) => `${FAILURE_CODE} ${f.name} not listening on :${f.port} (PM2: ${f.pm2Status}, pid ${f.pid})`);
   try {
-    if (slack) {
-      const lines = failures.map((f) => `${FAILURE_CODE} ${f.name} not listening on :${f.port} (PM2: ${f.pm2Status}, pid ${f.pid})`);
-      await postJson(slack, { text: [":rotating_light: *CivitasOne service not listening*", ...lines].join("\n") });
-    } else {
-      await postJson(`${am.replace(/\/+$/, "")}/api/v2/alerts`, buildAlertmanagerPayload(failures));
-    }
+    await postAlert(
+      {
+        slackPayload: { text: [":rotating_light: *CivitasOne service not listening*", ...lines].join("\n") },
+        alertmanagerPayload: buildAlertmanagerPayload(failures),
+      },
+      env,
+    );
     return { sent: true };
   } catch (err) {
     return { sent: false, reason: `post failed: ${err.message}` };
   }
 }
 
-export function writeStatus(file, failures, checked, now = new Date()) {
+export function writeStatus(file, failures, checked, suspects = [], now = new Date()) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify({ ok: failures.length === 0, code: failures.length ? FAILURE_CODE : null, checkedAt: now.toISOString(), checked, failures }, null, 2));
+  writeFileSync(file, JSON.stringify({ ok: failures.length === 0, code: failures.length ? FAILURE_CODE : null, checkedAt: now.toISOString(), checked, suspects: suspects.map((s) => s.name), failures }, null, 2));
 }
 
 async function main() {
@@ -116,11 +128,20 @@ async function main() {
     process.exit(2);
   }
   const targets = targetsFromPm2(list);
-  const failures = await sweep(targets);
-  const statusFile = process.env.LIVENESS_STATUS_FILE || "/var/log/civitasone/fleet-liveness.json";
+  const suspects = await sweep(targets);
+  const statusFile = process.env.LIVENESS_STATUS_FILE || join(homedir(), ".civitasone", "fleet-liveness.json");
+  let previous = null;
   try {
-    writeStatus(statusFile, failures, targets.length);
+    previous = JSON.parse(readFileSync(statusFile, "utf8"));
+  } catch {
+    /* first run / unreadable: no hysteresis state */
+  }
+  let failures = confirmFailures(suspects, previous);
+  try {
+    writeStatus(statusFile, failures, targets.length, suspects);
   } catch (err) {
+    // Hysteresis state cannot persist, so we cannot wait for a second sweep: fail loud, never open.
+    failures = suspects;
     console.error(JSON.stringify({ level: "error", code: "H1_SWEEP_STATUS_WRITE_FAILED", msg: String(err.message) }));
   }
   if (failures.length === 0) {
@@ -133,7 +154,16 @@ async function main() {
   process.exit(1);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Node resolves symlinks for import.meta.url but not argv[1]; compare real paths so a symlinked or
+// relative invocation still runs (a monitor must never silently no-op).
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+})();
+if (isMain) {
   main().catch((err) => {
     console.error(JSON.stringify({ level: "error", code: "H1_SWEEP_FATAL", msg: String(err?.stack || err) }));
     process.exit(2);
