@@ -12,7 +12,13 @@ import { registerLifecycleConsumers } from "./modules/lifecycle/consumer.js";
 const log = pino({ name: "trade-worker" });
 
 // DEF-11: fail closed at boot if the PII key is missing.
-assertPiiKeyConfigured();
+try {
+  assertPiiKeyConfigured();
+} catch (err) {
+  // PM2's ESM container only logs an unhandled boot error and keeps the process alive (H1): exit non-zero.
+  console.error(JSON.stringify({ level: "fatal", code: "BOOT_FATAL", service: "trade-service-worker", msg: err instanceof Error ? err.message : String(err) }));
+  process.exit(1);
+}
 
 registerApplicationConsumers(queue);
 registerApprovalConsumers(queue);

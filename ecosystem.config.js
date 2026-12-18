@@ -561,15 +561,6 @@ const GRACEFUL_LIFECYCLE = {
   kill_timeout: 10000,
 };
 
-// H1: a municipal service whose required PII key is absent throws PiiKeyMissingError at boot and
-// exits non-zero (node exits 1 on the rejected top-level await / module-eval throw). PM2's default
-// min_uptime is 1s, so a boot that dies after ~1s is counted STABLE and restarted forever (restart
-// counter climbing, status flapping online/launching) -- masked, never failed. A min_uptime well
-// above the crash-at-boot time makes each such death an *unstable* restart, so max_restarts is
-// honoured and PM2 stops retrying instead of crash-looping. Healthy processes live far longer
-// than this and are unaffected. Opt-in via opts.failLoud (the municipal PII services).
-const FAIL_LOUD_BOOT = { min_uptime: 10000 };
-
 function svc(name, port, dbUser, dbName, extra = {}, opts = {}) {
   return {
     name,
@@ -581,7 +572,6 @@ function svc(name, port, dbUser, dbName, extra = {}, opts = {}) {
     restart_delay: 3000,
     max_restarts: 10,
     ...(opts.graceful ? GRACEFUL_LIFECYCLE : {}),
-    ...(opts.failLoud ? FAIL_LOUD_BOOT : {}),
     env: {
       // OBS-ATTR: unify service identity with the queue bus (bus.ts derives
       // `services/<name>-service` from pm_exec_path when SERVICE_NAME is unset);
@@ -613,7 +603,6 @@ function worker(name, dbUser, dbName, extra = {}, scriptFile = "dist/worker.js",
     restart_delay: 3000,
     max_restarts: 10,
     ...(opts.graceful ? GRACEFUL_LIFECYCLE : {}),
-    ...(opts.failLoud ? FAIL_LOUD_BOOT : {}),
     env: {
       // OBS-ATTR: same service id as the app + the queue bus path-derivation
       // (`<name>-service`), so the relay health alarm attributes drift to the
@@ -779,22 +768,22 @@ module.exports = {
     // split like court's), so the default worker() script ("dist/worker.js")
     // applies to every one.
     worker("advertisement", "advertisement_svc", "civitas_advertisement"),
-    worker("animal",        "animal_svc",        "civitas_animal", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("animal",        "animal_svc",        "civitas_animal", { ...MUNICIPAL_PII_ENV }),
     worker("building",      "building_svc",      "civitas_building"),
     worker("smarttransfer", "smarttransfer_svc", "civitas_smarttransfer", { SMARTTRANSFER_SCANNER_DATABASE_URL: scannerDbUrl("smarttransfer_scanner", "civitas_smarttransfer", "SMARTTRANSFER_SCANNER_DATABASE_URL") }),
-    worker("crematorium",   "crematorium_svc",   "civitas_crematorium", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("crematorium",   "crematorium_svc",   "civitas_crematorium", { ...MUNICIPAL_PII_ENV }),
     worker("drainage",      "drainage_svc",      "civitas_drainage"),
-    worker("event",         "event_svc",         "civitas_event", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("event",         "event_svc",         "civitas_event", { ...MUNICIPAL_PII_ENV }),
     worker("fire",          "fire_svc",          "civitas_fire"),
-    worker("market",        "market_svc",        "civitas_market", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("market",        "market_svc",        "civitas_market", { ...MUNICIPAL_PII_ENV }),
     worker("parking",       "parking_svc",       "civitas_parking"),
     worker("parks",         "parks_svc",         "civitas_parks"),
     worker("refund",        "refund_svc",        "civitas_refund", { ...REFUND_PII_ENV }),
-    worker("roadcut",       "roadcut_svc",       "civitas_roadcut", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("roadcut",       "roadcut_svc",       "civitas_roadcut", { ...MUNICIPAL_PII_ENV }),
     worker("sewerage",      "sewerage_svc",      "civitas_sewerage"),
-    worker("shop",          "shop_svc",          "civitas_shop", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("shop",          "shop_svc",          "civitas_shop", { ...MUNICIPAL_PII_ENV }),
     worker("swm",           "swm_svc",           "civitas_swm"),
-    worker("trade",         "trade_svc",         "civitas_trade", { ...MUNICIPAL_PII_ENV }, undefined, { failLoud: true }),
+    worker("trade",         "trade_svc",         "civitas_trade", { ...MUNICIPAL_PII_ENV }),
     worker("vendor",        "vendor_svc",        "civitas_vendor", { ...VENDOR_PII_ENV }),
 
     // Gateway catalogue CQRS — mutations publish gateway.catalogue.*; worker applies.
@@ -884,21 +873,21 @@ module.exports = {
     // lane per this guard's own docstring, not a reason to withhold the
     // static "startable + reachable" declaration below.
     svc("advertisement", 3073, "advertisement_svc", "civitas_advertisement", {}, { graceful: true }), // PERF-015
-    svc("animal",        3082, "animal_svc",        "civitas_animal", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("animal",        3082, "animal_svc",        "civitas_animal", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("building",      3071, "building_svc",      "civitas_building", {}, { graceful: true }), // PERF-015
-    svc("crematorium",   3083, "crematorium_svc",   "civitas_crematorium", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("crematorium",   3083, "crematorium_svc",   "civitas_crematorium", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("drainage",      3080, "drainage_svc",      "civitas_drainage", {}, { graceful: true }), // PERF-015
-    svc("event",         3076, "event_svc",         "civitas_event", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("event",         3076, "event_svc",         "civitas_event", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("fire",          3072, "fire_svc",          "civitas_fire", {}, { graceful: true }), // PERF-015
-    svc("market",        3085, "market_svc",        "civitas_market", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("market",        3085, "market_svc",        "civitas_market", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("parking",       3084, "parking_svc",       "civitas_parking", {}, { graceful: true }), // PERF-015
     svc("parks",         3081, "parks_svc",         "civitas_parks", {}, { graceful: true }), // PERF-015
     svc("refund",        3077, "refund_svc",        "civitas_refund", { ...REFUND_PII_ENV }, { graceful: true }), // PERF-015
-    svc("roadcut",       3075, "roadcut_svc",       "civitas_roadcut", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("roadcut",       3075, "roadcut_svc",       "civitas_roadcut", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("sewerage",      3078, "sewerage_svc",      "civitas_sewerage", {}, { graceful: true }), // PERF-015
-    svc("shop",          3060, "shop_svc",          "civitas_shop", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("shop",          3060, "shop_svc",          "civitas_shop", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("swm",           3079, "swm_svc",           "civitas_swm", {}, { graceful: true }), // PERF-015
-    svc("trade",         3070, "trade_svc",         "civitas_trade", { ...MUNICIPAL_PII_ENV }, { graceful: true, failLoud: true }), // PERF-015
+    svc("trade",         3070, "trade_svc",         "civitas_trade", { ...MUNICIPAL_PII_ENV }, { graceful: true }), // PERF-015
     svc("vendor",        3074, "vendor_svc",        "civitas_vendor", { ...VENDOR_PII_ENV }, { graceful: true }), // PERF-015
 
     // ── SmartTransfer OS (ST-M01-12) ────────────────────────────────────────────
