@@ -7,6 +7,7 @@ const port = Number(process.env.PORT ?? 3070);
 // boot (e.g. PiiKeyMissingError) would leave a live process with no listener, reported "online".
 // Exit non-zero instead so PM2 sees a crash (H1).
 const fatal = (err: unknown): never => {
+  // eslint-disable-next-line no-console -- fatal boot handler: the app/logger may not exist; stderr is the only reliable sink
   console.error(JSON.stringify({ level: "fatal", code: "BOOT_FATAL", service: "trade-service", msg: err instanceof Error ? err.message : String(err) }));
   process.exit(1);
 };
