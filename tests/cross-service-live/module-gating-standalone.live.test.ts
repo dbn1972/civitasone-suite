@@ -91,7 +91,7 @@ function fakeReq(tenantId: string) {
   return { headers: { "x-tenant-id": tenantId }, id: "live-req", log: { warn() {} } } as never;
 }
 
-// FLAKY-SKIP: Requires DATABASE_URL/DB_URL against a real disposable Postgres (bootstrap-postgres.sh); unset in the default unit lane so this never runs there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which the root vitest.config.mjs derives from PGHOST/PGPORT (set by ci.yml's Tests job), so this suite is expected to RUN wherever the root vitest config is used in CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!RUN_DB)("cross-service-live: module gating (D-17, D-ST-24)", () => {
   let adminProc: ChildProcess;
   let adminPort: number;

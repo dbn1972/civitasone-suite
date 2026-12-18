@@ -40,7 +40,7 @@ async function startWarm(q: SqsQueue): Promise<void> {
   await q.whenReady();
 }
 
-// FLAKY-SKIP: Requires a running LocalStack (AWS_ENDPOINT_URL) for real SQS; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Requires a running LocalStack (AWS_ENDPOINT_URL) for real SQS; unset in standard CI so this suite never executes there. (expires: 2027-06-30)
 describe.skipIf(!endpoint)("SqsQueue ↔ LocalStack (05-T5)", () => {
   let queue: SqsQueue;
 

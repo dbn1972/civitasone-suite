@@ -137,7 +137,7 @@ describe("DEF-11 market PII is ciphertext at rest", () => {
   });
 });
 
-// FLAKY-SKIP: Requires a DB superuser (probed via hasSuperuser) to insert pre-encryption legacy plaintext rows that bypass the at-rest encryption trigger and exercise the backfill path; the standard CI DB role is non-superuser so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on PGHOST/PGPORT/PGUSER/PGPASSWORD all being set; ci.yml's Tests job sets all four (PGUSER=civitas is the Postgres bootstrap superuser), so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!hasSuperuser)("DEF-11 legacy plaintext rows + backfill", () => {
   let admin: ReturnType<typeof adminClient>;
   beforeAll(() => {

@@ -26,7 +26,7 @@ function token(sub: string, roles: string[] = ["employee"]): string {
 }
 const headers = (sub: string) => ({ authorization: `Bearer ${token(sub)}` });
 
-// FLAKY-SKIP: Requires DATABASE_URL/DB_URL against a real Postgres for the DOM-005 real-deletion ownership check; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!RUN_DB)("WebAuthn credential delete — ownership + real deletion (DOM-005)", () => {
   let app: FastifyInstance;
   let repo: typeof import("../src/modules/webauthn/repo.js");

@@ -89,7 +89,7 @@ async function probe(): Promise<boolean> {
 
 const reachable = await probe();
 
-// FLAKY-SKIP: Requires a real, reachable Postgres (probed at startup) for the REL-033 tenant-scoped UNIQUE constraint check; not provisioned in standard CI. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!reachable)(
   "REL-033 -- committee_vote_unique is tenant-scoped: UNIQUE (tenant_id, decision_id, voter_id)",
   () => {

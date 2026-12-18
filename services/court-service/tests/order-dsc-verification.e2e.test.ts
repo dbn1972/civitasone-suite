@@ -74,8 +74,8 @@ async function waitFor(pred: () => Promise<boolean>, tries = 60, gapMs = 25): Pr
   return false;
 }
 
-// FLAKY-SKIP: requires COURT_E2E=1 plus a real Postgres on localhost:5672; the default vitest run mocks the DB. (expires: 2026-12-13)
-// FLAKY-SKIP: Requires COURT_E2E=1 plus a live court-service stack (real Postgres + HTTP); unset in standard CI so this e2e suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
+// FLAKY-SKIP: Gated on COURT_E2E=1, which ci.yml's Tests job sets ('1') next to a bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf (skips only on local runs without COURT_E2E). (expires: 2027-03-31)
 describe.skipIf(!RUN)("GAP-COURT-ORDERS-02 server-side DSC verification (real DB)", () => {
   const kp = generateTestDscKeypair({ cn: "Hon'ble District Judge" });
   const orderFields = { orderType: "final", orderText: "The petition is allowed.", orderDate: "2026-07-11", status: "pending_approval" };

@@ -56,7 +56,7 @@ afterAll(async () => {
 });
 
 // ── GROUP 1 — DB-level RLS backstop ─────────────────────────────────────────
-// FLAKY-SKIP: Requires DATABASE_URL/DB_URL against a real Postgres for the SEC-025 DB-level RLS backstop; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!RUN_DB)("SEC-025 — scim.scim_tokens: DB-level RLS backstop for writes", () => {
   const TENANT_A = "e1000000-0000-4000-8000-0000000000a1";
   const TENANT_B = "e1000000-0000-4000-8000-0000000000b1";

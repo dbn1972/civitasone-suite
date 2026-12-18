@@ -54,7 +54,7 @@ function wireTenantAwareQueue(q: Queue): Queue {
   return q;
 }
 
-// FLAKY-SKIP: Requires DATABASE_URL/DB_URL against a real Postgres for the SEC-006 denylist consumer wiring; unset in standard CI so this suite never executes there. (expires: 2026-12-13)
+// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
 describe.skipIf(!RUN_DB)("sessions consumer — SEC-006 denylist wiring (real consumer, real Postgres)", () => {
   let repo: typeof import("../src/modules/sessions/repo.js");
   let db: any;
