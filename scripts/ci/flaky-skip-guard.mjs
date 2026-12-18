@@ -222,11 +222,6 @@ export function parseCiGatedTag(line) {
   return { vars, reason, raw };
 }
 
-// Identifiers that are not "operands": literals/keywords and the pure coercion
-// wrappers allowed around an env read. Anything else must resolve to a
-// `process.env` read through local consts, or the gate is not provable.
-const NOT_GATE_IDENT = new Set(["process", "env", "true", "false", "null", "undefined", "typeof"]);
-const PURE_WRAPPERS = new Set(["Boolean", "String", "Number"]);
 /** Max const hops followed from the skipIf expression. A chain needing more is rejected. */
 const MAX_CONST_HOPS = 4;
 
@@ -263,91 +258,252 @@ function findInitializer(fileText, name) {
   return fileText.slice(from, from + 800);
 }
 
+// ── Positive grammar for a CI-GATED skipIf condition ────────────────────────
+//
+// Instead of blocklisting attacks, the gate expression is PARSED into a tiny
+// AST and EVALUATED under the CI env. Accepted grammar (after resolving local
+// consts, <= MAX_CONST_HOPS hops):
+//     expr    := or
+//     or      := and (("||" | "??") and)*
+//     and     := eq ("&&" eq)*
+//     eq      := unary (("===" | "!==" | "==" | "!=") unary)?
+//     unary   := "!" unary | primary
+//     primary := process.env.X | process.env["X"] | "string" | true | false
+//              | undefined | null | Boolean "(" expr ")" | "(" expr ")" | CONST
+// Everything else — calls other than Boolean, imports/unresolved identifiers,
+// `<`/`>`, ternaries, optional chaining, deeper chains — fails the parse and the
+// tag is rejected (fail closed). The guard then evaluates the expression with
+// env values from ci.yml's test job (only for vars that also pass through turbo)
+// and vitest-config-injected vars (present, value unknown). The suite is proven
+// to RUN only if the expression is definitely falsy (skipIf == false), so
+// polarity (`skipIf(process.env.X)`), comparisons that don't hold
+// (`!== "never"`), unset vars and `||` arms that can't be satisfied all fail by
+// construction. Any comparison against a value the guard does not know is
+// indeterminate and also rejected.
+const UNKNOWN = Symbol("present-but-unknown");
+const INDET = Symbol("indeterminate");
+const TOKEN_RE =
+  /\s*(process\.env\.[A-Za-z_]\w*|process\.env\[\s*(?:"[^"]*"|'[^']*')\s*\]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|===|!==|==|!=|\?\?|&&|\|\||!|\(|\)|[A-Za-z_$][\w$]*|\S)/y;
+
+function tokenize(src) {
+  const out = [];
+  TOKEN_RE.lastIndex = 0;
+  while (TOKEN_RE.lastIndex < src.length) {
+    const m = TOKEN_RE.exec(src);
+    if (!m) break;
+    out.push(m[1]);
+  }
+  return out;
+}
+
+class GateReject extends Error {}
+
+function parseGateExpr(src, fileText, state, depth) {
+  const toks = tokenize(src);
+  let pos = 0;
+  const peek = () => toks[pos];
+  const eat = (t) => {
+    if (toks[pos] !== t) throw new GateReject(`expected ${t}`);
+    pos++;
+  };
+  const or = () => {
+    let l = and();
+    while (peek() === "||" || peek() === "??") {
+      const op = toks[pos++];
+      state[op === "||" ? "logical" : "coalesce"] = true;
+      l = { t: "bin", op, a: l, b: and() };
+    }
+    return l;
+  };
+  const and = () => {
+    let l = eq();
+    while (peek() === "&&") {
+      pos++;
+      state.logical = true;
+      l = { t: "bin", op: "&&", a: l, b: eq() };
+    }
+    return l;
+  };
+  const eq = () => {
+    const l = unary();
+    if (["===", "!==", "==", "!="].includes(peek())) {
+      const op = toks[pos++];
+      return { t: "cmp", op, a: l, b: unary() };
+    }
+    return l;
+  };
+  const unary = () => {
+    if (peek() === "!") {
+      pos++;
+      return { t: "not", a: unary() };
+    }
+    return primary();
+  };
+  const primary = () => {
+    const tok = toks[pos++];
+    if (tok === undefined) throw new GateReject("unexpected end");
+    if (tok === "(") {
+      const e = or();
+      eat(")");
+      return e;
+    }
+    let m = /^process\.env\.(\w+)$/.exec(tok) ?? /^process\.env\[\s*["']([^"']+)["']\s*\]$/.exec(tok);
+    if (m) {
+      state.vars.add(m[1]);
+      return { t: "env", name: m[1] };
+    }
+    if (/^["']/.test(tok)) return { t: "lit", v: tok.slice(1, -1) };
+    if (tok === "true") return { t: "lit", v: true };
+    if (tok === "false") return { t: "lit", v: false };
+    if (tok === "undefined") return { t: "lit", v: undefined };
+    if (tok === "null") return { t: "lit", v: null };
+    if (tok === "await") {
+      state.probe = true;
+      throw new GateReject("await");
+    }
+    if (/^[A-Za-z_$][\w$]*$/.test(tok)) {
+      if (tok === "Boolean" && peek() === "(") {
+        pos++;
+        const e = or();
+        eat(")");
+        return { t: "bool", a: e };
+      }
+      if (peek() === "(") throw new GateReject(`call to ${tok}()`);
+      if (depth >= MAX_CONST_HOPS) throw new GateReject(`const chain deeper than ${MAX_CONST_HOPS} hops at ${tok}`);
+      const init = findInitializer(fileText, tok);
+      if (init == null) throw new GateReject(`unresolved identifier ${tok}`);
+      if (/\bawait\b/.test(init)) state.probe = true;
+      return parseGateExpr(init, fileText, state, depth + 1);
+    }
+    throw new GateReject(`unsupported token ${tok}`);
+  };
+  const ast = or();
+  if (pos < toks.length) throw new GateReject(`unsupported token ${toks[pos]}`);
+  return ast;
+}
+
+const truthy = (v) => {
+  if (v === INDET) return INDET;
+  return !(v === undefined || v === null || v === false || v === "");
+};
+
+function evalGate(n, envVal) {
+  switch (n.t) {
+    case "lit":
+      return n.v;
+    case "env":
+      return envVal(n.name);
+    case "not": {
+      const t = truthy(evalGate(n.a, envVal));
+      return t === INDET ? INDET : !t;
+    }
+    case "bool": {
+      const t = truthy(evalGate(n.a, envVal));
+      return t === INDET ? INDET : t;
+    }
+    case "cmp": {
+      const a = evalGate(n.a, envVal);
+      const b = evalGate(n.b, envVal);
+      if ([a, b].some((x) => x === UNKNOWN || x === INDET)) return INDET;
+      const eqv = n.op === "===" || n.op === "!==" ? a === b : a == b; // eslint-disable-line eqeqeq
+      return n.op.startsWith("!") ? !eqv : eqv;
+    }
+    case "bin": {
+      const a = evalGate(n.a, envVal);
+      const b = evalGate(n.b, envVal);
+      if (n.op === "??") return a === INDET ? INDET : a === undefined || a === null ? b : a;
+      const ta = truthy(a);
+      if (ta === INDET) return INDET;
+      if (n.op === "&&") return ta ? b : a;
+      return ta ? a : b; // ||
+    }
+    default:
+      return INDET;
+  }
+}
+
 /**
- * Statically resolves what a `.skipIf(<expr>)` at lines[i] depends on:
- *   vars      env var names the gate reads, directly or through local consts
+ * Parses the `.skipIf(<expr>)` at lines[i] into a gate:
+ *   vars      every env var the gate reads (through local consts)
  *   probe     an `await`ed link in the chain (runtime connectivity probe)
- *   impure    the gate is NOT a pure composition of resolvable `process.env`
- *             reads: a function call (other than Boolean/String/Number), an
- *             identifier that does not resolve to a local const, or a const
- *             chain longer than MAX_CONST_HOPS. Unprovable => reject.
- *   coalesce  the only combinator is `??` (first non-nullish wins, so one
- *             set var is enough). `||` / `&&` are always treated as ALL-of:
- *             `skipIf(!A || !B)` runs only when BOTH are present.
+ *   error     why the expression is outside the accepted grammar (or null)
+ *   ast       the parsed expression (null on error)
+ *   coalesce  the only combinator is `??` (one set var is enough)
  */
 export function extractSkipIfGate(lines, i) {
   const fileText = lines.join("\n");
-  const at = lines[i].search(/\.skipIf\(/);
   const joined = lines.slice(i, Math.min(i + 4, lines.length)).join("\n");
-  const open = joined.indexOf("(", joined.indexOf(".skipIf"));
-  const expr = at < 0 ? "" : balancedArgs(joined, open);
-  const vars = new Set(envRefs(expr));
-  let probe = false;
-  let impure = at < 0;
-  let hasCoalesce = false;
-  let hasLogical = false;
-  const seen = new Set();
-  const scan = (snippet, depth) => {
-    if (/\bawait\b/.test(snippet)) probe = true;
-    if (/\?\?/.test(snippet)) hasCoalesce = true;
-    if (/\|\||&&/.test(snippet)) hasLogical = true;
-    const bare = snippet
-      .replace(/process\.env\.[A-Za-z0-9_]+/g, " ")
-      .replace(/process\.env\[\s*["'`][^"'`]+["'`]\s*\]/g, " ")
-      .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, " ")
-      .replace(/\bawait\b/g, " ");
-    // any call other than a pure coercion wrapper is a non-env operand
-    for (const m of bare.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
-      if (!PURE_WRAPPERS.has(m[1])) impure = true;
+  const idx = joined.indexOf(".skipIf");
+  const state = { vars: new Set(), probe: false, logical: false, coalesce: false };
+  let ast = null;
+  let error = null;
+  if (idx < 0) {
+    error = "no skipIf";
+  } else {
+    const expr = balancedArgs(joined, joined.indexOf("(", idx)).replace(/,\s*$/, "");
+    if (/\bawait\b/.test(expr)) state.probe = true;
+    try {
+      ast = parseGateExpr(expr, fileText, state, 0);
+    } catch (e) {
+      if (!(e instanceof GateReject)) throw e;
+      error = e.message;
     }
-    for (const id of bare.match(/(?<![.\w$])[A-Za-z_$][\w$]*/g) ?? []) {
-      if (NOT_GATE_IDENT.has(id) || PURE_WRAPPERS.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      const init = depth >= MAX_CONST_HOPS ? null : findInitializer(fileText, id);
-      if (init == null) {
-        impure = true; // unresolved identifier, or chain deeper than we follow
-        continue;
-      }
-      for (const v of envRefs(init)) vars.add(v);
-      scan(init, depth + 1);
-    }
+  }
+  return {
+    vars: state.vars,
+    probe: state.probe,
+    error,
+    ast,
+    impure: error !== null,
+    coalesce: state.coalesce && !state.logical,
   };
-  for (const v of envRefs(expr)) vars.add(v);
-  scan(expr, 0);
-  return { vars, probe, impure, coalesce: hasCoalesce && !hasLogical };
 }
 
 /**
  * Verifies a CI-GATED tag. Principle: accept ONLY if the guard can PROVE the
  * suite runs under CI env; anything unprovable is rejected (stays FLAKY-SKIP).
  * `ctx`:
- *   ciJobEnv         Set — env keys ci.yml's `test:` job provisions
- *   turboPassThrough Set — turbo.json test.passThroughEnv
- *   configProvides   Set — vars the package's vitest.config injects under CI
- *   gate             from extractSkipIfGate() — what THIS skipIf reads
- * Rules: no awaited probe; no non-env operand (calls, unresolved ids, deep
- * chains); every tagged var is one the gate reads; EVERY var the gate reads is
- * tagged (a `||`/`&&` gate needs all of them) except under a pure `??` gate
- * where one satisfied var suffices; each tagged var is (ciJobEnv AND
- * turboPassThrough) OR configProvides.
+ *   ciJobEnv / ciJobEnvValues  ci.yml `test:` job env keys / key -> literal value
+ *   turboPassThrough           turbo.json test.passThroughEnv
+ *   configProvides             vars the package vitest.config injects under CI
+ *   gate                       from extractSkipIfGate()
+ * A var is PROVISIONED if (ciJobEnv AND turboPassThrough) — its value is the
+ * ci.yml literal — or configProvides (present, value unknown); else unset.
+ * Rules: no awaited probe; the gate parses under the grammar above; every
+ * tagged var is one the gate reads; every var the gate reads is tagged (except
+ * under a pure `??` gate); each tagged var is provisioned; and the expression
+ * evaluates definitely to NOT-skip under that env.
  */
 export function evaluateCiGated(tag, ctx) {
   if (!tag) return { status: "missing" };
   if (tag.vars.length === 0) return { status: "ci-gate-empty" };
   if (tag.reason.length < 8) return { status: "ci-gate-no-reason" };
-  const gate = ctx.gate ?? { vars: new Set(), probe: false, impure: false, coalesce: false };
+  const gate = ctx.gate;
+  if (!gate) return { status: "ci-gate-unsatisfied", missing: [], reason: "no-gate" };
   if (gate.probe) return { status: "ci-gate-probe" };
-  if (gate.impure) return { status: "ci-gate-unsatisfied", missing: [], reason: "non-env-operand" };
+  if (gate.error) return { status: "ci-gate-unsatisfied", missing: [], reason: `non-env-operand: ${gate.error}` };
   const notInGate = tag.vars.filter((v) => !gate.vars.has(v));
   if (notInGate.length > 0) return { status: "ci-gate-unsatisfied", missing: notInGate, reason: "not-in-gate" };
   const untagged = [...gate.vars].filter((v) => !tag.vars.includes(v));
   if (untagged.length > 0 && !gate.coalesce) {
     return { status: "ci-gate-unsatisfied", missing: untagged, reason: "gate-var-untagged" };
   }
-  const missing = tag.vars.filter(
-    (v) => !((ctx.ciJobEnv.has(v) && ctx.turboPassThrough.has(v)) || ctx.configProvides.has(v)),
-  );
+  const provisioned = (v) => ctx.ciJobEnv.has(v) && ctx.turboPassThrough.has(v);
+  const missing = tag.vars.filter((v) => !(provisioned(v) || ctx.configProvides.has(v)));
   if (missing.length > 0) return { status: "ci-gate-unsatisfied", missing };
+  const envVal = (name) => {
+    if (provisioned(name)) return ctx.ciJobEnvValues?.has(name) ? ctx.ciJobEnvValues.get(name) : UNKNOWN;
+    if (ctx.configProvides.has(name)) return UNKNOWN;
+    return undefined;
+  };
+  const skips = truthy(evalGate(gate.ast, envVal));
+  if (skips !== false) {
+    return {
+      status: "ci-gate-unsatisfied",
+      missing: [],
+      reason: skips === INDET ? "gate-indeterminate-under-ci-env" : "gate-skips-under-ci-env",
+    };
+  }
   return { status: "ci-gated" };
 }
 
@@ -402,6 +558,36 @@ export function parseJobEnvKeys(yml, jobName) {
   return keys;
 }
 
+/** key -> literal value (quotes stripped) of the `env:` block of ci.yml job `jobName`. */
+export function parseJobEnvValues(yml, jobName) {
+  const lines = yml.split("\n");
+  const start = lines.findIndex((l) => l === `  ${jobName}:`);
+  const out = new Map();
+  if (start < 0) return out;
+  let inEnv = false;
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(l)) break;
+    if (/^    env:\s*$/.test(l)) {
+      inEnv = true;
+      continue;
+    }
+    if (inEnv) {
+      if (/^    \S/.test(l)) {
+        inEnv = false;
+        continue;
+      }
+      const m = /^      ([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$/.exec(l);
+      if (m) {
+        let v = m[2].replace(/\s+#.*$/, "");
+        if (/^(["']).*\1$/.test(v)) v = v.slice(1, -1);
+        out.set(m[1], v.includes("${{") ? UNKNOWN : v);
+      }
+    }
+  }
+  return out;
+}
+
 const _vitestCache = new Map();
 /** Vars (DATABASE_URL/DB_URL) the nearest vitest.config.* injects when CI is set. */
 function configProvidesFor(absTestFile) {
@@ -432,7 +618,9 @@ function configProvidesFor(absTestFile) {
 function loadCiContext() {
   const ciYml = join(REPO_ROOT, ".github/workflows/ci.yml");
   const turbo = join(REPO_ROOT, "turbo.json");
-  const ciJobEnv = existsSync(ciYml) ? parseJobEnvKeys(readFileSync(ciYml, "utf8"), "test") : new Set();
+  const ciText = existsSync(ciYml) ? readFileSync(ciYml, "utf8") : "";
+  const ciJobEnv = parseJobEnvKeys(ciText, "test");
+  const ciJobEnvValues = parseJobEnvValues(ciText, "test");
   let turboPassThrough = new Set();
   try {
     const t = JSON.parse(readFileSync(turbo, "utf8"));
@@ -441,7 +629,7 @@ function loadCiContext() {
   } catch {
     // unreadable turbo.json -> empty set -> every CI-GATED claim fails closed
   }
-  return { ciJobEnv, turboPassThrough };
+  return { ciJobEnv, ciJobEnvValues, turboPassThrough };
 }
 
 function scanRepo() {
