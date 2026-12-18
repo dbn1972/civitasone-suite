@@ -137,7 +137,7 @@ async function balanceOf(enrolmentId: string): Promise<bigint> {
   return row.pointsBalance;
 }
 
-// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// CI-GATED: PGHOST, PGPORT — Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf.
 describe.skipIf(!reachable)("loyalty repo — real Postgres (money correctness)", () => {
   beforeAll(async () => {
     await asTenant(TENANT, () =>

@@ -43,7 +43,7 @@ function wireTenantAwareQueue(q: Queue): Queue {
   return q;
 }
 
-// FLAKY-SKIP: Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// CI-GATED: DATABASE_URL, DB_URL — Gated on DATABASE_URL/DB_URL, which vitest.config.ts always provides under CI (REL-035) against the bootstrapped Postgres, so this suite RUNS in standard CI; the guard only sees the skipIf.
 describe.skipIf(!RUN_DB)("DELETE /identity/sessions/:id — cross-tenant isolation + audit (GAP-TENANT-ADMIN-SESSIONS-06)", () => {
   let app: FastifyInstance;
   let repo: typeof import("../src/modules/sessions/repo.js");

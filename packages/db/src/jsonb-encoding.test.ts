@@ -139,7 +139,7 @@ const probe = pgTable("jsonb_probe", {
   data: jsonb("data"),
 });
 
-// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT (JSONB_TEST_DATABASE_URL override), which ci.yml's Tests job provisions and bootstraps, so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// FLAKY-SKIP: COVERAGE HOLE — intended to RUN in CI (PGHOST/PGPORT set) but the main CI Tests log (run 50235080993) shows 12 of 27 tests skipped: the reachability probe returns false there (likely the hard-coded civitas_admin DSN vs the CI bootstrap roles; root cause not yet verified). Fix the probe DSN/bootstrap, then switch to CI-GATED. (expires: 2027-03-31)
 describe.skipIf(!reachable)("jsonb encoding — live Postgres round-trip", () => {
   let client: postgres.Sql<{}>;
   let db: PostgresJsDatabase<Record<string, never>>;

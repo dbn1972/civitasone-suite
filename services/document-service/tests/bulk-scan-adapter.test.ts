@@ -45,7 +45,7 @@ describe("@civitasone/ocr adapter mapping", () => {
 });
 
 const SU = process.env.BULK_SCAN_TEST_SUPERUSER_URL;
-// FLAKY-SKIP: environment-gated on BULK_SCAN_TEST_SUPERUSER_URL (a superuser DB URL to read role grants); deterministic when set, not flaky (expires: 2027-10-01)
+// FLAKY-SKIP: COVERAGE HOLE — ci.yml sets BULK_SCAN_TEST_SUPERUSER_URL on the Tests job but turbo.json test.passThroughEnv omits it (strict env mode), so 3 of 5 tests skip in CI (run 50235080993). Add it to passThroughEnv, then switch to CI-GATED. (expires: 2027-10-01)
 describe.skipIf(!SU)("document_scanner role: cross-tenant read-only discovery (migration 0007)", () => {
   it("sees every tenant's due work (BYPASSRLS), cannot write, while document_svc sees none without a GUC", async () => {
     const admin = postgres(SU as string, { max: 1 });

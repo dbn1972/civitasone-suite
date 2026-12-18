@@ -89,7 +89,7 @@ async function probe(): Promise<boolean> {
 
 const reachable = await probe();
 
-// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// CI-GATED: PGHOST, PGPORT — Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf.
 describe.skipIf(!reachable)(
   "REL-033 -- committee_vote_unique is tenant-scoped: UNIQUE (tenant_id, decision_id, voter_id)",
   () => {

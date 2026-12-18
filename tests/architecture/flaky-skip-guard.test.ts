@@ -16,6 +16,9 @@ import {
   hasSecondArgument,
   parseGovernanceTag,
   evaluateGovernance,
+  parseCiGatedTag,
+  evaluateCiGated,
+  parseJobEnvKeys,
 } from "../../scripts/ci/flaky-skip-guard.mjs";
 
 describe("flaky-skip-guard: classifySkipOccurrence()", () => {
@@ -248,5 +251,76 @@ describe("flaky-skip-guard: REL-040 end-to-end governance composition (regressio
     const results = classifyAndGovern(source);
     expect(results).toHaveLength(1);
     expect(results[0]).toEqual({ line: 1, kind: "runtime-conditional", governance: { status: "self-documented" } });
+  });
+});
+
+describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
+  const ctx = {
+    ciJobEnv: new Set(["COURT_E2E", "PGHOST", "BULK_SCAN_TEST_SUPERUSER_URL"]),
+    // BULK_SCAN_TEST_SUPERUSER_URL is deliberately absent: set in ci.yml but dropped by turbo strict env.
+    turboPassThrough: new Set(["COURT_E2E", "PGHOST", "CI"]),
+    configProvides: new Set(["DATABASE_URL"]),
+  };
+
+  it("parses leading gate vars and the reason", () => {
+    expect(parseCiGatedTag("// CI-GATED: PGHOST, PGPORT — probe of the CI Postgres")).toEqual({
+      vars: ["PGHOST", "PGPORT"],
+      reason: "probe of the CI Postgres",
+      raw: "PGHOST, PGPORT — probe of the CI Postgres",
+    });
+    expect(parseCiGatedTag("describe.skipIf(!x)(")).toBeNull();
+  });
+
+  it("accepts a gate provisioned in ci.yml AND passed through turbo", () => {
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E — runs in the Tests job"), ctx)).toEqual({
+      status: "ci-gated",
+    });
+  });
+
+  it("accepts a gate injected by the package vitest.config (REL-035)", () => {
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: DATABASE_URL — vitest config provides it"), ctx)).toEqual({
+      status: "ci-gated",
+    });
+  });
+
+  it("REJECTS a var set in ci.yml but missing from turbo passThroughEnv (the silent-skip hole)", () => {
+    const r = evaluateCiGated(parseCiGatedTag("// CI-GATED: BULK_SCAN_TEST_SUPERUSER_URL — claimed to run"), ctx);
+    expect(r).toEqual({ status: "ci-gate-unsatisfied", missing: ["BULK_SCAN_TEST_SUPERUSER_URL"] });
+  });
+
+  it("REJECTS a var provisioned nowhere, and a partially satisfied list", () => {
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: RABBIT_URL — needs rabbit"), ctx).status).toBe(
+      "ci-gate-unsatisfied",
+    );
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E, RABBIT_URL — mixed satisfied and unsatisfied"), ctx)).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: ["RABBIT_URL"],
+    });
+  });
+
+  it("rejects an empty var list or missing reason, and a missing tag", () => {
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: — no vars here at all"), ctx).status).toBe("ci-gate-empty");
+    expect(evaluateCiGated(parseCiGatedTag("// CI-GATED: COURT_E2E"), ctx).status).toBe("ci-gate-no-reason");
+    expect(evaluateCiGated(null, ctx).status).toBe("missing");
+  });
+
+  it("parseJobEnvKeys reads only the target job's env block", () => {
+    const yml = [
+      "jobs:",
+      "  test:",
+      "    name: Tests",
+      "    env:",
+      "      PGHOST: localhost",
+      "      COURT_E2E: '1'",
+      "    steps:",
+      "      - run: x",
+      "        env:",
+      "          NOT_JOB_LEVEL: y",
+      "  other:",
+      "    env:",
+      "      OTHER_ONLY: z",
+    ].join("\n");
+    expect([...parseJobEnvKeys(yml, "test")].sort()).toEqual(["COURT_E2E", "PGHOST"]);
+    expect([...parseJobEnvKeys(yml, "missing")]).toEqual([]);
   });
 });

@@ -32,6 +32,10 @@
 //       permanent, by construction. A skip with neither a real reason nor an
 //       expiry fails, per REL-014's brief.
 //
+//   (c) GATE-AWARE — a `.skipIf` whose gate is provably open in CI may carry
+//       `// CI-GATED: VAR[, VAR] — why` instead of a FLAKY-SKIP expiry; the
+//       guard verifies every VAR reaches the Tests job (see CI-GATED block).
+//
 // WHAT IS EXEMPT
 // A Playwright-style *conditional* `test.skip(someRuntimeCondition, "msg")` —
 // first argument is not a string literal, i.e. it is not naming a test, it is
@@ -178,6 +182,59 @@ export function evaluateGovernance(tag, todayISO) {
   return { status: "ok" };
 }
 
+// ── CI-GATED (gate-aware) governance ───────────────────────────────────────
+//
+// A `.skipIf(<gate>)` whose gate is OPEN in CI is not a skip in CI at all —
+// the suite RUNS. Making such a suite carry a rolling `FLAKY-SKIP (expires:)`
+// comment is both misleading (it implies a hidden skip) and churny (the date
+// has to be refreshed forever). Instead the call site declares the gate:
+//
+//     // CI-GATED: COURT_E2E — <why this gate is open in CI>
+//
+// and the guard VERIFIES the claim instead of trusting it. Every listed gate
+// variable must be provisioned for the `test:` job in ci.yml AND reach the
+// test process (turbo's strict env mode drops anything not in the `test`
+// task's passThroughEnv — BULK_SCAN_TEST_SUPERUSER_URL was set in ci.yml but
+// never passed through, so its suite silently never ran), OR be injected by
+// the package's own vitest.config (REL-035 DATABASE_URL/DB_URL). A gate that
+// fails verification is a violation: the tag cannot be used to hide a skip.
+// Genuinely never-run gates (LocalStack, RabbitMQ, Meilisearch, owner DSNs...)
+// can't be verified and stay on FLAKY-SKIP + expiry as before.
+const CI_GATED_RE = /\/\/\s*CI-GATED:\s*(.*)$/;
+
+/** Parses `// CI-GATED: VAR1, VAR2 — reason`. Vars are the leading UPPER_SNAKE tokens. */
+export function parseCiGatedTag(line) {
+  if (!line) return null;
+  const m = CI_GATED_RE.exec(line);
+  if (!m) return null;
+  const raw = m[1].trim();
+  const vars = [];
+  const rest = raw.replace(/^(?:[A-Z][A-Z0-9_]*\s*,?\s*)+/, (lead) => {
+    for (const v of lead.split(/[\s,]+/).filter(Boolean)) vars.push(v);
+    return "";
+  });
+  const reason = rest.replace(/^[-—|:,\s]+/, "").trim();
+  return { vars, reason, raw };
+}
+
+/**
+ * Verifies a CI-GATED tag. `ctx`:
+ *   ciJobEnv         Set — env keys ci.yml's `test:` job provisions
+ *   turboPassThrough Set — turbo.json test.passThroughEnv
+ *   configProvides   Set — vars the package's vitest.config injects under CI
+ * A var is satisfied if (ciJobEnv AND turboPassThrough) OR configProvides.
+ */
+export function evaluateCiGated(tag, ctx) {
+  if (!tag) return { status: "missing" };
+  if (tag.vars.length === 0) return { status: "ci-gate-empty" };
+  if (tag.reason.length < 8) return { status: "ci-gate-no-reason" };
+  const missing = tag.vars.filter(
+    (v) => !((ctx.ciJobEnv.has(v) && ctx.turboPassThrough.has(v)) || ctx.configProvides.has(v)),
+  );
+  if (missing.length > 0) return { status: "ci-gate-unsatisfied", missing };
+  return { status: "ci-gated" };
+}
+
 // ── File walking (exercised only by running the real guard, like the other
 //    guards' own traversal logic — see test-ledger-poison-guard.mjs) ───────
 
@@ -197,6 +254,80 @@ function walk(dir, out) {
   }
 }
 
+/** Keys of the `env:` block of ci.yml job `jobName` (line-based, no YAML dep). */
+export function parseJobEnvKeys(yml, jobName) {
+  const lines = yml.split("\n");
+  const start = lines.findIndex((l) => l === `  ${jobName}:`);
+  if (start < 0) return new Set();
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  const keys = new Set();
+  let inEnv = false;
+  for (let i = start + 1; i < end; i++) {
+    const l = lines[i];
+    if (/^    env:\s*$/.test(l)) {
+      inEnv = true;
+      continue;
+    }
+    if (inEnv) {
+      if (/^    \S/.test(l)) {
+        inEnv = false;
+        continue;
+      }
+      const m = /^      ([A-Za-z_][A-Za-z0-9_]*):/.exec(l);
+      if (m) keys.add(m[1]);
+    }
+  }
+  return keys;
+}
+
+const _vitestCache = new Map();
+/** Vars (DATABASE_URL/DB_URL) the nearest vitest.config.* injects when CI is set. */
+function configProvidesFor(absTestFile) {
+  let dir = dirname(absTestFile);
+  while (dir.startsWith(REPO_ROOT) && dir !== REPO_ROOT) {
+    for (const name of ["vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs"]) {
+      const f = join(dir, name);
+      if (existsSync(f)) {
+        if (!_vitestCache.has(f)) {
+          const src = readFileSync(f, "utf8");
+          const ciAware = /GITHUB_ACTIONS|process\.env\.CI\b/.test(src);
+          const provided = new Set();
+          if (ciAware) {
+            for (const v of ["DATABASE_URL", "DB_URL"]) {
+              if (new RegExp(`\\b${v}\\b`).test(src)) provided.add(v);
+            }
+          }
+          _vitestCache.set(f, provided);
+        }
+        return _vitestCache.get(f);
+      }
+    }
+    dir = dirname(dir);
+  }
+  return new Set();
+}
+
+function loadCiContext() {
+  const ciYml = join(REPO_ROOT, ".github/workflows/ci.yml");
+  const turbo = join(REPO_ROOT, "turbo.json");
+  const ciJobEnv = existsSync(ciYml) ? parseJobEnvKeys(readFileSync(ciYml, "utf8"), "test") : new Set();
+  let turboPassThrough = new Set();
+  try {
+    const t = JSON.parse(readFileSync(turbo, "utf8"));
+    const task = (t.tasks ?? t.pipeline ?? {}).test ?? {};
+    turboPassThrough = new Set(task.passThroughEnv ?? []);
+  } catch {
+    // unreadable turbo.json -> empty set -> every CI-GATED claim fails closed
+  }
+  return { ciJobEnv, turboPassThrough };
+}
+
 function scanRepo() {
   const all = [];
   walk(REPO_ROOT, all);
@@ -208,6 +339,7 @@ function scanRepo() {
     .sort();
 
   const todayISO = new Date().toISOString().slice(0, 10);
+  const ciCtx = loadCiContext();
   const entries = [];
   const violations = [];
 
@@ -225,16 +357,21 @@ function scanRepo() {
       let governance;
       if (match.kind === "runtime-conditional" && hasSecondArgument(window)) {
         governance = { status: "self-documented" };
+      } else if (match.kind === "env-gated" && (CI_GATED_RE.test(lines[i]) || CI_GATED_RE.test(lines[i - 1] ?? ""))) {
+        const ciTag = parseCiGatedTag(CI_GATED_RE.test(lines[i]) ? lines[i] : lines[i - 1]);
+        governance = evaluateCiGated(ciTag, { ...ciCtx, configProvides: configProvidesFor(abs) });
       } else {
         const sameLineTag = parseGovernanceTag(lines[i]);
         const prevLineTag = sameLineTag ? null : parseGovernanceTag(lines[i - 1]);
         governance = evaluateGovernance(sameLineTag ?? prevLineTag, todayISO);
       }
 
-      const entry = { key, file: rel, line: i + 1, kind: match.kind, title, governance };
+      // A verified CI-GATED suite RUNS in CI: inventory it as its own class.
+      const kind = governance.status === "ci-gated" ? "ci-gated" : match.kind;
+      const entry = { key, file: rel, line: i + 1, kind, title, governance };
       entries.push(entry);
 
-      if (["missing", "empty", "expired"].includes(governance.status)) {
+      if (["missing", "empty", "expired", "ci-gate-empty", "ci-gate-no-reason", "ci-gate-unsatisfied"].includes(governance.status)) {
         violations.push({ entry, reason: governance.status });
       }
     }
@@ -259,11 +396,13 @@ function writeBaseline(entries) {
   const hardSkipCount = entries.filter((e) => e.kind === "hard").length;
   const envGatedCount = entries.filter((e) => e.kind === "env-gated").length;
   const runtimeConditionalCount = entries.filter((e) => e.kind === "runtime-conditional").length;
+  const ciGatedCount = entries.filter((e) => e.kind === "ci-gated").length;
   const payload = {
     $comment:
       "TRACKED DEBT, not an approved state. Each entry is a test that is hard-skipped " +
       "(.skip/.todo/xdescribe/xit/xtest), env-gated (.skipIf on an unset var/unreachable " +
-      "dependency), or a Playwright runtime-conditional test.skip(condition, message). " +
+      "dependency), a Playwright runtime-conditional test.skip(condition, message), or ci-gated (a .skipIf whose " +
+      "gate the guard VERIFIED is open in CI via a // CI-GATED: tag, so it RUNS in CI and needs no expiry). " +
       "REL-014: this file is the inventory scripts/ci/flaky-skip-guard.mjs ratchets " +
       "against — it fails on a NEW skip not listed here, and on a STALE entry (no longer " +
       "a skip in source). Every hard/env-gated entry must ALSO carry its own inline " +
@@ -275,6 +414,7 @@ function writeBaseline(entries) {
     hardSkipCount,
     envGatedCount,
     runtimeConditionalCount,
+    ciGatedCount,
     count: entries.length,
     entries: entries
       .map((e) => ({ key: e.key, file: e.file, kind: e.kind }))
@@ -294,6 +434,7 @@ function buildReport({ files, entries, violations, todayISO }, baseline, driftVi
   lines.push(`  test files scanned      : ${files.length}`);
   lines.push(`  hard skips found        : ${entries.filter((e) => e.kind === "hard").length}`);
   lines.push(`  env-gated (skipIf) found: ${entries.filter((e) => e.kind === "env-gated").length}`);
+  lines.push(`  ci-gated (RUN in CI)    : ${entries.filter((e) => e.kind === "ci-gated").length}`);
   lines.push(`  runtime-conditional found: ${entries.filter((e) => e.kind === "runtime-conditional").length}`);
   lines.push(`  total inventoried       : ${entries.length}`);
   if (baseline) {
@@ -305,7 +446,7 @@ function buildReport({ files, entries, violations, todayISO }, baseline, driftVi
     lines.push("  Full inventory:");
     for (const e of entries) {
       const status = e.governance.status;
-      const marker = status === "ok" || status === "self-documented" ? "OK" : status.toUpperCase();
+      const marker = status === "ok" || status === "self-documented" || status === "ci-gated" ? "OK" : status.toUpperCase();
       lines.push(`    [${marker.padEnd(9)}] ${e.kind.padEnd(20)} ${e.file}:${e.line}  ${e.title ?? ""}`);
     }
     lines.push("");
@@ -319,6 +460,9 @@ function buildReport({ files, entries, violations, todayISO }, baseline, driftVi
     lines.push("");
     lines.push("  Fix: add `// FLAKY-SKIP: <reason> (expires: YYYY-MM-DD)` on the line above");
     lines.push("  (or trailing on the same line) as the skip/skipIf/todo call.");
+    lines.push("  A `// CI-GATED: VAR - why` tag is only valid when VAR is provisioned in ci.yml's test job AND");
+    lines.push("  turbo test passThroughEnv (or injected by the package vitest.config); ci-gate-unsatisfied means");
+    lines.push("  the suite does NOT run in CI.");
     lines.push("");
   }
 
@@ -351,7 +495,7 @@ function main() {
   if (writeMode) {
     const written = writeBaseline(scan.entries);
     console.log(`Wrote ${BASELINE_FILE} — ${written.count} entries ` +
-      `(${written.hardSkipCount} hard, ${written.envGatedCount} env-gated, ${written.runtimeConditionalCount} runtime-conditional).`);
+      `(${written.hardSkipCount} hard, ${written.envGatedCount} env-gated, ${written.ciGatedCount} ci-gated, ${written.runtimeConditionalCount} runtime-conditional).`);
     process.exit(0);
   }
 

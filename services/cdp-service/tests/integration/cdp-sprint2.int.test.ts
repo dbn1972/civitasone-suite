@@ -98,7 +98,7 @@ async function createSegment(tenantId: string, criteria: Record<string, unknown>
   return id;
 }
 
-// FLAKY-SKIP: Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf. (expires: 2027-03-31)
+// CI-GATED: PGHOST, PGPORT — Gated on a connectivity probe of the Postgres at PGHOST/PGPORT, which ci.yml's Tests job provisions and bootstraps (service DBs/roles via bootstrap-postgres.sh), so this suite is expected to RUN in standard CI; the guard only sees the skipIf.
 describe.skipIf(!reachable)("cdp sprint-2 repos — real Postgres", () => {
   afterAll(async () => {
     for (const tenantId of [TENANT_A, TENANT_B]) {
