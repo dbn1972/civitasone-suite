@@ -38,16 +38,17 @@ CREATE TABLE IF NOT EXISTS audit.hr_action_log (
 
 -- Tenant-scoped listing (most common access pattern), mirrors
 -- idx_hrms_audit_log_tenant_created in 0109_audit_log_table.sql.
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_hr_action_log_tenant_created
-  ON audit.hr_action_log (tenant_id, created_at DESC);
+-- The (tenant_id, <time> DESC) index is created by 0256_audit_hr_action_log_time_indexes.sql,
+-- which resolves the time column (created_at vs the drifted live shape occurred_at).
+-- Creating it here on created_at aborts replay on DBs where the table pre-exists
+-- with occurred_at (CREATE TABLE IF NOT EXISTS above is then a no-op).
 
 -- Entity-specific audit trail lookups.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_hr_action_log_entity
   ON audit.hr_action_log (tenant_id, entity_type, entity_id);
 
 -- Actor-based queries (who did what).
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_hr_action_log_actor
-  ON audit.hr_action_log (tenant_id, actor_id, created_at DESC);
+-- (tenant_id, actor_id, <time> DESC) is likewise created by 0256 (time-column aware).
 
 COMMENT ON TABLE audit.hr_action_log IS 'Per-request audit trail for HRMS mutating actions, written fire-and-forget by shared/audit.ts writeAuditLog(). TX-013.';
 

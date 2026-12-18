@@ -14,7 +14,7 @@ ALTER TABLE employee.hrms_employees
 
 ALTER TABLE employee.hrms_employees
   ADD CONSTRAINT chk_hrms_employees_pension_scheme
-  CHECK (pension_scheme IN ('GPF', 'NPS', 'EPF'));
+  CHECK (pension_scheme IN ('GPF','NPS','EPF','CPF','UPS','NONE'));
 
 -- Demo: pre-2004 joiners on GPF, post-2004 on NPS
 UPDATE employee.hrms_employees

@@ -94,14 +94,24 @@ ALTER TABLE lifecycle.hrms_transfers
   DROP CONSTRAINT IF EXISTS hrms_transfers_status_check;
 ALTER TABLE lifecycle.hrms_transfers
   ADD CONSTRAINT hrms_transfers_status_check
-  CHECK (status IN ('pending','approved','rejected','cancelled'));
+  -- Full head set (matches 0042/0144): a narrower list aborts replay on DBs
+  -- holding requested/ordered/relieved/joined/completed/pending_approval rows.
+  CHECK (status IN (
+    'pending', 'approved', 'rejected', 'completed', 'cancelled',
+    'requested', 'ordered', 'relieved', 'joined', 'pending_approval',
+    'pending_effective'
+  ));
 
 -- lifecycle.hrms_promotions: status domain
 ALTER TABLE lifecycle.hrms_promotions
   DROP CONSTRAINT IF EXISTS hrms_promotions_status_check;
 ALTER TABLE lifecycle.hrms_promotions
   ADD CONSTRAINT hrms_promotions_status_check
-  CHECK (status IN ('pending','approved','rejected','cancelled'));
+  -- Full head set (matches 0042/0144).
+  CHECK (status IN (
+    'pending', 'approved', 'rejected', 'cancelled', 'pending_approval',
+    'completed', 'pending_effective'
+  ));
 
 -- lifecycle.hrms_separations: status domain
 ALTER TABLE lifecycle.hrms_separations
