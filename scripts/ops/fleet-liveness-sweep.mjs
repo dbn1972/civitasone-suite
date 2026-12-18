@@ -12,11 +12,15 @@
 // except apps PM2 reports as deliberately `stopped` or mid-start (`launching`). Source:
 // `pm2 jlist`, or --apps-file <json> (fixture / offline use).
 //
-// No paging on a normal deploy/reload: a not-listening service is only a SUSPECT on the first
-// sweep; it is reported (alert + exit 1) only if it was ALSO a suspect on the previous sweep
-// (state kept in the status file, ignored when older than STATE_MAX_AGE_MS). A reload finishes
-// within one cron interval; a zombie or crash loop stays down across sweeps and is caught on
-// the second one (<= ~2 intervals), however long it has been "online".
+// No paging on a normal deploy/reload: when a FRESH previous sweep exists, a not-listening service
+// is only a SUSPECT the first time and is confirmed (alert + exit 1) once it was ALSO a suspect on
+// the previous sweep (state kept in the status file). A reload finishes within one cron interval; a
+// zombie that stays down is confirmed on the second sweep and re-reported on every sweep after.
+// A crash loop is `launching` for part of each restart cycle, and launching apps are skipped, so it
+// is confirmed within a few sweeps rather than exactly two.
+// FAIL LOUD, never silent: if the previous state is missing, unreadable or older than
+// LIVENESS_STATE_MAX_AGE_MS (default 10 min -- i.e. cron wider than that, or first-ever run), every
+// current suspect is confirmed immediately. Misconfiguration over-pages; it never goes dark.
 //
 // Loud signal, in order:
 //   1. one JSON error line per dead service with the greppable code H1_SERVICE_NOT_LISTENING
@@ -41,7 +45,7 @@ import { pathToFileURL } from "node:url";
 import { configuredChannel, postAlert } from "./lib/alert-channel.mjs";
 
 export const FAILURE_CODE = "H1_SERVICE_NOT_LISTENING";
-export const STATE_MAX_AGE_MS = 10 * 60_000;
+export const STATE_MAX_AGE_MS = Number(process.env.LIVENESS_STATE_MAX_AGE_MS) || 10 * 60_000;
 
 /** TCP connect probe: true iff something accepts a connection on host:port. */
 export function tcpProbe(host, port, timeoutMs = 2000) {
@@ -76,10 +80,15 @@ export async function sweep(targets, probe = tcpProbe) {
   return results.filter((r) => !r.up).map((r) => r.t);
 }
 
-/** Hysteresis: only suspects that were ALSO suspects on the previous (fresh) sweep are confirmed failures. */
-export function confirmFailures(suspects, previous, now = new Date()) {
-  const fresh = previous && now.getTime() - Date.parse(previous.checkedAt) <= STATE_MAX_AGE_MS;
-  const prev = new Set(fresh && Array.isArray(previous.suspects) ? previous.suspects : []);
+/**
+ * Hysteresis with fail-loud fallback: with a FRESH previous sweep, only suspects that were also suspects
+ * then are confirmed; with no/stale/invalid previous state, every suspect is confirmed immediately.
+ */
+export function confirmFailures(suspects, previous, now = new Date(), maxAgeMs = STATE_MAX_AGE_MS) {
+  const age = previous ? now.getTime() - Date.parse(previous.checkedAt) : NaN;
+  const fresh = Number.isFinite(age) && age >= 0 && age <= maxAgeMs && Array.isArray(previous.suspects);
+  if (!fresh) return suspects;
+  const prev = new Set(previous.suspects);
   return suspects.filter((s) => prev.has(s.name));
 }
 
@@ -157,10 +166,13 @@ async function main() {
 // Node resolves symlinks for import.meta.url but not argv[1]; compare real paths so a symlinked or
 // relative invocation still runs (a monitor must never silently no-op).
 const isMain = (() => {
+  if (!process.argv[1]) return false; // imported (e.g. node -e / tests), not executed
   try {
-    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
-  } catch {
-    return false;
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch (err) {
+    // Cannot tell whether we are the entrypoint: a monitor must not silently no-op. Fail loud.
+    console.error(JSON.stringify({ level: "error", code: "H1_SWEEP_FATAL", msg: `cannot resolve entrypoint: ${err.message}` }));
+    process.exit(2);
   }
 })();
 if (isMain) {

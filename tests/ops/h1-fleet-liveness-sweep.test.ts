@@ -67,16 +67,20 @@ describe("fleet-liveness-sweep (H1)", () => {
     expect(targets.map((t: { name: string }) => t.name)).toEqual(["market"]);
   });
 
-  it("hysteresis: a first-sweep suspect is not confirmed; a repeat suspect is; stale state is ignored", () => {
+  it("hysteresis: fresh state suppresses a first-seen suspect, confirms a repeat; missing/stale/invalid state pages immediately", () => {
     const s = [{ name: "animal" }];
     const now = new Date("2026-01-01T00:10:00Z");
-    expect(confirmFailures(s, null, now)).toEqual([]);
+    // fresh previous sweep
     expect(confirmFailures(s, { checkedAt: "2026-01-01T00:08:00Z", suspects: [] }, now)).toEqual([]);
     expect(confirmFailures(s, { checkedAt: "2026-01-01T00:08:00Z", suspects: ["animal"] }, now)).toEqual(s);
-    expect(confirmFailures(s, { checkedAt: "2025-12-31T23:50:00Z", suspects: ["animal"] }, now)).toEqual([]); // stale (>10min)
+    // fail loud: no / stale / malformed state -> confirmed at once (never silently dark)
+    expect(confirmFailures(s, null, now)).toEqual(s);
+    expect(confirmFailures(s, { checkedAt: "2025-12-31T23:50:00Z", suspects: [] }, now)).toEqual(s);
+    expect(confirmFailures(s, { checkedAt: "garbage", suspects: [] }, now)).toEqual(s);
+    expect(confirmFailures(s, { checkedAt: "2026-01-01T00:08:00Z" }, now)).toEqual(s);
   });
 
-  it("CLI: quiet on the first failing sweep (deploy-safe), exits 1 + code + status file on the second; ok when healthy", async () => {
+  it("CLI: no prior state pages at once; fresh-state blip is quiet; a persistent zombie pages on every later sweep; healthy is ok", async () => {
     const dir = mkdtempSync(join(tmpdir(), "h1-sweep-"));
     const statusFile = join(dir, "status.json");
     const live = await listen();
@@ -91,20 +95,37 @@ describe("fleet-liveness-sweep (H1)", () => {
         env: { PATH: process.env.PATH ?? "", LIVENESS_STATUS_FILE: statusFile },
       });
     };
+    const healthy = [app("market", live)];
     const bad = [app("market", live), app("animal", dead)];
-    const first = run(bad);
-    expect(first.status).toBe(0);
-    expect(JSON.parse(readFileSync(statusFile, "utf8")).suspects).toEqual(["animal"]);
-    const second = run(bad);
-    expect(second.status).toBe(1);
-    expect(second.stderr).toContain(FAILURE_CODE);
-    expect(second.stderr).toContain("H1_ALERT_NOT_SENT"); // no channel configured in test env: reported, not silent
-    const st = JSON.parse(readFileSync(statusFile, "utf8"));
-    expect(st.ok).toBe(false);
-    expect(st.failures.map((f: { name: string }) => f.name)).toEqual(["animal"]);
 
-    const good = run([app("market", live)]);
-    expect(good.status).toBe(0);
+    // first-ever run (no state) + a down service: fail loud immediately
+    const first = run(bad);
+    expect(first.status).toBe(1);
+    expect(first.stderr).toContain(FAILURE_CODE);
+    expect(first.stderr).toContain("H1_ALERT_NOT_SENT"); // no channel configured in test env: reported, not silent
+
+    // recovery, then a deploy blip against FRESH state: quiet
+    expect(run(healthy).status).toBe(0);
+    const blip = run(bad);
+    expect(blip.status).toBe(0);
+    expect(JSON.parse(readFileSync(statusFile, "utf8")).suspects).toEqual(["animal"]);
+
+    // 2nd and 3rd consecutive sweeps: confirmed and re-paged each time
+    for (let i = 0; i < 2; i++) {
+      const r = run(bad);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(FAILURE_CODE);
+      expect(JSON.parse(readFileSync(statusFile, "utf8")).failures.map((f: { name: string }) => f.name)).toEqual(["animal"]);
+    }
+
+    expect(run(healthy).status).toBe(0);
     expect(JSON.parse(readFileSync(statusFile, "utf8")).ok).toBe(true);
+  });
+
+  it("CLI: an unresolvable entrypoint exits 2 loudly instead of silently no-oping", () => {
+    // argv[1] points at a missing file but the module is loaded by absolute path via --import-less eval
+    const r = spawnSync(process.execPath, ["-e", `process.argv[1]="/nonexistent/h1-entry.mjs"; import(${JSON.stringify(SCRIPT)})`], { encoding: "utf8" });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain("H1_SWEEP_FATAL");
   });
 });
