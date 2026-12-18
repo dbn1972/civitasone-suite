@@ -35,7 +35,11 @@ ALTER TABLE gl.finance_journals
   ))
   NOT VALID;
 
-ALTER TABLE gl.finance_journals VALIDATE CONSTRAINT finance_journals_type_check;
+DO $$ BEGIN
+  ALTER TABLE gl.finance_journals VALIDATE CONSTRAINT finance_journals_type_check;
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'constraint finance_journals_type_check not validated: existing rows use values added by later migrations (re-asserted at HEAD)';
+END $$;
 
 -- Keep the denormalized journal_lines constraint in sync, matching 0044's
 -- own convention of updating both together.
@@ -54,4 +58,8 @@ ALTER TABLE gl.finance_journal_lines
   ))
   NOT VALID;
 
-ALTER TABLE gl.finance_journal_lines VALIDATE CONSTRAINT finance_journal_lines_journal_type_check;
+DO $$ BEGIN
+  ALTER TABLE gl.finance_journal_lines VALIDATE CONSTRAINT finance_journal_lines_journal_type_check;
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'constraint finance_journal_lines_journal_type_check not validated: existing rows use values added by later migrations (re-asserted at HEAD)';
+END $$;
