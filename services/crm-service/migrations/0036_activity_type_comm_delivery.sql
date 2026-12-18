@@ -8,7 +8,11 @@
 -- Rollback: ALTER TABLE crm.activities DROP CONSTRAINT IF EXISTS activities_type_check;
 --           ALTER TABLE crm.activities ADD CONSTRAINT activities_type_check
 --             CHECK (type IN ('call','meeting','email','task','note','complaint')) NOT VALID;
---           ALTER TABLE crm.activities VALIDATE CONSTRAINT activities_type_check;
+--           -- Intentionally NOT validated here: this file is replayed (no ledger) against databases
+-- where later migrations (0049: appointment,reminder, ...) already widened the type
+-- vocabulary, so validating this narrower list aborts the replay on live rows. Later
+-- migrations re-define the constraint with the full list; NOT VALID still enforces it on
+-- every new/updated row.
 -- Affected services: crm-service (write path: modules/activities/notification-delivery-consumer.ts)
 
 SET lock_timeout = '5s';
@@ -22,4 +26,8 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
-ALTER TABLE crm.activities VALIDATE CONSTRAINT activities_type_check;
+-- Intentionally NOT validated here: this file is replayed (no ledger) against databases
+-- where later migrations (0049: appointment,reminder, ...) already widened the type
+-- vocabulary, so validating this narrower list aborts the replay on live rows. Later
+-- migrations re-define the constraint with the full list; NOT VALID still enforces it on
+-- every new/updated row.

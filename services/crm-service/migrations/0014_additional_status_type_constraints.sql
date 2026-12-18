@@ -5,18 +5,15 @@
 SET lock_timeout = '5s';
 
 -- ============================================================================
--- crm.deals.stage
--- Valid states: Lead, Proposal, Negotiation, Won, Lost
--- (validators.ts dealStage z.enum(["Lead","Proposal","Negotiation","Won","Lost"]);
--- consumer.ts updateStage persists the validated value directly)
+-- crm.deals.stage — NO static CHECK (superseded by 0087_deals_stage_dynamic.sql)
+-- Stage names are per-pipeline and admin-configurable (0015/0018/0086), validated in the
+-- application layer (deals/routes.ts, stage-gate.ts::findStage). A fixed
+-- (Lead,Proposal,Negotiation,Won,Lost) CHECK blocks real pipeline stages and, on
+-- a populated DB, its VALIDATE aborted the whole migration tail (stuck before 0087).
+-- This used to ADD + VALIDATE deals_stage_check; it now only removes any legacy copy so a
+-- full-directory replay never re-adds or validates it. 0087 repeats the DROP (idempotent).
 -- ============================================================================
-DO $$ BEGIN
-  ALTER TABLE crm.deals
-    ADD CONSTRAINT deals_stage_check
-    CHECK (stage IN ('Lead', 'Proposal', 'Negotiation', 'Won', 'Lost'))
-    NOT VALID;
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
+ALTER TABLE crm.deals DROP CONSTRAINT IF EXISTS deals_stage_check;
 
 -- ============================================================================
 -- NOTE: crm.deals.status — already constrained by deals_status_check (0010)
@@ -61,4 +58,4 @@ END $$;
 -- ============================================================================
 -- VALIDATE all constraints (separate pass for production safety)
 -- ============================================================================
-ALTER TABLE crm.deals VALIDATE CONSTRAINT deals_stage_check;
+-- (deals_stage_check intentionally not validated/re-added; see top of file and 0087)

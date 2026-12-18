@@ -51,7 +51,9 @@ UPDATE crm.grievances
   END
   WHERE status IN ('open','assigned','in_progress','resolved','closed','escalated');
 
--- 5. Add CPGRAMS-aligned CHECK constraint
+-- 5. Add CPGRAMS-aligned CHECK constraint (idempotent: drop first so a full-dir replay on
+--    an already-migrated DB does not abort with duplicate_object)
+ALTER TABLE crm.grievances DROP CONSTRAINT IF EXISTS grievances_status_cpgrams_check;
 ALTER TABLE crm.grievances
   ADD CONSTRAINT grievances_status_cpgrams_check
     CHECK (status IN ('REGISTERED','FORWARDED','ATTENDED','DISPOSED','APPEAL'));
