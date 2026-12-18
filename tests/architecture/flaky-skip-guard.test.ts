@@ -262,7 +262,7 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
     turboPassThrough: new Set(["COURT_E2E", "PGHOST", "PGPORT", "CI"]),
     configProvides: new Set(["DATABASE_URL"]),
   };
-  const gate = (probe = false, orLike = false, ...vars: string[]) => ({ vars: new Set(vars), probe, orLike });
+  const gate = (probe = false, coalesce = false, ...vars: string[]) => ({ vars: new Set(vars), probe, impure: false, coalesce });
   const ctx = (...vars: string[]) => ({ ...base, gate: gate(false, false, ...vars) });
 
   it("parses leading gate vars and the reason", () => {
@@ -359,7 +359,7 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
     ];
     const g = extractSkipIfGate(lines, 3);
     expect([...g.vars].sort()).toEqual(["DATABASE_URL", "DB_URL"]);
-    expect(g.orLike).toBe(true);
+    expect(g.coalesce).toBe(true);
     expect(evaluateCiGated(parseCiGatedTag(lines[2]), { ...base, gate: g }).status).toBe("ci-gated");
   });
 
@@ -375,6 +375,73 @@ describe("flaky-skip-guard: CI-GATED gate-aware governance", () => {
       missing: ["PGPORT"],
       reason: "gate-var-untagged",
     });
+  });
+
+  it("`||` is ALL-of: skipIf(!PGHOST || !NEVER_SET_X) tagged only PGHOST is rejected", () => {
+    const lines = [
+      "// CI-GATED: PGHOST — only the satisfiable arm",
+      'describe.skipIf(!process.env.PGHOST || !process.env.NEVER_SET_X)("two arms", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 1);
+    expect(g.coalesce).toBe(false);
+    expect(evaluateCiGated(parseCiGatedTag(lines[0]), { ...base, gate: g })).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: ["NEVER_SET_X"],
+      reason: "gate-var-untagged",
+    });
+    // tagging both is still rejected: NEVER_SET_X is not provisioned
+    const both = [
+      "// CI-GATED: PGHOST, NEVER_SET_X — both arms",
+      lines[1],
+    ];
+    expect(evaluateCiGated(parseCiGatedTag(both[0]), { ...base, gate: extractSkipIfGate(both, 1) }).status).toBe(
+      "ci-gate-unsatisfied",
+    );
+  });
+
+  it("`||` with an arbitrary sync call as the second arm is rejected (non-env operand)", () => {
+    const lines = [
+      "// CI-GATED: PGHOST — only the env arm",
+      'describe.skipIf(!process.env.PGHOST || !fsNever())("call arm", () => {',
+    ];
+    const g = extractSkipIfGate(lines, 1);
+    expect(g.impure).toBe(true);
+    expect(evaluateCiGated(parseCiGatedTag(lines[0]), { ...base, gate: g })).toEqual({
+      status: "ci-gate-unsatisfied",
+      missing: [],
+      reason: "non-env-operand",
+    });
+  });
+
+  it("an unresolvable identifier operand alongside an env read is rejected", () => {
+    const lines = ["// CI-GATED: PGHOST — plus an import", 'it.skipIf(!process.env.PGHOST || importedFlag)("x y z", () => {});'];
+    expect(extractSkipIfGate(lines, 1).impure).toBe(true);
+  });
+
+  it("const chains: 4 hops resolve; a 5-hop chain is rejected, not partially accepted", () => {
+    const four = [
+      "const c4 = process.env.COURT_E2E;",
+      "const c3 = c4;",
+      "const c2 = c3;",
+      "const c1 = c2;",
+      "// CI-GATED: COURT_E2E — four hops",
+      'describe.skipIf(!c1)("four", () => {});',
+    ];
+    const g4 = extractSkipIfGate(four, 5);
+    expect(g4.impure).toBe(false);
+    expect(evaluateCiGated(parseCiGatedTag(four[4]), { ...base, gate: g4 }).status).toBe("ci-gated");
+    const five = [
+      "const c5 = process.env.COURT_E2E;",
+      "const c4 = c5;",
+      "const c3 = c4;",
+      "const c2 = c3;",
+      "const c1 = c2;",
+      "// CI-GATED: COURT_E2E — five hops",
+      'describe.skipIf(!c1)("five", () => {});',
+    ];
+    const g5 = extractSkipIfGate(five, 6);
+    expect(g5.impure).toBe(true);
+    expect(evaluateCiGated(parseCiGatedTag(five[5]), { ...base, gate: g5 }).status).toBe("ci-gate-unsatisfied");
   });
 
   it("parseJobEnvKeys reads only the target job's env block", () => {

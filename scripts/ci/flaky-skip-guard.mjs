@@ -222,10 +222,13 @@ export function parseCiGatedTag(line) {
   return { vars, reason, raw };
 }
 
-const NOT_GATE_IDENT = new Set([
-  "process", "env", "Boolean", "true", "false", "null", "undefined", "typeof", "new",
-  "existsSync", "await", "async", "String", "Number", "Object", "length", "trim",
-]);
+// Identifiers that are not "operands": literals/keywords and the pure coercion
+// wrappers allowed around an env read. Anything else must resolve to a
+// `process.env` read through local consts, or the gate is not provable.
+const NOT_GATE_IDENT = new Set(["process", "env", "true", "false", "null", "undefined", "typeof"]);
+const PURE_WRAPPERS = new Set(["Boolean", "String", "Number"]);
+/** Max const hops followed from the skipIf expression. A chain needing more is rejected. */
+const MAX_CONST_HOPS = 4;
 
 /** `process.env.X` / `process.env["X"]` names referenced in a source snippet. */
 function envRefs(src) {
@@ -262,10 +265,15 @@ function findInitializer(fileText, name) {
 
 /**
  * Statically resolves what a `.skipIf(<expr>)` at lines[i] depends on:
- *   vars    env var names the gate reads, directly or through local consts
- *   probe   true if any link in the chain is `await`ed (a runtime connectivity
- *           probe — NOT a deterministic env gate)
- *   orLike  the expression combines vars with ?? / || (any one opens it)
+ *   vars      env var names the gate reads, directly or through local consts
+ *   probe     an `await`ed link in the chain (runtime connectivity probe)
+ *   impure    the gate is NOT a pure composition of resolvable `process.env`
+ *             reads: a function call (other than Boolean/String/Number), an
+ *             identifier that does not resolve to a local const, or a const
+ *             chain longer than MAX_CONST_HOPS. Unprovable => reject.
+ *   coalesce  the only combinator is `??` (first non-nullish wins, so one
+ *             set var is enough). `||` / `&&` are always treated as ALL-of:
+ *             `skipIf(!A || !B)` runs only when BOTH are present.
  */
 export function extractSkipIfGate(lines, i) {
   const fileText = lines.join("\n");
@@ -274,47 +282,66 @@ export function extractSkipIfGate(lines, i) {
   const open = joined.indexOf("(", joined.indexOf(".skipIf"));
   const expr = at < 0 ? "" : balancedArgs(joined, open);
   const vars = new Set(envRefs(expr));
-  let probe = /\bawait\b/.test(expr);
-  let orLike = /\?\?|\|\|/.test(expr);
+  let probe = false;
+  let impure = at < 0;
+  let hasCoalesce = false;
+  let hasLogical = false;
   const seen = new Set();
-  const visit = (snippet, depth) => {
-    for (const id of snippet.match(/[A-Za-z_$][\w$]*/g) ?? []) {
-      if (NOT_GATE_IDENT.has(id) || seen.has(id) || depth > 4) continue;
+  const scan = (snippet, depth) => {
+    if (/\bawait\b/.test(snippet)) probe = true;
+    if (/\?\?/.test(snippet)) hasCoalesce = true;
+    if (/\|\||&&/.test(snippet)) hasLogical = true;
+    const bare = snippet
+      .replace(/process\.env\.[A-Za-z0-9_]+/g, " ")
+      .replace(/process\.env\[\s*["'`][^"'`]+["'`]\s*\]/g, " ")
+      .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, " ")
+      .replace(/\bawait\b/g, " ");
+    // any call other than a pure coercion wrapper is a non-env operand
+    for (const m of bare.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
+      if (!PURE_WRAPPERS.has(m[1])) impure = true;
+    }
+    for (const id of bare.match(/(?<![.\w$])[A-Za-z_$][\w$]*/g) ?? []) {
+      if (NOT_GATE_IDENT.has(id) || PURE_WRAPPERS.has(id) || seen.has(id)) continue;
       seen.add(id);
-      const init = findInitializer(fileText, id);
-      if (init == null) continue;
+      const init = depth >= MAX_CONST_HOPS ? null : findInitializer(fileText, id);
+      if (init == null) {
+        impure = true; // unresolved identifier, or chain deeper than we follow
+        continue;
+      }
       for (const v of envRefs(init)) vars.add(v);
-      if (/\bawait\b/.test(init)) probe = true;
-      if (/\?\?|\|\|/.test(init)) orLike = true;
-      visit(init.replace(/process\.env\.[A-Za-z0-9_]+/g, ""), depth + 1);
+      scan(init, depth + 1);
     }
   };
-  visit(expr.replace(/process\.env\.[A-Za-z0-9_]+/g, ""), 0);
-  return { vars, probe, orLike };
+  for (const v of envRefs(expr)) vars.add(v);
+  scan(expr, 0);
+  return { vars, probe, impure, coalesce: hasCoalesce && !hasLogical };
 }
 
 /**
- * Verifies a CI-GATED tag. `ctx`:
+ * Verifies a CI-GATED tag. Principle: accept ONLY if the guard can PROVE the
+ * suite runs under CI env; anything unprovable is rejected (stays FLAKY-SKIP).
+ * `ctx`:
  *   ciJobEnv         Set — env keys ci.yml's `test:` job provisions
  *   turboPassThrough Set — turbo.json test.passThroughEnv
  *   configProvides   Set — vars the package's vitest.config injects under CI
- *   gate             {vars, probe, orLike} from extractSkipIfGate() — what THIS skipIf reads
- * Rules: the gate must be a deterministic env read (no awaited probe); every
- * tagged var must be one the skipIf actually consumes (no borrowing an
- * unrelated var that happens to be provisioned); a gate var left untagged is
- * only OK when the expression is ??/||-style; and each tagged var must be
- * (ciJobEnv AND turboPassThrough) OR configProvides.
+ *   gate             from extractSkipIfGate() — what THIS skipIf reads
+ * Rules: no awaited probe; no non-env operand (calls, unresolved ids, deep
+ * chains); every tagged var is one the gate reads; EVERY var the gate reads is
+ * tagged (a `||`/`&&` gate needs all of them) except under a pure `??` gate
+ * where one satisfied var suffices; each tagged var is (ciJobEnv AND
+ * turboPassThrough) OR configProvides.
  */
 export function evaluateCiGated(tag, ctx) {
   if (!tag) return { status: "missing" };
   if (tag.vars.length === 0) return { status: "ci-gate-empty" };
   if (tag.reason.length < 8) return { status: "ci-gate-no-reason" };
-  const gate = ctx.gate ?? { vars: new Set(), probe: false, orLike: false };
+  const gate = ctx.gate ?? { vars: new Set(), probe: false, impure: false, coalesce: false };
   if (gate.probe) return { status: "ci-gate-probe" };
+  if (gate.impure) return { status: "ci-gate-unsatisfied", missing: [], reason: "non-env-operand" };
   const notInGate = tag.vars.filter((v) => !gate.vars.has(v));
   if (notInGate.length > 0) return { status: "ci-gate-unsatisfied", missing: notInGate, reason: "not-in-gate" };
   const untagged = [...gate.vars].filter((v) => !tag.vars.includes(v));
-  if (untagged.length > 0 && !gate.orLike) {
+  if (untagged.length > 0 && !gate.coalesce) {
     return { status: "ci-gate-unsatisfied", missing: untagged, reason: "gate-var-untagged" };
   }
   const missing = tag.vars.filter(
