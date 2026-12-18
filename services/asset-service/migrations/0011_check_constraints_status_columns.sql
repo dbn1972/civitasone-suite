@@ -58,13 +58,17 @@ END $$;
 -- enterprise.project_auc.status (Capital WIP items)
 -- Valid states: under_construction, capitalised, cancelled
 -- ============================================================================
-DO $$ BEGIN
-  ALTER TABLE enterprise.project_auc
-    ADD CONSTRAINT project_auc_status_check
-    CHECK (status IN ('under_construction', 'capitalised', 'cancelled'))
-    NOT VALID;
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
+-- Authoritative states (what the app writes, src/modules/enterprise/repo.ts):
+--   under_construction, pending_capitalization, capitalized (American), cancelled.
+-- 0011 originally shipped British 'capitalised' (never written by the app). It is normalised to
+-- 'capitalized' here so a replay against an advanced DB (rows already capitalized / pending_capitalization)
+-- validates. Drop+re-add keeps this idempotent and forward-safe.
+UPDATE enterprise.project_auc SET status = 'capitalized' WHERE status = 'capitalised';
+ALTER TABLE enterprise.project_auc DROP CONSTRAINT IF EXISTS project_auc_status_check;
+ALTER TABLE enterprise.project_auc
+  ADD CONSTRAINT project_auc_status_check
+  CHECK (status IN ('under_construction', 'pending_capitalization', 'capitalized', 'cancelled'))
+  NOT VALID;
 
 -- ============================================================================
 -- enterprise.asset_leases.status

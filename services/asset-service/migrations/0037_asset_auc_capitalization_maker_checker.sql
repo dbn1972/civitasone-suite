@@ -28,10 +28,11 @@ ALTER TABLE enterprise.project_auc ADD CONSTRAINT project_auc_gl_post_status_che
   CHECK (gl_post_status IN ('none', 'pending', 'posted', 'failed'));
 CREATE INDEX IF NOT EXISTS idx_project_auc_gl_journal ON enterprise.project_auc (gl_journal_id) WHERE gl_journal_id IS NOT NULL;
 
+UPDATE enterprise.project_auc SET status = 'capitalized' WHERE status = 'capitalised';
 ALTER TABLE enterprise.project_auc DROP CONSTRAINT IF EXISTS project_auc_status_check;
 ALTER TABLE enterprise.project_auc
   ADD CONSTRAINT project_auc_status_check
-  CHECK (status IN ('under_construction', 'pending_capitalization', 'capitalized', 'capitalised', 'cancelled'));
+  CHECK (status IN ('under_construction', 'pending_capitalization', 'capitalized', 'cancelled'));
 
 CREATE TABLE IF NOT EXISTS enterprise.asset_settings (
   tenant_id                uuid        PRIMARY KEY,
