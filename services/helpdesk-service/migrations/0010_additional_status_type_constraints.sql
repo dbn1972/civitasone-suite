@@ -21,4 +21,7 @@ END $$;
 -- ============================================================================
 -- VALIDATE all constraints (separate pass for production safety)
 -- ============================================================================
-ALTER TABLE helpdesk.tickets VALIDATE CONSTRAINT tickets_source_check;
+-- tickets_source_check is intentionally NOT validated here: this migration is replayed by
+-- migrate-all (no ledger) against databases whose rows already carry later-added sources
+-- (catalogue, knowledge_assistant, email/inbox, citizen). The final, complete constraint is
+-- validated in 0043_ticket_source_citizen.sql.

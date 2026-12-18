@@ -14,4 +14,5 @@ SET lock_timeout = '5s';
 
 ALTER TABLE helpdesk.tickets DROP CONSTRAINT IF EXISTS tickets_source_check;
 ALTER TABLE helpdesk.tickets ADD CONSTRAINT tickets_source_check
-  CHECK (source IS NULL OR source::text = ANY (ARRAY['telephony','crm','catalogue','knowledge_assistant','email/inbox']::text[]));
+  CHECK (source IS NULL OR source::text = ANY (ARRAY['telephony','crm','catalogue','knowledge_assistant','email/inbox']::text[]))
+  NOT VALID; -- replay-safe: superseded + validated by 0043
