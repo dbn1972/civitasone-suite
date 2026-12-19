@@ -12,7 +12,14 @@ import { registerPostEventConsumers } from "./modules/post_event/consumer.js";
 const log = pino({ name: "event-worker" });
 
 // DEF-11: fail closed at boot if the PII key is missing.
-assertPiiKeyConfigured();
+try {
+  assertPiiKeyConfigured();
+} catch (err) {
+  // PM2's ESM container only logs an unhandled boot error and keeps the process alive (H1): exit non-zero.
+  // eslint-disable-next-line no-console -- fatal boot handler: the app/logger may not exist; stderr is the only reliable sink
+  console.error(JSON.stringify({ level: "fatal", code: "BOOT_FATAL", service: "event-service-worker", msg: err instanceof Error ? err.message : String(err) }));
+  process.exit(1);
+}
 
 registerApplicationConsumers(queue);
 registerNocConsumers(queue);

@@ -50,6 +50,7 @@ import { readFileSync } from "node:fs";
 import { redactLogPayload } from "../../packages/observability/dist/redaction.js";
 import { aggregateOutcomes, TIER01_SERVICES } from "./lib/outcome-aggregation.mjs";
 import { extractOutcomes } from "./publish-drill-report.mjs";
+import { configuredChannel, postAlert } from "./lib/alert-channel.mjs";
 
 function parseArgs(argv) {
   const opts = { message: null, report: null };
@@ -114,18 +115,6 @@ function buildAlertmanagerPayload(message, aggregation) {
   ];
 }
 
-async function postJson(url, body) {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status} ${res.statusText}${text ? ` — ${text.slice(0, 500)}` : ""}`);
-  }
-}
-
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.message) {
@@ -157,10 +146,7 @@ async function main() {
   const logPayload = redactLogPayload({ event: "dr_drill_alert", message: opts.message, aggregation });
   console.log(JSON.stringify(logPayload));
 
-  const slackWebhook = process.env.ALERTMANAGER_SLACK_WEBHOOK;
-  const alertmanagerUrl = process.env.ALERTMANAGER_URL;
-
-  if (!slackWebhook && !alertmanagerUrl) {
+  if (!configuredChannel()) {
     console.error(
       "notify-alert-channel: neither ALERTMANAGER_SLACK_WEBHOOK nor ALERTMANAGER_URL is configured — " +
         "cannot reach the platform's alerting channel. Set one of these env vars (see infra/observability/alertmanager.yml).",
@@ -170,14 +156,11 @@ async function main() {
   }
 
   try {
-    if (slackWebhook) {
-      await postJson(slackWebhook, buildSlackPayload(opts.message, aggregation));
-      console.log("notify-alert-channel: posted to Slack via ALERTMANAGER_SLACK_WEBHOOK.");
-    } else {
-      const base = alertmanagerUrl.replace(/\/+$/, "");
-      await postJson(`${base}/api/v2/alerts`, buildAlertmanagerPayload(opts.message, aggregation));
-      console.log("notify-alert-channel: posted alert to Alertmanager.");
-    }
+    const channel = await postAlert({
+      slackPayload: buildSlackPayload(opts.message, aggregation),
+      alertmanagerPayload: buildAlertmanagerPayload(opts.message, aggregation),
+    });
+    console.log(channel === "slack" ? "notify-alert-channel: posted to Slack via ALERTMANAGER_SLACK_WEBHOOK." : "notify-alert-channel: posted alert to Alertmanager.");
   } catch (err) {
     console.error(`notify-alert-channel: failed to post to the alerting channel — ${err.message}`);
     process.exit(1);
