@@ -3,12 +3,16 @@
  * authz for the new workflow endpoints. DB-backed (buildApp + app.inject
  * against the test Postgres): proves the server enforces authentication (401)
  * and role authorization (403) and validation (400) — i.e. the controls are
- * NOT UI-only. A reviewer/action role is accepted (202 Accepted, CQRS).
+ * NOT UI-only. An authorised reviewer is accepted (202 Accepted, CQRS) for a
+ * real DPR in the required source status; since DEF-56 an unknown DPR is a
+ * synchronous 404 DPR_NOT_FOUND (authz still runs first).
  */
 import { describe, it, expect, afterAll } from "vitest";
 import { signToken } from "@civitasone/auth";
 import { randomUUID } from "node:crypto";
-import { sqlClient } from "../src/shared/db.js";
+import { withTenantScope } from "@civitasone/db";
+import { db, sqlClient } from "../src/shared/db.js";
+import { projectDprs } from "../src/modules/progress/schema.js";
 import { buildApp } from "../src/app.js";
 
 const SECRET = process.env.JWT_SECRET as string;
@@ -54,10 +58,30 @@ describe("PATCH /v1/projects/:id/dpr/:dprId/transition — authz (GAP-PROJECTS-D
     expect(res.json().code).toBe("REASON_REQUIRED");
   });
 
-  it("202 for an authorised reviewer with a valid action (command accepted)", async () => {
+  it("404 DPR_NOT_FOUND for an authorised reviewer on an unknown DPR (authz passes first)", async () => {
     const app = await buildApp();
     const res = await app.inject({
-      method: "PATCH", url: `/v1/projects/${PROJECT}/dpr/${DPR}/transition`,
+      method: "PATCH", url: `/v1/projects/${PROJECT}/dpr/${randomUUID()}/transition`,
+      headers: { authorization: `Bearer ${token(["project_manager"])}` },
+      payload: { action: "review" },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(404);
+    expect(res.json().code).toBe("DPR_NOT_FOUND");
+  });
+
+  it("202 for an authorised reviewer on a seeded DPR in the required source status (command accepted)", async () => {
+    // DPR_TRANSITIONS.review.from === "submitted". Random ids on a per-run disposable DB; no cross-test coupling.
+    const dprId = randomUUID();
+    await withTenantScope(db as never, TENANT, async (tx: { insert: (t: unknown) => { values: (v: unknown) => Promise<unknown> } }) => {
+      await tx.insert(projectDprs).values({
+        id: dprId, projectId: PROJECT, tenantId: TENANT, dprNo: `DPR-RBAC-${dprId.slice(0, 8)}`, dprDate: "2026-10-01",
+        status: "submitted", content: {}, submittedBy: ACTOR, createdBy: ACTOR, updatedBy: ACTOR,
+      });
+    });
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "PATCH", url: `/v1/projects/${PROJECT}/dpr/${dprId}/transition`,
       headers: { authorization: `Bearer ${token(["project_manager"])}` },
       payload: { action: "review" },
     });
