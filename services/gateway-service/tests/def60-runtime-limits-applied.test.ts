@@ -10,7 +10,7 @@ import { liveMax, runtimeBodyLimit } from "../src/app.js";
 beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
 });
-afterEach(() => { vi.unstubAllGlobals(); resetConfigOverrides(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); resetConfigOverrides(); });
 
 describe("DEF-60 helpers", () => {
   it("liveMax keeps the env default until overridden, then follows the live value", () => {
@@ -66,6 +66,11 @@ describe("DEF-60 applied end to end", () => {
   });
 
   it("a runtime rateLimitMax is applied: requests beyond it get 429", async () => {
+    // Test isolation: @fastify/rate-limit uses a shared Redis store keyed by client IP, which is always
+    // 127.0.0.1 under app.inject. Requests from any earlier test/service in the last 60s pollute the counter
+    // and break the first-10-not-429 assertion. Force the in-memory limiter for a deterministic count.
+    vi.stubEnv("REDIS_URL", "");
+    vi.stubEnv("GATEWAY_REDIS_URL", "");
     const app = await buildApp();
     applyConfig({ rateLimitMax: 10 }); // minimum the validator allows
     const codes: number[] = [];
