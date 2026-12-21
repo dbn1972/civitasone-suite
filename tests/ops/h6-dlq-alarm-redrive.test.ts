@@ -87,6 +87,7 @@ describe("H6 DLQ naming + evaluation (unit)", () => {
 const ENDPOINT = process.env.DLQ_TEST_SQS_ENDPOINT;
 if (ENDPOINT && new URL(ENDPOINT).port === "9324") throw new Error("refusing to run H6 broker tests against port 9324 (live pilot ElasticMQ); use a throwaway broker");
 
+// FLAKY-SKIP: needs a throwaway SQS broker (DLQ_TEST_SQS_ENDPOINT), not provisioned in ci.yml; run locally per header (expires: 2027-03-15)
 describe.skipIf(!ENDPOINT)("H6 DLQ monitor + redrive against a throwaway broker", () => {
   const P = `h6t${randomBytes(3).toString("hex")}`;
   const SRC = `${P}-grievance__svc`;

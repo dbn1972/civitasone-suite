@@ -1,3 +1,17 @@
+---
+title: "Runbook: queue-service"
+doc_type: runbook
+status: draft
+owner: Platform Architecture
+segments: []
+version: 0.1.0
+last_updated: 2026-12-21
+grounded_in:
+  - services/queue-service/src/bus.ts
+  - scripts/ops/dlq-depth-monitor.mjs
+  - scripts/ops/redrive-dlq.mjs
+---
+
 # Runbook: queue-service
 
 > Tier 0 (bus). Follows the standard template in `docs/operations/SLO-SLI-RUNBOOKS.md` §5.

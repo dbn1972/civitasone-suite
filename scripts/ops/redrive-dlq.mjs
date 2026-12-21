@@ -97,6 +97,7 @@ export async function redrive(sqs, opts) {
   } catch (err) {
     throw new Error(`source queue ${opts.sourceName} not found (redrive never creates it): ${err.message}`);
   }
+  if (sourceUrl === dlqUrl) throw new Error(`source and DLQ resolve to the same queue (${dlqUrl})`);
   const before = await queueDepth(sdk, client, dlqUrl);
   summary.depthBefore = before.total;
   summary.wouldMove = Math.min(before.total, opts.max);
@@ -110,6 +111,8 @@ export async function redrive(sqs, opts) {
   }
 
   const fifo = opts.sourceName.endsWith(".fifo");
+  // Per-run stamp: a re-redrive inside the 5-min SQS FIFO dedup window must not be silently dropped (then deleted from the DLQ).
+  const runStamp = Date.now();
   const seen = new Set();
   let received = 0;
   // Receive budget: max moves plus slack for invalid/deduped/failed rows, so the loop always terminates.
@@ -142,7 +145,7 @@ export async function redrive(sqs, opts) {
             QueueUrl: sourceUrl,
             MessageBody: m.Body,
             MessageAttributes: redriveAttributes(m.MessageAttributes, opts.dlqName),
-            ...(fifo ? { MessageGroupId: String(env.tenantId ?? "default"), MessageDeduplicationId: env.messageId } : {}),
+            ...(fifo ? { MessageGroupId: String(env.tenantId ?? "default"), MessageDeduplicationId: `${runStamp}:${env.messageId}` } : {}),
           }),
         );
         seen.add(env.messageId);
