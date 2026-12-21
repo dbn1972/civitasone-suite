@@ -1,3 +1,17 @@
+---
+title: "Runbook: queue-service"
+doc_type: runbook
+status: draft
+owner: Platform Architecture
+segments: []
+version: 0.1.0
+last_updated: 2026-12-21
+grounded_in:
+  - services/queue-service/src/bus.ts
+  - scripts/ops/dlq-depth-monitor.mjs
+  - scripts/ops/redrive-dlq.mjs
+---
+
 # Runbook: queue-service
 
 > Tier 0 (bus). Follows the standard template in `docs/operations/SLO-SLI-RUNBOOKS.md` §5.
@@ -29,3 +43,12 @@
 - **Rollback:** redeploy previous image tag. Queue-service itself holds no schema/migrations to roll back; a broker-side configuration rollback (e.g. reverting a RabbitMQ policy change or SQS redrive policy) may be required — coordinate with Platform Architecture before changing broker config under load.
 
 - **Recovery (RPO/RTO):** the bus itself is not a database with a backup/restore cycle — recovery means restoring broker connectivity/credentials and, if messages were lost during an outage window, coordinating with affected services on gap detection (each consumer's own outbox/idempotency guard prevents duplicate processing on redelivery). Treat any suspected message loss as a Tier-0 incident; target the same ≤15 min RPO / ≤4h RTO as other Tier-0 services for the surrounding infrastructure recovery.
+
+## Dead-letter queues (H6)
+
+A message that fails `SQS_MAX_RECEIVE_COUNT` times (default 5) lands in `<source-queue>-dlq` (`-dlq.fifo` for FIFO). The DLQ keeps the original body plus `dlqLastError` / `dlqReason` / `originTopic` message attributes -- read them first; they name the root cause. Two tools in `scripts/ops/` (both use `SQS_ENDPOINT_URL`, else `AWS_ENDPOINT_URL`, exactly like the bus):
+
+- **Alarm** -- `dlq-depth-monitor.mjs`: lists every `*-dlq`, reports visible + in-flight + delayed depth, and posts to the existing alert channel (`ALERTMANAGER_SLACK_WEBHOOK`, else `ALERTMANAGER_URL`) for each queue at or above `--threshold` (`DLQ_DEPTH_THRESHOLD`, default 10; `critical` from `--critical`/`DLQ_DEPTH_CRITICAL`, default 100). Alert names: `DlqDepthExceeded`, `DlqMonitorBlind` (broker unreadable, exit 2). Status file: `$DLQ_STATUS_FILE` (default `~/.civitasone/dlq-depth.json`). Cron: `*/5 * * * * cd ~/CivitasOne/civitasone-suite && node scripts/ops/dlq-depth-monitor.mjs`.
+- **Redrive** -- `redrive-dlq.mjs --queue <dlq>`: dry run by default; `--apply` moves up to `--max` (default 100, cap 10000) messages back to the source queue (send first, delete after; dedupes by envelope `messageId`; never creates the source queue; leaves non-envelope bodies in the DLQ). Prints a JSON summary (`moved`, `failed`, `skippedInvalid`, `deduped`, `depthBefore/After`).
+
+**Order of operations:** (1) read `dlqLastError` (`--sample 5` on a dry run); (2) fix the root cause (e.g. apply the missing migration) -- redriving into an unfixed consumer just dead-letters again after 5 tries; (3) dry run, then `--apply` in bounded batches; (4) confirm the alarm clears. Consider whether replaying is still meaningful for time-sensitive topics (e.g. stale `notification.send` pushes) -- purge instead if not.
