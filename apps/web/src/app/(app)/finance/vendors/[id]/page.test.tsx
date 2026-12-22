@@ -13,8 +13,8 @@ const getFinanceActorNames = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({ roles: [] as string[], userId: "me-0000" as string | null }));
 vi.mock("@/app/_data/loaders", () => ({
   getFinanceVendorById: (...a: unknown[]) => getFinanceVendorById(...a),
-  getFinanceActorNames: (...a: unknown[]) => getFinanceActorNames(...a),
 }));
+vi.mock("@/lib/finance/actorLabels", () => ({ resolveActorLabels: (...a: unknown[]) => getFinanceActorNames(...a) }));
 vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => session.roles, getSessionUserId: () => session.userId }));
 vi.mock("../VendorStatusAction", () => ({ VendorStatusAction: () => <div>status-action</div> }));
 vi.mock("../VendorApprovalActions", () => ({

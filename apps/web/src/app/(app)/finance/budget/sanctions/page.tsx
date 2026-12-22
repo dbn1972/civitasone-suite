@@ -6,6 +6,7 @@ import { getSessionRoles } from "@/lib/auth/roleGuard";
 import { SANCTION_CREATE_ROLES } from "@/lib/auth/workRoles";
 import { SANCTION_STATUS_LABEL } from "../_lib/sanctionStats";
 import { SanctionsTable } from "./SanctionsTable";
+import { resolveActorLabels } from "@/lib/finance/actorLabels";
 
 export default async function SanctionsPage() {
   const [result, summaryResult] = await Promise.all([
@@ -32,6 +33,15 @@ export default async function SanctionsPage() {
   // the form). Deny by default: no/unknown roles never see the button (the backend
   // is the real boundary either way).
   const canCreate = getSessionRoles().some((r) => (SANCTION_CREATE_ROLES as readonly string[]).includes(r));
+
+  // UX-R5: resolve each maker id to a real name on the server (like the sanction detail page),
+  // so the register never falls back to the "Unknown officer" string a failed identity lookup
+  // leaves on sanctionedBy. Unresolved ids read "Name not available (ID ending ...)", never a uuid.
+  const actorLabels = errored ? {} : await resolveActorLabels((sanctions ?? []).map((s) => s.sanctionedById));
+  const resolvedSanctions = (sanctions ?? []).map((s) => ({
+    ...s,
+    sanctionedBy: s.sanctionedById && actorLabels[s.sanctionedById] ? actorLabels[s.sanctionedById] : s.sanctionedBy,
+  }));
 
   return (
     <>
@@ -62,7 +72,7 @@ export default async function SanctionsPage() {
           </div>
         ) : (
           /* UX-012: the data-source badge lives inside SanctionsTable. */
-          <SanctionsTable sanctions={sanctions} source="api" />
+          <SanctionsTable sanctions={resolvedSanctions} source="api" />
         )}
       </Card>
     </>
