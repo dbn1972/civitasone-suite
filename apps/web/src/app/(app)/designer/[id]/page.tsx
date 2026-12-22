@@ -31,10 +31,16 @@ export default async function DesignerServiceEntry(
 
   const { data: service, source } = await getDesignerServiceById(params.id);
 
-  // Published / submitted / in_review open read-only in the review view.
-  // Draft / rejected (editable) and any unknown/error state open the wizard.
-  const readOnlyStatuses = new Set(["published", "submitted", "in_review"]);
-  if (source !== "error" && service && readOnlyStatuses.has(service.status)) {
+  // The catalogue has only draft|published statuses. "In review" is derived:
+  // a maker's Submit sets submittedBy on a draft, and a reject clears it again
+  // (services/citizen-service/.../catalogue/consumer.ts). A draft awaiting
+  // approval opens read-only in the review view so it is not presented as
+  // freely editable; a plain draft — never submitted, or whose submission was
+  // rejected — opens the b1 wizard. Unknown/error status fails closed to b1.
+  const isPublished = service?.status === "published";
+  const isAwaitingApproval =
+    service?.status === "draft" && Boolean(service?.submittedBy);
+  if (source !== "error" && service && (isPublished || isAwaitingApproval)) {
     redirect(`/designer/${params.id}/review${suffix}`);
   }
 
