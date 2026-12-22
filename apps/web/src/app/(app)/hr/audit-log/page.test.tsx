@@ -157,12 +157,47 @@ describe("HrAuditLogPage — filters, scope and resource detail (GAP-HR-AUDIT-LO
     expect(new URL(url, "http://x").searchParams.has("resourceType")).toBe(false);
   });
 
-  it("shows 'Type · id' and links an employee event to the employee page (05)", async () => {
-    fetchJsonMock.mockResolvedValue({ data: [{ ...EVENT, resourceType: "employee", resourceId: "11111111-2222-3333-4444-555555555555" }], source: "api" });
+  // GAP-HR-AUDIT-LOG-09 (HRM manual UAT): actor and person-resource ids resolve
+  // to names; a raw full UUID must never reach the screen.
+  it("resolves an employee resource to a name and links to the employee page (05/09)", async () => {
+    const EMP = "11111111-2222-3333-4444-555555555555";
+    fetchJsonMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/employees/officers")) return { data: [[EMP, { name: "Asha Rao", designation: null }]], source: "api" };
+      if (String(url).includes("/identity/users/directory")) return { data: [], source: "api" };
+      if (String(url).includes("/events/count")) return { data: 1, source: "api" };
+      return { data: [{ ...EVENT, resourceType: "employee", resourceId: EMP }], source: "api" };
+    });
     await renderPage();
-    expect(screen.getByText("Employee · 11111111-2222-3333-4444-555555555555")).toBeInTheDocument();
-    const link = document.querySelector('a[href="/hr/employees/11111111-2222-3333-4444-555555555555"]');
+    expect(screen.getByText("Employee · Asha Rao")).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(EMP))).toBeNull();
+    const link = document.querySelector(`a[href="/hr/employees/${EMP}"]`);
     expect(link).not.toBeNull();
+  });
+
+  it("resolves a raw actor UUID to a human name, never the full UUID (09)", async () => {
+    const ACTOR = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeee9999";
+    fetchJsonMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/employees/officers")) return { data: [[ACTOR, { name: "Vikram Singh", designation: "Under Secretary" }]], source: "api" };
+      if (String(url).includes("/identity/users/directory")) return { data: [], source: "api" };
+      if (String(url).includes("/events/count")) return { data: 1, source: "api" };
+      return { data: [{ ...EVENT, actor: ACTOR }], source: "api" };
+    });
+    await renderPage();
+    expect(screen.getByText("Vikram Singh, Under Secretary")).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(ACTOR))).toBeNull();
+  });
+
+  it("an unresolved actor UUID reads the honest short form, never the raw UUID (09)", async () => {
+    const ACTOR = "12341234-5678-5678-9abc-def012340000";
+    fetchJsonMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/employees/officers")) return { data: [], source: "api" };
+      if (String(url).includes("/identity/users/directory")) return { data: [], source: "api" };
+      if (String(url).includes("/events/count")) return { data: 1, source: "api" };
+      return { data: [{ ...EVENT, actor: ACTOR }], source: "api" };
+    });
+    await renderPage();
+    expect(screen.queryByText(new RegExp(ACTOR))).toBeNull();
+    expect(screen.getByText(/Name not available \(ID ending 0000\)/)).toBeInTheDocument();
   });
 
   it("the loader's mapper keeps resourceType/resourceId from the raw audit-service row (05)", async () => {
