@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { queue } from "../../shared/infra.js";
+import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
+import * as repo from "./repo.js";
 import type { MaintenancePlanBody, WorkOrderBody, CompleteWorkOrderBody, MeterReadingBody } from "./validators.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
@@ -27,6 +29,15 @@ export async function createWorkOrder(ctx: RequestContext, body: WorkOrderBody):
 }
 
 export async function completeWorkOrder(ctx: RequestContext, workOrderId: string, body: CompleteWorkOrderBody): Promise<Accepted> {
+  // Reject an out-of-lifecycle completion BEFORE anything is enqueued, mirroring approveWriteoffRequest
+  // in verification/commands.ts. Without this guard a direct API call could re-complete an already
+  // completed work order and re-post its GL maintenance journal (double-posting to the ledger). The UI
+  // hides the Complete button once a job is done, but that is not an enforcement point.
+  const wo = await repo.findWorkOrderById(workOrderId, ctx.tenantId);
+  if (!wo) throw new HttpError(404, "NOT_FOUND", "work order not found");
+  if (wo.status !== "open") {
+    throw new HttpError(409, "CONFLICT", `work order is already ${wo.status}`);
+  }
   const id = randomUUID();
   await queue.publish(COMMANDS.workOrderComplete, {
     messageId: id, type: COMMANDS.workOrderComplete,
