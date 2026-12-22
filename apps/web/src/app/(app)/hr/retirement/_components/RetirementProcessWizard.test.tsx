@@ -11,7 +11,7 @@ function jsonResponse(body: unknown, ok = true) {
   return Promise.resolve({ ok, status: ok ? 200 : 500, json: () => Promise.resolve(body) });
 }
 
-function renderWizard(props: { separationId?: string; employeeName?: string } = {}) {
+function renderWizard(props: { separationId?: string; employeeName?: string; canIssuePpo?: boolean } = {}) {
   return render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <ToastProvider>
@@ -71,6 +71,15 @@ describe("RetirementProcessWizard (GAP-HR-RETIREMENT-01)", () => {
     // Navigate to the last step's panel to find the Issue PPO button.
     fireEvent.click(screen.getByRole("tab", { name: /5\./ }));
     expect(screen.getByRole("button", { name: "Issue PPO" })).toBeDisabled();
+  });
+
+  it("hides the Issue PPO action when the caller cannot issue (hr_officer; API is hr_admin/super_admin only)", async () => {
+    fetchMock.mockReturnValueOnce(jsonResponse({ data: [], ppoIssuedAt: null }));
+    renderWizard({ separationId: "sep-1", canIssuePpo: false });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("tab", { name: /5\./ }));
+    expect(screen.queryByRole("button", { name: "Issue PPO" })).not.toBeInTheDocument();
+    expect(screen.getByText("Only an HR admin can issue the PPO.")).toBeInTheDocument();
   });
 
   it("shows a read-only, permanent record once the PPO has already been issued", async () => {

@@ -132,4 +132,19 @@ describe("MedicalPage", () => {
     renderWithIntl(empUi);
     expect(screen.queryByText("Approve")).not.toBeInTheDocument();
   });
+
+  it("mirrors the API claim-decider set: finance_officer sees Approve, finance_admin does not", async () => {
+    apiMock([BASE_CLAIM]);
+
+    mockRoles = ["finance_officer"];
+    const finOfficerUi = await MedicalPage();
+    const { unmount } = renderWithIntl(finOfficerUi);
+    expect(screen.getByText("Approve")).toBeInTheDocument();
+    unmount();
+
+    mockRoles = ["finance_admin"];
+    const finAdminUi = await MedicalPage();
+    renderWithIntl(finAdminUi);
+    expect(screen.queryByText("Approve")).not.toBeInTheDocument();
+  });
 });

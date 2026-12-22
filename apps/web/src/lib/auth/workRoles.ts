@@ -39,6 +39,12 @@ export const WFH_REQUEST_FILER_ROLES = [...HR_STAFF_ROLES, "employee"];
 export const OVERTIME_REQUEST_ROLES = [...HR_STAFF_ROLES, "employee"];
 /** HR staff + finance_admin: loan/advance decide + export tier (loans-routes.ts HR_ROLES). */
 export const HR_FINANCE_DECIDER_ROLES = [...HR_STAFF_ROLES, "finance_admin"];
+/**
+ * Medical claim approve/reject deciders. Mirrors hrms-service medical/routes.ts
+ * HR_ROLES (hr_admin, hr_officer, super_admin, finance_officer) exactly; keep in sync.
+ * Not the MEDICAL_INSURANCE_* tiers (those are insurance cards, not claim decisions).
+ */
+export const MEDICAL_CLAIM_DECIDER_ROLES = [...HR_STAFF_ROLES, "finance_officer"];
 /** Roles that can open /hr/loans (loans-routes.ts). */
 export const HR_LOANS_ROLES = [...HR_FINANCE_DECIDER_ROLES, "manager", "officer"];
 /** Roles that can open /hr/advances and file one (adds employee self-service). */
