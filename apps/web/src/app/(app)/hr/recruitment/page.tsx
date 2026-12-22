@@ -52,7 +52,12 @@ async function getDashboard(): Promise<LoaderResult<DashboardStats>> {
 }
 
 async function getOpenings(): Promise<LoaderResult<Opening[]>> {
-  const res = await fetchJson<unknown, Opening[]>("/api/v1/hrms/job-openings?limit=100", [], {
+  // GAP-RECRUITMENT-HOME defect: the hub fetched ?limit=100 while the Total Vacancies card
+  // (dashboard endpoint, counted to 500) can report more, so every vacancy past the 100th was
+  // unreachable from this list (table paged "Page 1 of N" over a silently-truncated 100 rows).
+  // Fetch up to the same 500 ceiling the dashboard uses -- the list query schema caps limit at 500 --
+  // so every counted vacancy is reachable. The table itself still client-paginates these rows.
+  const res = await fetchJson<unknown, Opening[]>("/api/v1/hrms/job-openings?limit=500", [], {
     telemetryKey: "recruitment.openings",
     mapResponse: (p) => {
       const arr = Array.isArray(p) ? p : (p as Record<string, unknown>)?.data;
