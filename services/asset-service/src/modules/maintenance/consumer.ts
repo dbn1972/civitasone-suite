@@ -137,7 +137,13 @@ export function registerMaintenanceConsumers(rawQueue: Queue): void {
           return;
         }
         const costMinor = BigInt(p.costMinor);
-        await repo.completeWorkOrder(tx, p.id, p.tenantId, p.completedDate, costMinor, msg.actorId);
+        const completed = await repo.completeWorkOrder(tx, p.id, p.tenantId, p.completedDate, costMinor, msg.actorId);
+        if (!completed) {
+          // Lost a concurrent race: another transaction completed this work order first (its UPDATE held the
+          // row lock; ours then matched 0 rows on status='open'). Do NOT re-post the GL maintenance journal.
+          log.warn({ messageId: msg.messageId, workOrderId: p.id }, "work order completed concurrently; skipping duplicate completion (no GL re-post)");
+          return;
+        }
         await postMaintenanceOrDefer(tx, msg, { id: p.id, tenantId: msg.tenantId, assetId: String(wo.assetId), costMinor, completedDate: p.completedDate });
         await audit(tx, msg, "complete", "work_order", p.id);
       });

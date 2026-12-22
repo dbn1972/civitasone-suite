@@ -121,6 +121,7 @@ afterAll(async () => {
 
 describe("asset work-order complete — lifecycle guard (no double GL posting)", () => {
   it("route 404s when the work order does not exist, enqueuing nothing", async () => {
+    const before = await maintenanceJournalCount();
     const res = await app.inject({
       method: "PATCH", url: `/v1/assets/work-orders/${randomUUID()}/complete`,
       headers: { authorization: `Bearer ${token()}`, "content-type": "application/json" },
@@ -128,6 +129,7 @@ describe("asset work-order complete — lifecycle guard (no double GL posting)",
     });
     expect(res.statusCode).toBe(404);
     expect(res.json().code).toBe("NOT_FOUND");
+    expect(await maintenanceJournalCount()).toBe(before); // nothing enqueued
   });
 
   it("completes an open work order once and posts exactly one maintenance journal", async () => {
@@ -174,5 +176,16 @@ describe("asset work-order complete — lifecycle guard (no double GL posting)",
     const row = await runWithTenant(TENANT, () => repo.findWorkOrderById(wo, TENANT));
     expect(row?.status).toBe("completed");
     expect(row?.costMinor).toBe(50000n);
+  });
+
+  it("two concurrent completions post exactly one journal (closes the race the route guard cannot)", async () => {
+    const wo = await seedOpenWorkOrder();
+    const before = await maintenanceJournalCount();
+    // Both completions pass the route guard and the consumer's early status read (status still "open" when
+    // each reads it); the conditional UPDATE + row lock must let only ONE of them post the GL journal.
+    await Promise.all([completeViaConsumer(wo), completeViaConsumer(wo)]);
+    expect(await maintenanceJournalCount()).toBe(before + 1);
+    const row = await runWithTenant(TENANT, () => repo.findWorkOrderById(wo, TENANT));
+    expect(row?.status).toBe("completed");
   });
 });
