@@ -31,7 +31,7 @@ import { listGrantSummaries, getGrantDetail } from "../src/modules/application/q
 import { getDashboard } from "../src/modules/dashboard/queries.js";
 import { grantComplianceReports } from "../src/modules/utilisation/schema.js";
 import { cache as appCache } from "../src/shared/infra.js";
-import { maskAadhaar } from "../src/modules/beneficiary/domain.js";
+import { maskAadhaar, maskPersonName } from "../src/modules/beneficiary/domain.js";
 import { registerApplicationConsumers } from "../src/modules/application/consumer.js";
 import { registerDisbursementConsumers } from "../src/modules/disbursement/consumer.js";
 import { registerUtilisationConsumers } from "../src/modules/utilisation/consumer.js";
@@ -695,6 +695,31 @@ describe("Read model — disbursed/pending amounts + grant detail (regression)",
     expect(detail!.ucs[0]!.ucNo).toBe("UC-001");
     expect(detail!.ucs[0]!.amount).toBe(250);
     expect(detail!.disbursedAmount).toBe(300);
+  });
+
+  it("getGrantDetail resolves the grantor (sanctioning scheme) and masks a natural-person grantee server-side", async () => {
+    // Regression lock for the grants operator-manual findings (pilot build 0a5843762):
+    //  - "Grantor is ALWAYS a dash": the detail read must now carry grantor = scheme name.
+    //  - the detail grantee PII must be masked AT SOURCE (same DPDP contract as the
+    //    list), never sent in clear and masked only in the browser.
+    await scopedQuery(TENANT, (tx) =>
+      tx.insert(grantBeneficiaries).values({
+        id: BEN, tenantId: TENANT, name: "Savitri Deshmukh", type: "individual",
+        createdBy: ACTOR, updatedBy: ACTOR,
+      }),
+    );
+    await seedScheme(100_000n); // scheme name "Flow Scheme"
+    await seedApprovedApp(50_000n); // beneficiaryId: BEN (individual)
+    await appCache.invalidate(appCache.makeKey(TENANT, "application", APP));
+
+    const detail = await getGrantDetail(APP, TENANT);
+    expect(detail).not.toBeNull();
+    // Grantor = the sanctioning scheme (the detail read never carried it before -> always a dash).
+    expect(detail!.grantor).toBe("Flow Scheme");
+    // Natural-person grantee name redacted server-side; the clear value never leaves the service.
+    expect(detail!.granteeNameMasked).toBe(true);
+    expect(detail!.granteeName).toBe(maskPersonName("Savitri Deshmukh"));
+    expect(detail!.granteeName).not.toBe("Savitri Deshmukh");
   });
 
   it("getDashboard reports real disbursed total (not hardcoded 0)", async () => {
