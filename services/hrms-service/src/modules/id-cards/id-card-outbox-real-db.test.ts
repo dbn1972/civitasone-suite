@@ -69,8 +69,10 @@ afterAll(async () => {
   await sqlClient.end();
 });
 
-const issueBody = (holderName: string) => ({
-  holderName, cardType: "employee", validUntil: "2027-12-31", employeeId: EMPLOYEE,
+// Distinct employeeId per independently-issued card: the issue route refuses a second ACTIVE
+// card of the same type for the same employee (ID_CARD_DUPLICATE_ACTIVE, 409).
+const issueBody = (holderName: string, employeeId: string = EMPLOYEE) => ({
+  holderName, cardType: "employee", validUntil: "2027-12-31", employeeId,
 });
 
 describe("F72 -- id-card writes go through the outbox, not the bus", () => {
@@ -104,7 +106,7 @@ describe("F72 -- id-card writes go through the outbox, not the bus", () => {
     const res = await app.inject({
       method: "POST", url: "/v1/hrms/id-cards",
       headers: headers({ "x-correlation-id": "x".repeat(100) }),
-      payload: issueBody(holder),
+      payload: issueBody(holder, randomUUID()),
     });
     expect(res.statusCode).toBe(500);
     expect(await cardRows("holder_name = $2", [holder])).toEqual([]);
@@ -115,7 +117,7 @@ describe("F72 -- id-card writes go through the outbox, not the bus", () => {
   });
 
   it("suspend + reactivate: 200 promptly with a hung broker; each status change commits its own audit command", async () => {
-    const issued = await app.inject({ method: "POST", url: "/v1/hrms/id-cards", headers: headers(), payload: issueBody("F72 Holder Two") });
+    const issued = await app.inject({ method: "POST", url: "/v1/hrms/id-cards", headers: headers(), payload: issueBody("F72 Holder Two", randomUUID()) });
     expect(issued.statusCode).toBe(201);
     const { id } = issued.json() as { id: string };
     publishSpy.mockClear();

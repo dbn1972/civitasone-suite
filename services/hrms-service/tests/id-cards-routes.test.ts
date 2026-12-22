@@ -130,6 +130,8 @@ describe("POST /v1/hrms/id-cards", () => {
     // inside withTenantGuc/tx.unsafe (the RLS-GUC fix), so each queues in the
     // raw postgres.js `.unsafe()` shape (an array carrying a `.count`) rather
     // than the old direct `sqlPool.query` `{rows, rowCount}` shape.
+    H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // per-tenant advisory lock
+    H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // duplicate-active-card check (none)
     H.poolQuery.mockResolvedValueOnce(Object.assign([{ seq: 1 }], { count: 1 })); // seq lookup
     H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // issuer name lookup
     H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 1 })); // insert
