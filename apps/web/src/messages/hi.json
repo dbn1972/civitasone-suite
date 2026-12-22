@@ -5399,7 +5399,7 @@
     "couldNotLoadLeaveTypes": "अवकाश के प्रकार लोड नहीं हो सके। पेज रीफ़्रेश करके फिर प्रयास करें।",
     "selectLeaveTypeRequired": "कृपया एक अवकाश प्रकार चुनें।",
     "selectEmployeeTypeRequired": "कृपया एक कर्मचारी प्रकार चुनें।",
-    "daysRangeError": "प्रति वर्ष दिन 0–730 के बीच होने चाहिए।",
+    "daysRangeError": "प्रति वर्ष दिन 0–366 के बीच होने चाहिए।",
     "employeeTypes": {
       "permanent": "स्थायी",
       "contractual": "संविदा",

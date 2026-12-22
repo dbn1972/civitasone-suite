@@ -117,13 +117,16 @@ const announcementCreateSchema = z.object({
   expiresAt: z.string().datetime().optional(),
 });
 
-const travelRequestSchema = z.object({
+export const travelRequestSchema = z.object({
   purpose: z.string().min(5).max(500),
   destination: z.string().min(2).max(200),
   fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   advanceRequired: z.number().int().min(0).optional(),
   mode: z.enum(["air", "rail", "road", "own_vehicle"]).optional(),
+}).refine((d) => d.toDate >= d.fromDate, {
+  message: "toDate must be on or after fromDate",
+  path: ["toDate"],
 });
 
 // GAP-HR-SOCIAL-FEED-01: the caller's own consent -- there is deliberately no

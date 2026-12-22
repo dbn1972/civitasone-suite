@@ -92,7 +92,7 @@ export function CreateLeavePolicyForm({ onCreated }: { onCreated?: () => void } 
     if (!leaveTypeId) return t("selectLeaveTypeRequired");
     if (!employeeType) return t("selectEmployeeTypeRequired");
     const days = Number(maxDaysPerYear);
-    if (!Number.isInteger(days) || days < 0 || days > 730) return t("daysRangeError");
+    if (!Number.isInteger(days) || days < 0 || days > 366) return t("daysRangeError");
     return null;
   }
 
@@ -209,7 +209,7 @@ export function CreateLeavePolicyForm({ onCreated }: { onCreated?: () => void } 
                 <Input
                   type="number"
                   min={0}
-                  max={730}
+                  max={366}
                   value={maxDaysPerYear}
                   onChange={(e) => setMaxDaysPerYear(e.target.value)}
                 />

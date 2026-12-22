@@ -5380,7 +5380,7 @@
     "couldNotLoadLeaveTypes": "We couldn't load the leave types. Refresh the page to try again.",
     "selectLeaveTypeRequired": "Please select a leave type.",
     "selectEmployeeTypeRequired": "Please select an employee type.",
-    "daysRangeError": "Days per year must be 0–730.",
+    "daysRangeError": "Days per year must be 0–366.",
     "employeeTypes": {
       "permanent": "Permanent",
       "contractual": "Contractual",

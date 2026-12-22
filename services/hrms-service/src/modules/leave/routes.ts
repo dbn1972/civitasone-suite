@@ -23,6 +23,7 @@ import { allocationPeriodRefusal } from "./allocation-period.js";
 import { getCustomLeaveRulesEnabled } from "./type-admin-repo.js";
 import { leaveEngineBucket } from "./employee-type-alias.js";
 import { idempotentCreate } from "../../shared/idempotency.js";
+import { leaveDateWindowRefusal, LEAVE_DATE_OUT_OF_WINDOW } from "./date-window.js";
 
 const HR_ROLES  = ["hr_admin", "hr_officer", "super_admin"];
 const ALL_ROLES = [...HR_ROLES, "manager", "employee"];
@@ -105,6 +106,9 @@ async function evaluateLeaveRules(ctx: RequestContext, body: ReturnType<typeof a
     ({ computedDays: null, warnings: [], violations: [{ code, message }], holidaysInRange: [], balance });
   // S8-G3: an allocation ended by an admin (type deactivated / allocation ended) cannot be drawn on.
   if (alloc.status === "ended") return violation("ALLOCATION_ENDED", "this leave allocation has been ended and can no longer be used");
+  // Past/future window: 1990 / 2099 dates must never sit pending (browser min/max is advisory only).
+  const outsideWindow = leaveDateWindowRefusal(body.fromDate, body.toDate);
+  if (outsideWindow) return violation(LEAVE_DATE_OUT_OF_WINDOW, outsideWindow);
   // UAT T-EDGE TE-03 (L06): one allocation is one leave year; a request crossing its end
   // (31 Mar -> 1 Apr on a 2026-27 allocation) is refused with the boundary instead of
   // debiting next-year days from this year.

@@ -13,6 +13,9 @@ export const createTrainingBody = z.object({
   category:            z.enum(["mandatory", "optional", "leadership"]).optional(),
   mode:                z.enum(["online", "classroom", "blended"]).optional(),
   enrollmentDeadline:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).refine((body) => body.toDate >= body.fromDate, {
+  message: "toDate must be on or after fromDate",
+  path: ["toDate"],
 }).refine(
   (body) => !body.enrollmentDeadline || body.enrollmentDeadline <= body.fromDate,
   {

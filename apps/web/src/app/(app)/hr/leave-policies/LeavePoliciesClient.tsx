@@ -505,7 +505,7 @@ export default function LeavePoliciesClient() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
               <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
                 {tf("daysPerYearLabel")}
-                <input type="number" min={0} max={730} value={editValues.maxDaysPerYear ?? 0}
+                <input type="number" min={0} max={366} value={editValues.maxDaysPerYear ?? 0}
                   onChange={(e) => setEditValues({ ...editValues, maxDaysPerYear: Number(e.target.value) })}
                   style={{ padding: 8, border: "1px solid var(--line)", borderRadius: 8 }} />
               </label>
