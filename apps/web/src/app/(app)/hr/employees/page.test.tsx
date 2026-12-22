@@ -250,6 +250,20 @@ describe("EmployeeDirectoryPage", () => {
     expect(importLink).toHaveAttribute("href", "/hr/employees/import");
   });
 
+  it("hr_officer sees Add Employee but not Import; hr_admin sees both (import = HR_MASTERS_ADMIN_ROLES)", async () => {
+    getEmployeesMock.mockResolvedValue({ data: [], source: "api" });
+    getHRDashboardMock.mockResolvedValue({ data: DASH_OK, source: "api" });
+    mockRoles = ["hr_officer"];
+    const first = await renderPage();
+    expect(screen.getByRole("link", { name: "Add Employee" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Import" })).not.toBeInTheDocument();
+    first.unmount();
+    mockRoles = ["hr_admin"];
+    await renderPage();
+    expect(screen.getByRole("link", { name: "Import" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add Employee" })).toBeInTheDocument();
+  });
+
   it("shows neither Import nor Add Employee for a role outside EMPLOYEE_ADMIN_ROLES", async () => {
     mockRoles = ["manager"];
     getEmployeesMock.mockResolvedValue({ data: [], source: "api" });

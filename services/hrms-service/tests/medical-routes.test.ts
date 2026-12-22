@@ -237,6 +237,16 @@ describe("POST /v1/hrms/medical/claims — submit medical claim", () => {
     await app.close();
   });
 
+  it("returns 400 on a trivial sub-Rs-1 amountMinor (99 paise); Rs 1 (100 paise) is the accepted floor", async () => {
+    const app = await buildApp();
+    const low = await app.inject({ method: "POST", url: "/v1/hrms/medical/claims", headers: auth(), payload: { ...payload, amountMinor: 99 } });
+    expect(low.statusCode).toBe(400);
+    expect(low.json().code).toBe("VALIDATION_FAILED");
+    const ok = await app.inject({ method: "POST", url: "/v1/hrms/medical/claims", headers: auth(), payload: { ...payload, amountMinor: 100 } });
+    expect(ok.statusCode).toBe(201);
+    await app.close();
+  });
+
   it("returns 400 on negative amountMinor", async () => {
     const app = await buildApp();
     const r = await app.inject({ method: "POST", url: "/v1/hrms/medical/claims", headers: auth(), payload: { ...payload, amountMinor: -100 } });
@@ -454,6 +464,30 @@ describe("PATCH /v1/hrms/medical/claims/:id/approve — HR approve/reject", () =
     expect(r.json().data.id).toBe(CLAIM_ID);
     expect(r.json().data.status).toBe("approved");
     expect(r.json().data.approvedAmountMinor).toBe(45000);
+    await app.close();
+  });
+
+  it("403 SELF_APPROVAL when the approver is the claim's own creator (maker-checker)", async () => {
+    H.sqlClientQuery.mockReturnValueOnce([claimRow({ status: "pending", created_by: USER })]);
+    const app = await buildApp();
+    const r = await app.inject({
+      method: "PATCH", url: `/v1/hrms/medical/claims/${CLAIM_ID}/approve`,
+      headers: auth(USER, ["hr_admin"]), payload: { status: "approved" },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().code).toBe("SELF_APPROVAL");
+    await app.close();
+  });
+
+  it("a different approver than the creator is allowed (200)", async () => {
+    H.sqlClientQuery.mockReturnValueOnce([claimRow({ status: "pending", created_by: "bbbbbbbb-2222-4000-8000-000000000002" })]);
+    H.sqlClientQuery.mockReturnValueOnce([{ id: CLAIM_ID }]);
+    const app = await buildApp();
+    const r = await app.inject({
+      method: "PATCH", url: `/v1/hrms/medical/claims/${CLAIM_ID}/approve`,
+      headers: auth(USER, ["hr_admin"]), payload: { status: "approved" },
+    });
+    expect(r.statusCode).toBe(200);
     await app.close();
   });
 

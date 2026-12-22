@@ -9627,6 +9627,7 @@
     "nextButton": "Next Step →",
     "issuePpoButton": "Issue PPO",
     "ppoAlreadyIssued": "✅ PPO Issued",
+    "ppoAdminOnly": "Only an HR admin can issue the PPO.",
     "completeAllToGeneratePpo": "Complete all steps to generate PPO",
     "issuePpoConfirmTitle": "Issue Pension Payment Order?",
     "issuePpoConfirmDescription": "This records the PPO as issued and cannot be undone. All 25 checklist items are complete. Confirm that the pension computation, Form-5, and CPPC forwarding are genuinely finished before proceeding.",

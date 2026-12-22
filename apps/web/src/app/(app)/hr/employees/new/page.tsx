@@ -6,7 +6,7 @@ import { fetchJson, type LoaderResult } from "@/app/_data/apiClient";
 import { AddEmployeeWizard } from "./AddEmployeeWizard";
 import { getTranslations } from "next-intl/server";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
-import { EMPLOYEE_ADMIN_ROLES } from "@/lib/auth/workRoles";
+import { EMPLOYEE_ADMIN_ROLES, HR_MASTERS_ADMIN_ROLES } from "@/lib/auth/workRoles";
 import { getGradeBands, getPayScaleKind } from "@/app/_data/gradeBands";
 
 type Dept = { id: string; name: string };
@@ -56,6 +56,8 @@ async function getEmployeeTypes(): Promise<LoaderResult<EmployeeTypeOption[]>> {
 export default async function NewEmployeePage() {
   const roles = getSessionRoles();
   const canAdminister = roles.some((r) => EMPLOYEE_ADMIN_ROLES.includes(r));
+  // Import is a narrower tier (HR_MASTERS_ADMIN_ROLES) than add-employee: hr_officer may add but not import.
+  const canImport = roles.some((r) => HR_MASTERS_ADMIN_ROLES.includes(r));
 
   if (!canAdminister) {
     return <PermissionDenied module="adding an employee" requiredRoles={EMPLOYEE_ADMIN_ROLES} />;
@@ -91,7 +93,7 @@ export default async function NewEmployeePage() {
         // GAP-HR-EMPLOYEES-NEW-08: bulk import existed but had no link from
         // this page (or, until the employees-list cluster's fix, from the
         // employee directory either).
-        actions={<Link href="/hr/employees/import" className="btn ghost">{t("importLink")}</Link>}
+        actions={canImport ? <Link href="/hr/employees/import" className="btn ghost">{t("importLink")}</Link> : undefined}
       />
       <DataSourceBadge source={hasError ? "error" : "api"} />
       <AddEmployeeWizard

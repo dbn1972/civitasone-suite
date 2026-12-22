@@ -16,7 +16,7 @@ import type { RetirementRow } from "./_components/RetirementDashboard";
 import { RetirementCaseWorkspace } from "./_components/RetirementCaseWorkspace";
 import { InitiateSeparationAction } from "./_components/InitiateSeparationAction";
 import { getTranslations } from "next-intl/server";
-import { HR_STAFF_ROLES } from "@/lib/auth/workRoles";
+import { HR_ADMIN_TIER_ROLES, HR_STAFF_ROLES } from "@/lib/auth/workRoles";
 
 // GAP-HR-RETIREMENT-06: retirement/separation is a DPDP-sensitive
 // lifecycle event (separation types "death"/"termination" among them);
@@ -126,7 +126,14 @@ export default async function RetirementPage(
       </StatGrid>
 
       {/* Card grid + wizard, bound to the same selected retiree */}
-      {!errored && <RetirementCaseWorkspace rows={items} />}
+      {!errored && (
+        <RetirementCaseWorkspace
+          rows={items}
+          // Issue PPO API (lifecycle/routes.ts HR_ADMIN_ROLES) is hr_admin/super_admin only;
+          // hr_officer may view the page but not issue.
+          canIssuePpo={roles.some((r) => HR_ADMIN_TIER_ROLES.includes(r))}
+        />
+      )}
 
       {/* Full register */}
       <div style={{ marginTop: 16 }}>
