@@ -313,3 +313,18 @@ describe("attendanceConfig locale parity (en <-> hi)", () => {
     }
   });
 });
+
+describe("/hr/attendance/config footer honesty", () => {
+  it.each(Object.keys(LOCALES) as Loc[])("%s: footer no longer claims the engine applies these values automatically", async (loc) => {
+    state.locale = loc;
+    const { container, unmount } = render(await AttendanceConfigPage());
+    const footer = (LOCALES[loc].attendanceConfig as { footerNote: string }).footerNote;
+    expect(container.textContent).toContain(footer);
+    if (loc === "en") {
+      expect(footer).not.toMatch(/applied automatically/i);
+      expect(footer).toMatch(/0\.5 to 24 hours/);
+      expect(footer).toMatch(/HR staff/);
+    }
+    unmount();
+  });
+});

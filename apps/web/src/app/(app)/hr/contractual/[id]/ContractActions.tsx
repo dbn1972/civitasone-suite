@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button, ConfirmDialog, Field, Input } from "../../../../_components/ds";
-import { canRenew, canTerminate, validateNewEndDate } from "../contractRules";
+import { canActivate, canRenew, canTerminate, validateNewEndDate } from "../contractRules";
 
 /**
- * GAP-HR-CONTRACTUAL-05: Renew / Terminate for one contract. Both POSTs
+ * GAP-HR-CONTRACTUAL-05: Activate (draft) / Renew / Terminate for one contract. Both POSTs
  * return 202 (queue-backed, F3), so on success we show "submitted" and
  * refresh rather than claiming the change has landed. The backend enforces
  * roles, status guards and writes the audit event (contracts/consumer.ts
@@ -28,7 +28,7 @@ export function ContractActions({
 }) {
   const t = useTranslations("contractualDetail");
   const router = useRouter();
-  const [mode, setMode] = useState<"renew" | "terminate" | null>(null);
+  const [mode, setMode] = useState<"renew" | "terminate" | "activate" | null>(null);
   const [newEndDate, setNewEndDate] = useState("");
   const [dateError, setDateError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,8 @@ export function ContractActions({
 
   const showRenew = canRenew(status, roles);
   const showTerminate = canTerminate(status, roles);
-  if (!showRenew && !showTerminate) return null;
+  const showActivate = canActivate(status, roles);
+  if (!showRenew && !showTerminate && !showActivate) return null;
 
   function close() {
     setMode(null);
@@ -91,11 +92,22 @@ export function ContractActions({
   return (
     <div>
       <div style={{ display: "flex", gap: 8 }}>
+        {showActivate && <Button variant="primary" size="sm" onClick={() => setMode("activate")}>{t("activateBtn")}</Button>}
         {showRenew && <Button variant="primary" size="sm" onClick={() => setMode("renew")}>{t("renewBtn")}</Button>}
         {showTerminate && <Button variant="danger" size="sm" onClick={() => setMode("terminate")}>{t("terminateBtn")}</Button>}
       </div>
       {notice && <p role="status" style={{ marginTop: 8, fontSize: 13 }}>{notice}</p>}
 
+      <ConfirmDialog
+        open={mode === "activate"}
+        title={t("activateTitle")}
+        description={t("activateBody")}
+        confirmLabel={t("activateConfirm")}
+        busy={busy}
+        errorMessage={error}
+        onConfirm={() => void post("activate", { version }, t("activateSubmitted"))}
+        onCancel={close}
+      />
       <ConfirmDialog
         open={mode === "renew"}
         title={t("renewTitle")}

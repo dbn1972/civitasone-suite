@@ -6,6 +6,11 @@ import { HR_STAFF_ROLES } from "@/lib/auth/workRoles";
 export const CONTRACT_HR_ROLES = HR_STAFF_ROLES;
 export const CONTRACT_RENEW_ROLES = [...CONTRACT_HR_ROLES, "manager"];
 
+// routes.ts POST /contracts/:id/activate is HR_ROLES-only (managers cannot); domain.ts: only `draft` -> `active`.
+export function canActivate(status: string, roles: string[]): boolean {
+  return status === "draft" && roles.some((r) => CONTRACT_HR_ROLES.includes(r));
+}
+
 export function canRenew(status: string, roles: string[]): boolean {
   return (status === "active" || status === "expiring") && roles.some((r) => CONTRACT_RENEW_ROLES.includes(r));
 }
