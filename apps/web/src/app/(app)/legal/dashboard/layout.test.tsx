@@ -14,10 +14,18 @@ function makeJwt(payload: Record<string, unknown>): string {
 
 import DashboardLayout from "./layout";
 import NewCaseLayout from "../cases/new/layout";
+import RecordOrderLayout from "../court-orders/new/layout";
+import SeekOpinionLayout from "../opinions/new/layout";
 
+// Every legal operator-only sub-page must gate on LEGAL_OPERATOR_ROLES so audit_officer (a
+// read-only reader the module gate admits) is redirected to the hub instead of being shown a
+// page whose data calls / submit 403. PR #2599 added the first two; court-orders/new and
+// opinions/new were missed and are covered here too.
 describe.each([
   ["dashboard", DashboardLayout],
   ["cases/new", NewCaseLayout],
+  ["court-orders/new", RecordOrderLayout],
+  ["opinions/new", SeekOpinionLayout],
 ])("Legal %s layout (legal-service: legal_officer / legal_admin / super_admin only)", (_name, Layout) => {
   beforeEach(() => {
     mockGet.mockReset();
