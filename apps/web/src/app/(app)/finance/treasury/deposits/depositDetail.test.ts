@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mapDepositDetail } from "./depositDetail";
+import { formatDepositReference, mapDepositDetail } from "./depositDetail";
 
 const base = { id: "d1", pdNo: "PD-1", type: "emd", administrator: "Collector", balanceMinor: "5000", status: "active" };
 
@@ -18,5 +18,19 @@ describe("mapDepositDetail (GAP-FINANCE-TREASURY-DEPOSITS-03)", () => {
     expect(mapDepositDetail(null)).toBeNull();
     expect(mapDepositDetail({ data: { id: "d1" } })).toBeNull();
     expect(mapDepositDetail({ id: "d1", pdNo: "PD-1" })).toBeNull();
+  });
+});
+
+describe("formatDepositReference (GAP-FINANCE-TREASURY-DEPOSITS: friendly ledger reference)", () => {
+  it("hides an internal synthetic correlation so a clerk never sees a raw uuid", () => {
+    expect(formatDepositReference("deposit_refund:7f3a9b2c-1d4e-4a5b-8c6d-9e0f1a2b3c4d")).toBe("\u2014");
+    expect(formatDepositReference("deposit_forfeit:00000000-0000-4000-8000-000000000001")).toBe("\u2014");
+  });
+  it("passes a real operator-entered reference through unchanged", () => {
+    expect(formatDepositReference("CHQ-10023")).toBe("CHQ-10023");
+  });
+  it("renders an em dash for a missing or blank reference", () => {
+    expect(formatDepositReference(null)).toBe("\u2014");
+    expect(formatDepositReference("   ")).toBe("\u2014");
   });
 });

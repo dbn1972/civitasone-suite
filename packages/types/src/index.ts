@@ -804,6 +804,9 @@ export type SanctionSummary = {
    *  government sanction amounts) — pass to formatMoney(), never Number(). */
   amount: string;
   sanctionedBy: string;
+  /** UX-R5: the maker id behind sanctionedBy, so the register can resolve a real
+   *  name web-side (like the detail page), never trust a server fallback string. */
+  sanctionedById?: string;
   date: string;
   status: "approved" | "pending" | "rejected";
   majorHead: string;
@@ -813,8 +816,6 @@ export type SanctionDetail = SanctionSummary & {
   lineItems: Array<{ description: string; amount: string; head: string }>;
   remarks?: string;
   approvalTrail: Array<{ actor: string; actorId?: string; action: string; timestamp: string; remarks?: string }>;
-  /** UX-R5: the maker id behind sanctionedBy. */
-  sanctionedById?: string;
   /** An eOffice file is deciding this sanction (direct approval is refused meanwhile). */
   efileInFlight?: boolean;
   efileFileNo?: string;

@@ -2,7 +2,7 @@
 
 import { DataTable } from "@/app/_components/ds";
 import { humanizeStatus } from "@/lib/formatters";
-import type { DepositEvent } from "./depositDetail";
+import { formatDepositReference, type DepositEvent } from "./depositDetail";
 
 /** Ledger of a deposit (GAP-FINANCE-TREASURY-DEPOSITS-03). A client component because DataTable's render props cannot cross the server boundary. */
 export function DepositLedgerTable({ events }: { events: DepositEvent[] }) {
@@ -12,7 +12,7 @@ export function DepositLedgerTable({ events }: { events: DepositEvent[] }) {
         { key: "createdAt", label: "Date", cellType: "date" },
         { key: "eventType", label: "Event", render: (e) => humanizeStatus(e.eventType) },
         { key: "amountMinor", label: "Amount", align: "right", cellType: "amount" },
-        { key: "reference", label: "Reference", render: (e) => e.reference ?? "—" },
+        { key: "reference", label: "Reference", render: (e) => formatDepositReference(e.reference) },
         {
           key: "journalId",
           label: "Voucher",
