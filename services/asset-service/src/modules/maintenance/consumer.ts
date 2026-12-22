@@ -128,6 +128,14 @@ export function registerMaintenanceConsumers(rawQueue: Queue): void {
         if (!wo) {
           throw new Error(`WORK_ORDER_NOT_FOUND_OR_CROSS_TENANT: ${p.id} for tenant ${p.tenantId}`);
         }
+        if (wo.status !== "open") {
+          // Idempotent against replay, or a race where two completions both passed the route guard
+          // (each gets its own messageId, so markProcessed above does not dedupe them). The work order
+          // is already completed/cancelled, so skip completion AND the GL maintenance posting rather
+          // than re-posting the journal. The inbox row committed above, so this message will not loop.
+          log.warn({ messageId: msg.messageId, workOrderId: p.id, status: wo.status }, "work order no longer open; skipping duplicate completion (no GL re-post)");
+          return;
+        }
         const costMinor = BigInt(p.costMinor);
         await repo.completeWorkOrder(tx, p.id, p.tenantId, p.completedDate, costMinor, msg.actorId);
         await postMaintenanceOrDefer(tx, msg, { id: p.id, tenantId: msg.tenantId, assetId: String(wo.assetId), costMinor, completedDate: p.completedDate });
