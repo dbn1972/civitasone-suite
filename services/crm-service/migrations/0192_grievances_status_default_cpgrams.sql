@@ -1,4 +1,4 @@
--- 0112_grievances_status_default_cpgrams.sql
+-- 0192_grievances_status_default_cpgrams.sql
 -- GAP2-CRM-GRIEVANCES-SCHEMA-04 — fix DEFAULT / CHECK drift on crm.grievances.status.
 --
 -- Migration 0082 (CPGRAMS alignment) dropped the old status CHECK and added
