@@ -195,8 +195,9 @@ export default async function Form16Page(
                     {/* GAP-PAYROLL-FORM16-08: job id kept as a secondary,
                         copyable technical value -- not bolded/emphasized,
                         since it is not something HR normally needs. */}
-                    <span style={{ fontSize: 11, color: "var(--color-text-muted)", fontFamily: "monospace" }} title={t("jobLabel")}>
-                      {lookup.job.jobId}
+                    <span style={{ fontSize: 11, color: "var(--color-text-muted)" }}>
+                      {t("jobLabel")}:{" "}
+                      <span style={{ fontFamily: "monospace" }}>{lookup.job.jobId}</span>
                     </span>
                   </div>
                   {lookup.job.status === "completed" && lookup.job.storagePrefix && (

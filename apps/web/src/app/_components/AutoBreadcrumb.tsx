@@ -84,6 +84,20 @@ const SEGMENT_LABELS: Record<string, string> = {
   appraisals: "Appraisals",
   training: "Training",
   "org-chart": "Org Chart",
+  // HR/Payroll acronyms & segments whose Title Case fallback reads wrong
+  // (manual review F5: the GPF breadcrumb rendered "Gpf").
+  gpf: "GPF",
+  nps: "NPS",
+  pt: "Professional Tax",
+  esi: "ESI",
+  pf: "PF",
+  tds: "TDS",
+  ctc: "CTC",
+  ddo: "DDO",
+  fnf: "Full & Final",
+  form16: "Form 16",
+  "off-cycle": "Off-Cycle",
+  "income-tax": "Income Tax",
   // Finance sub-routes
   budget: "Budget",
   expenditure: "Expenditure",

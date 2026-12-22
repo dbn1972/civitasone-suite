@@ -10125,6 +10125,8 @@
     "removedMessage": "DA rate effective {date} was removed."
   },
   "payComponents": {
+      "featureOffTitle": "Pay components are not enabled",
+      "featureOffMessage": "This deployment does not have the pay-components feature switched on (S8_PAY_COMPONENTS_ENABLED), so there is nothing to manage here. Ask your platform administrator to enable it if your organisation needs per-structure pay components.",
       "title": "Pay components",
       "subtitle": "Add, change and deactivate the components of a pay structure or CTC salary template.",
       "backLabel": "Back to Pay Structures",
