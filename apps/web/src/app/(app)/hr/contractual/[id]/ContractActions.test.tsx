@@ -29,6 +29,23 @@ describe("ContractActions (GAP-HR-CONTRACTUAL-05)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("HR sees Activate on a draft contract and POSTs the version", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 202 }));
+    renderIt({ status: "draft" });
+    expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Activate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Activate contract" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/proxy/v1/hrms/contracts/c1/activate");
+    expect(JSON.parse(init.body)).toEqual({ version: 3 });
+  });
+
+  it("manager sees no Activate on a draft contract", () => {
+    const { container } = renderIt({ status: "draft", roles: ["manager"] });
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("manager sees Renew but not Terminate", () => {
     renderIt({ roles: ["manager"] });
     expect(screen.getByRole("button", { name: "Renew" })).toBeInTheDocument();
