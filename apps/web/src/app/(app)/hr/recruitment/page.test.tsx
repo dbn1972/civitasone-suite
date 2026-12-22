@@ -71,6 +71,21 @@ describe("RecruitmentPage (HR-A deep-verify)", () => {
     expect(screen.getByText("Open")).toBeInTheDocument();
   });
 
+  it("fetches the full vacancy list (limit 500, not the old 100 cap) so every counted vacancy is reachable", async () => {
+    fetchJsonMock
+      .mockResolvedValueOnce({ data: STATS, source: "api" })
+      .mockResolvedValueOnce({ data: [OPENING], source: "api" });
+
+    await RecruitmentPage();
+
+    // getOpenings is the second fetch; its URL must not re-introduce the 100-row cap that left
+    // vacancies past the 100th (the Total card counts to 500) unreachable from this page.
+    const openingsUrl = fetchJsonMock.mock.calls[1]![0] as string;
+    expect(openingsUrl).toContain("/api/v1/hrms/job-openings");
+    expect(openingsUrl).toContain("limit=500");
+    expect(openingsUrl).not.toContain("limit=100");
+  });
+
   it("shows the empty state when there are no vacancies", async () => {
     fetchJsonMock
       .mockResolvedValueOnce({ data: STATS, source: "api" })

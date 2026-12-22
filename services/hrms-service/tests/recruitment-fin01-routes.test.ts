@@ -325,7 +325,7 @@ describe("GET /v1/hrms/assessments/attempts/:id/admit-card", () => {
 
   it("returns the card with a stable derived roll number and instructions", async () => {
     const app = await appWith(admitCardRoutes);
-    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card` });
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card?jobOpeningId=${JOB_ID}` });
     expect(res.statusCode).toBe(200);
     const d = res.json().data;
     expect(d).toMatchObject({ rollNumber: "4444-333333", candidateName: "Asha Verma", applicationNo: "APP-2026-000042", examination: "Written Test - Assistant", slotLabel: "Slot A" });
@@ -336,7 +336,7 @@ describe("GET /v1/hrms/assessments/attempts/:id/admit-card", () => {
   it("409s a cancelled sitting", async () => {
     H.findSchedule.mockResolvedValue({ ...schedule, status: "cancelled" });
     const app = await appWith(admitCardRoutes);
-    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card` });
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card?jobOpeningId=${JOB_ID}` });
     expect(res.statusCode).toBe(409);
     expect(res.json().code).toBe("ADMIT_CARD_UNAVAILABLE");
     await app.close();
@@ -345,8 +345,33 @@ describe("GET /v1/hrms/assessments/attempts/:id/admit-card", () => {
   it("403s a non-HR role", async () => {
     H.ctx.roles = ["employee"];
     const app = await appWith(admitCardRoutes);
-    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card` });
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card?jobOpeningId=${JOB_ID}` });
     expect(res.statusCode).toBe(403);
+    await app.close();
+  });
+
+  it("404s an attempt whose application belongs to a DIFFERENT vacancy (results scoping)", async () => {
+    const app = await appWith(admitCardRoutes);
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card?jobOpeningId=22222222-0001-4000-8000-00000000ffff` });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().code).toBe("NOT_FOUND");
+    await app.close();
+  });
+
+  it("404s an attempt that has no application under a vacancy-scoped request", async () => {
+    H.findAttempt.mockResolvedValue({ ...attempt, applicationId: null });
+    const app = await appWith(admitCardRoutes);
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card?jobOpeningId=${JOB_ID}` });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().code).toBe("NOT_FOUND");
+    await app.close();
+  });
+
+  it("400s when the vacancy (jobOpeningId) is missing -- scoping is mandatory", async () => {
+    const app = await appWith(admitCardRoutes);
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/assessments/attempts/${ATTEMPT}/admit-card` });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe("VALIDATION_FAILED");
     await app.close();
   });
 });
