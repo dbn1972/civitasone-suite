@@ -24,7 +24,7 @@ describe("createFastifyErrorHandler", () => {
     createFastifyErrorHandler()((parsed as { error: ZodError }).error, h.req, h.reply);
     expect(h.code).toHaveBeenCalledWith(400);
     const body = h.send.mock.calls[0][0];
-    expect(body).toMatchObject({ code: "VALIDATION_FAILED", message: "invalid request", retryable: false, correlationId: "req-1" });
+    expect(body).toMatchObject({ code: "VALIDATION_FAILED", message: "Please correct the highlighted field and try again.", retryable: false, correlationId: "req-1" });
     expect(body.fieldErrors).toEqual([{ field: "a.b", message: expect.any(String) }]);
     expect(h.error).not.toHaveBeenCalled();
   });

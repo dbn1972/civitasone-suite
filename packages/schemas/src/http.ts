@@ -17,23 +17,139 @@ function isZodError(err: unknown): err is { issues: ZodIssueLike[] } {
   );
 }
 
-/** The parts of a zod issue the envelope reads (a custom issue may carry params.code). */
-export type ZodIssueLike = { path: (string | number)[]; message: string; params?: Record<string, unknown> };
+/**
+ * The parts of a zod issue the envelope reads. Beyond path/message/params the
+ * humanizer below also reads the standard discriminant fields zod sets on each
+ * issue (code + the per-code params like minimum/options/validation). All are
+ * optional so a hand-built or cross-realm issue that omits them still works.
+ */
+export type ZodIssueLike = {
+  path: (string | number)[];
+  message: string;
+  params?: Record<string, unknown>;
+  code?: string;
+  type?: string;
+  minimum?: number | bigint;
+  maximum?: number | bigint;
+  inclusive?: boolean;
+  options?: (string | number)[];
+  received?: unknown;
+  expected?: unknown;
+  validation?: unknown;
+};
 
 /** One entry of the `fieldErrors` array of the error envelope. */
 export type FieldErrorEntry = { field: string; message: string; code?: string };
 
 /**
+ * UX: zod's built-in English ("Required", "String must contain at least N
+ * character(s)", "Invalid enum value. Expected ...", "Invalid uuid") is
+ * developer-facing and leaks to end users of a citizen-facing government app.
+ * This rewrites ONLY those default strings into plain, actionable copy.
+ *
+ * It is deliberately realm-independent (it reads the already-serialised issue,
+ * not a live zod instance, so the cross-realm problem noted on isZodError does
+ * not apply) and strictly conservative: a message is replaced only when it
+ * exactly matches zod's default phrasing for that issue code. Any custom
+ * message — a `.refine()` message, a `{ message: ... }` / `errorMap` override,
+ * or a field tagged with params.code for the web en/hi copy layer — never
+ * matches a default pattern, so it is passed through untouched.
+ */
+const DEFAULT_PATTERNS = {
+  too_small_string_1: /^String must contain at least 1 character\(s\)$/,
+  too_small_string_n: /^String must contain at least (\d+) character\(s\)$/,
+  too_big_string_n: /^String must contain at most (\d+) character\(s\)$/,
+  too_small_array_n: /^Array must contain at least (\d+) element\(s\)$/,
+  too_big_array_n: /^Array must contain at most (\d+) element\(s\)$/,
+  too_small_number: /^Number must be greater than (or equal to )?-?\d+(\.\d+)?$/,
+  too_big_number: /^Number must be less than (or equal to )?-?\d+(\.\d+)?$/,
+  invalid_enum: /^Invalid enum value\. Expected .+, received /,
+  invalid_string: /^Invalid (uuid|email|url|datetime|cuid|cuid2|ulid|ip|date|time)$/i,
+};
+
+function humanizeZodMessage(issue: ZodIssueLike): string {
+  const msg = issue.message;
+  switch (issue.code) {
+    case "invalid_type":
+      // zod emits "Required" when the value is missing (received === "undefined").
+      if (msg === "Required") return "This field is required.";
+      return msg;
+    case "too_small": {
+      if (issue.type === "string") {
+        if (DEFAULT_PATTERNS.too_small_string_1.test(msg)) return "This field cannot be empty.";
+        const m = DEFAULT_PATTERNS.too_small_string_n.exec(msg);
+        if (m) return `Must be at least ${m[1]} characters long.`;
+      } else if (issue.type === "array") {
+        const m = DEFAULT_PATTERNS.too_small_array_n.exec(msg);
+        if (m) return `Please select at least ${m[1]}.`;
+      } else if (issue.type === "number" || issue.type === "bigint") {
+        if (DEFAULT_PATTERNS.too_small_number.test(msg)) {
+          return issue.inclusive ? `Must be ${issue.minimum} or more.` : `Must be greater than ${issue.minimum}.`;
+        }
+      }
+      return msg;
+    }
+    case "too_big": {
+      if (issue.type === "string") {
+        const m = DEFAULT_PATTERNS.too_big_string_n.exec(msg);
+        if (m) return `Must be ${m[1]} characters or fewer.`;
+      } else if (issue.type === "array") {
+        const m = DEFAULT_PATTERNS.too_big_array_n.exec(msg);
+        if (m) return `Please select no more than ${m[1]}.`;
+      } else if (issue.type === "number" || issue.type === "bigint") {
+        if (DEFAULT_PATTERNS.too_big_number.test(msg)) {
+          return issue.inclusive ? `Must be ${issue.maximum} or less.` : `Must be less than ${issue.maximum}.`;
+        }
+      }
+      return msg;
+    }
+    case "invalid_enum_value":
+    case "invalid_union_discriminator": {
+      if (DEFAULT_PATTERNS.invalid_enum.test(msg) && Array.isArray(issue.options) && issue.options.length > 0) {
+        return `Must be one of: ${issue.options.join(", ")}.`;
+      }
+      return msg;
+    }
+    case "invalid_string": {
+      if (!DEFAULT_PATTERNS.invalid_string.test(msg)) return msg;
+      switch (issue.validation) {
+        case "uuid": return "Must be a valid identifier.";
+        case "email": return "Must be a valid email address.";
+        case "url": return "Must be a valid web address.";
+        case "datetime": return "Must be a valid date and time.";
+        default: return "Is not in the expected format.";
+      }
+    }
+    default:
+      return msg;
+  }
+}
+
+/**
  * UAT T-EDGE bundle 21: zod issues -> `fieldErrors`. A validator in validators.ts tags its
  * issue with a stable field code (params.code, e.g. DATE_INVALID, AADHAAR_INVALID); it is
  * passed through as `code` so the web error layer can show en/hi copy instead of the raw
- * zod wording. Issues without a code keep the old {field, message} shape.
+ * zod wording. Issues without a code keep the {field, message} shape, with zod's default
+ * English humanized into plain user-facing copy (humanizeZodMessage).
  */
 export function zodFieldErrors(issues: readonly ZodIssueLike[]): FieldErrorEntry[] {
   return issues.map((i) => {
     const code = i.params && typeof i.params.code === "string" ? i.params.code : undefined;
-    return code ? { field: i.path.join("."), message: i.message, code } : { field: i.path.join("."), message: i.message };
+    const message = humanizeZodMessage(i);
+    return code ? { field: i.path.join("."), message, code } : { field: i.path.join("."), message };
   });
+}
+
+/**
+ * Top-level, human summary for a VALIDATION_FAILED envelope. The per-field detail
+ * lives in `fieldErrors`; this is the single line a client without field-level UI
+ * (or a toast) shows. Count-aware so it reads naturally.
+ */
+export function summarizeValidation(fieldErrors: readonly FieldErrorEntry[]): string {
+  const n = fieldErrors.length;
+  if (n === 0) return "Please check your input and try again.";
+  if (n === 1) return "Please correct the highlighted field and try again.";
+  return `Please correct the ${n} highlighted fields and try again.`;
 }
 
 export type HttpErrorLike = {
@@ -65,12 +181,13 @@ export function createFastifyErrorHandler(getHttpError?: (err: unknown) => HttpE
   return function errorHandler(err: unknown, req: FastifyLikeRequest, reply: FastifyLikeReply): void {
     const correlationId = (req.headers["x-correlation-id"] as string) ?? req.id;
     if (isZodError(err)) {
+      const fieldErrors = zodFieldErrors(err.issues);
       void reply.code(400).send({
         code: "VALIDATION_FAILED",
-        message: "invalid request",
+        message: summarizeValidation(fieldErrors),
         correlationId,
         retryable: false,
-        fieldErrors: zodFieldErrors(err.issues),
+        fieldErrors,
       });
       return;
     }

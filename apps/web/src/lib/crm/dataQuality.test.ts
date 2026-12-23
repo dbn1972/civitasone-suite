@@ -173,7 +173,7 @@ describe("parseFieldErrors (real crm-service 400 body)", () => {
   // setErrorHandler for a ZodError: the format code is the zod issue MESSAGE.
   const realBody = {
     code: "VALIDATION_FAILED",
-    message: "invalid request",
+    message: "Please correct the highlighted field and try again.",
     correlationId: "c-1",
     retryable: false,
     fieldErrors: [{ field: "phone", message: "INVALID_MOBILE" }],

@@ -500,7 +500,7 @@ describe("POST /v1/revenue/demand-notices -- real dates and a non-blank notice n
     expect(res.statusCode).toBe(400);
     const err = res.json().error as { code: string; message: string; fieldErrors: Array<{ field: string; code?: string }> };
     expect(err.code).toBe("VALIDATION_FAILED");
-    expect(err.message).toBe("invalid request");
+    expect(err.message).toBe("Please correct the highlighted field and try again.");
     expect(err.fieldErrors.find((f) => f.field === field)?.code).toBe(code);
   });
 });
