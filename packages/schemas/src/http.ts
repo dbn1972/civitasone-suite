@@ -32,7 +32,7 @@ export type ZodIssueLike = {
   minimum?: number | bigint;
   maximum?: number | bigint;
   inclusive?: boolean;
-  options?: (string | number)[];
+  options?: readonly unknown[];
   received?: unknown;
   expected?: unknown;
   validation?: unknown;
