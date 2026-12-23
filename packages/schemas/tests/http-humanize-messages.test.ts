@@ -89,3 +89,30 @@ describe("summarizeValidation", () => {
     expect(summarizeValidation([])).toBe("Please check your input and try again.");
   });
 });
+
+describe("humanize — type mismatch, array + number bounds", () => {
+  it("type mismatch (expected text) -> 'Must be text.'", () => {
+    const fe = fieldErrorsFor(z.object({ name: z.string() }), { name: 123 });
+    expect(fe[0].message).toBe("Must be text.");
+  });
+
+  it("type mismatch (expected a number) -> 'Must be a number.'", () => {
+    const fe = fieldErrorsFor(z.object({ n: z.number() }), { n: "x" });
+    expect(fe[0].message).toBe("Must be a number.");
+  });
+
+  it("array min -> 'Please select at least 1.'", () => {
+    const fe = fieldErrorsFor(z.object({ docs: z.array(z.string()).min(1) }), { docs: [] });
+    expect(fe[0].message).toBe("Please select at least 1.");
+  });
+
+  it("array max -> 'Please select no more than 2.'", () => {
+    const fe = fieldErrorsFor(z.object({ docs: z.array(z.string()).max(2) }), { docs: ["a", "b", "c"] });
+    expect(fe[0].message).toBe("Please select no more than 2.");
+  });
+
+  it("number too big (inclusive) -> 'Must be N or less.'", () => {
+    const fe = fieldErrorsFor(z.object({ n: z.number().max(10) }), { n: 20 });
+    expect(fe[0].message).toBe("Must be 10 or less.");
+  });
+})

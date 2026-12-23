@@ -70,10 +70,20 @@ const DEFAULT_PATTERNS = {
 function humanizeZodMessage(issue: ZodIssueLike): string {
   const msg = issue.message;
   switch (issue.code) {
-    case "invalid_type":
-      // zod emits "Required" when the value is missing (received === "undefined").
+    case "invalid_type": {
+      // zod emits "Required" when the value is missing.
       if (msg === "Required") return "This field is required.";
+      // zod default for a type mismatch is `Expected ${expected}, received ${received}` — jargon to a user.
+      if (/^Expected .+, received .+$/.test(msg)) {
+        const friendly: Record<string, string> = {
+          string: "text", number: "a number", integer: "a whole number",
+          boolean: "a true/false value", array: "a list", object: "a set of fields", date: "a date",
+        };
+        const exp = typeof issue.expected === "string" ? friendly[issue.expected] : undefined;
+        return exp ? `Must be ${exp}.` : "Is not the expected type.";
+      }
       return msg;
+    }
     case "too_small": {
       if (issue.type === "string") {
         if (DEFAULT_PATTERNS.too_small_string_1.test(msg)) return "This field cannot be empty.";
@@ -82,7 +92,7 @@ function humanizeZodMessage(issue: ZodIssueLike): string {
       } else if (issue.type === "array") {
         const m = DEFAULT_PATTERNS.too_small_array_n.exec(msg);
         if (m) return `Please select at least ${m[1]}.`;
-      } else if (issue.type === "number" || issue.type === "bigint") {
+      } else if (issue.type === "number") {
         if (DEFAULT_PATTERNS.too_small_number.test(msg)) {
           return issue.inclusive ? `Must be ${issue.minimum} or more.` : `Must be greater than ${issue.minimum}.`;
         }
@@ -96,15 +106,14 @@ function humanizeZodMessage(issue: ZodIssueLike): string {
       } else if (issue.type === "array") {
         const m = DEFAULT_PATTERNS.too_big_array_n.exec(msg);
         if (m) return `Please select no more than ${m[1]}.`;
-      } else if (issue.type === "number" || issue.type === "bigint") {
+      } else if (issue.type === "number") {
         if (DEFAULT_PATTERNS.too_big_number.test(msg)) {
           return issue.inclusive ? `Must be ${issue.maximum} or less.` : `Must be less than ${issue.maximum}.`;
         }
       }
       return msg;
     }
-    case "invalid_enum_value":
-    case "invalid_union_discriminator": {
+    case "invalid_enum_value": {
       if (DEFAULT_PATTERNS.invalid_enum.test(msg) && Array.isArray(issue.options) && issue.options.length > 0) {
         return `Must be one of: ${issue.options.join(", ")}.`;
       }
