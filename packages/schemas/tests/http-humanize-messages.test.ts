@@ -116,3 +116,10 @@ describe("humanize — type mismatch, array + number bounds", () => {
     expect(fe[0].message).toBe("Must be 10 or less.");
   });
 })
+
+describe("humanize — bigint too_small (zod emits 'Number must be ...')", () => {
+  it("bigint min -> 'Must be N or more.'", () => {
+    const fe = fieldErrorsFor(z.object({ n: z.bigint().min(1n) }), { n: 0n });
+    expect(fe[0].message).toBe("Must be 1 or more.");
+  });
+})

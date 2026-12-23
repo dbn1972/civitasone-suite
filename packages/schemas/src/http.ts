@@ -92,7 +92,7 @@ function humanizeZodMessage(issue: ZodIssueLike): string {
       } else if (issue.type === "array") {
         const m = DEFAULT_PATTERNS.too_small_array_n.exec(msg);
         if (m) return `Please select at least ${m[1]}.`;
-      } else if (issue.type === "number") {
+      } else if (issue.type === "number" || issue.type === "bigint") {
         if (DEFAULT_PATTERNS.too_small_number.test(msg)) {
           return issue.inclusive ? `Must be ${issue.minimum} or more.` : `Must be greater than ${issue.minimum}.`;
         }
