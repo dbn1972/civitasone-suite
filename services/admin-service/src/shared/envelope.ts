@@ -55,7 +55,7 @@ export function parseOrThrow<T>(
   for (const issue of result.error.issues) {
     details[issue.path.join(".") || "_"] = issue.message;
   }
-  throw new HttpError(400, "VALIDATION_FAILED", "invalid request").withDetails(details);
+  throw new HttpError(400, "VALIDATION_FAILED", "Please correct the highlighted fields and try again.").withDetails(details);
 }
 
 /**
@@ -70,7 +70,7 @@ export function registerEnvelopeErrorHandler(app: FastifyInstance): void {
       const details: Record<string, string> = {};
       for (const issue of err.issues) details[issue.path.join(".") || "_"] = issue.message;
       return reply.code(400).send({
-        error: { code: "VALIDATION_FAILED", message: "invalid request", details, correlationId },
+        error: { code: "VALIDATION_FAILED", message: "Please correct the highlighted fields and try again.", details, correlationId },
       });
     }
     if (err instanceof HttpError) {
