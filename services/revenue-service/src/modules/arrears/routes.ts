@@ -36,7 +36,7 @@ export async function arrearsRoutes(app: FastifyInstance): Promise<void> {
     if (error instanceof ZodError) {
       // UAT T-EDGE TE-12 (R04-R06): the raw zod issue JSON used to be the message. Plain text
       // now, with per-field codes (validators.ts FIELD_CODES) the web maps to en/hi copy.
-      return reply.code(400).send({ error: { code: "VALIDATION_FAILED", message: "invalid request", fieldErrors: zodFieldErrors(error.issues) } });
+      return reply.code(400).send({ error: { code: "VALIDATION_FAILED", message: "Please correct the highlighted fields and try again.", fieldErrors: zodFieldErrors(error.issues) } });
     }
     if (error instanceof HttpError) {
       return reply.code(error.status).send({ error: { code: error.code, message: error.message } });

@@ -154,7 +154,7 @@ export async function securityIncidentRoutes(app: FastifyInstance): Promise<void
   app.setErrorHandler((err, req, reply) => {
     const cid = (req.headers["x-correlation-id"] as string) ?? req.id;
     if (err instanceof ZodError) {
-      return reply.code(400).send({ code: "VALIDATION_FAILED", message: "invalid request", correlationId: cid });
+      return reply.code(400).send({ code: "VALIDATION_FAILED", message: "Please correct the highlighted fields and try again.", correlationId: cid });
     }
     if (err instanceof HttpError) {
       return reply.code(err.status).send({ code: err.code, message: err.message, correlationId: cid });

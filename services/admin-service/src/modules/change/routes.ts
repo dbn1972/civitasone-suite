@@ -308,7 +308,7 @@ export async function changeRoutes(app: FastifyInstance): Promise<void> {
   app.setErrorHandler((err, req, reply) => {
     const correlationId = (req.headers["x-correlation-id"] as string) ?? req.id;
     if (err instanceof ZodError) {
-      return reply.code(400).send({ code: "VALIDATION_FAILED", message: "invalid request", correlationId, retryable: false });
+      return reply.code(400).send({ code: "VALIDATION_FAILED", message: "Please correct the highlighted fields and try again.", correlationId, retryable: false });
     }
     if (err instanceof ChangeError) {
       return reply.code(err.status).send({ code: err.code, message: err.message, correlationId, retryable: false });
