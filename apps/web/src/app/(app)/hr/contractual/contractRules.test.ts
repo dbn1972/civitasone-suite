@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPIRING_SOON_DAYS, EXPIRING_SOON_STATUS, EXPIRING_WINDOW_DAYS, canRenew, canTerminate, contractDisplayStatus, contractExpiryState, isExpiringSoon, validateNewEndDate } from "./contractRules";
+import { EXPIRING_SOON_DAYS, EXPIRING_SOON_STATUS, EXPIRING_WINDOW_DAYS, canActivate, canRenew, canTerminate, contractDisplayStatus, contractExpiryState, isExpiringSoon, validateNewEndDate } from "./contractRules";
 
 describe("contract action rules (GAP-HR-CONTRACTUAL-05)", () => {
   it("renew: active/expiring only, HR or manager", () => {
@@ -102,5 +102,13 @@ describe("expiry rules (GAP-HR-WORKFORCE-CONTRACTUAL-01)", () => {
     expect(contractDisplayStatus("terminated", -5)).toBe("terminated");
     expect(contractDisplayStatus("renewed", -5)).toBe("renewed");
     expect(contractDisplayStatus("active", null)).toBe("active");
+  });
+});
+
+describe("canActivate", () => {
+  it("only HR staff, only on draft (backend activate is HR-only)", () => {
+    expect(canActivate("draft", ["hr_officer"])).toBe(true);
+    expect(canActivate("draft", ["manager"])).toBe(false);
+    expect(canActivate("active", ["hr_admin"])).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { PageHeader, StatGrid, StatCard, Card, LoadErrorState } from "../../../_components/ds";
 import { DataSourceBadge } from "../../../_components/DataSourceBadge";
 import { fetchJson, type LoaderResult } from "@/app/_data/apiClient";
+import { NewGoalForm } from "./_components/NewGoalForm";
 import { GoalsProgressRing, type CategoryScore } from "./_components/GoalsProgressRing";
 import { GoalTrackerCard, type GoalStatus } from "./_components/GoalTrackerCard";
 import { DevelopmentPlanTimeline, type DevActivity } from "./_components/DevelopmentPlanTimeline";
@@ -187,6 +188,7 @@ export default async function GoalsPage() {
 
       {/* Individual goal tracker cards */}
       <Card title={t("goalsCardTitle")}>
+        {!errored && <div className="pad"><NewGoalForm /></div>}
         {errored ? (
           // A 403 (e.g. dept_head, who may use development plans but not the
           // goals list) must read as "Access restricted", not as a retryable

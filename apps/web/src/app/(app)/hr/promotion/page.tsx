@@ -3,6 +3,7 @@ import { PageHeader, StatGrid, StatCard, Card, DataTable, LoadErrorState } from 
 import { DataSourceBadge } from "../../../_components/DataSourceBadge";
 import { fetchJson, type LoaderResult } from "@/app/_data/apiClient";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
+import { promotionStats } from "./promotionStats";
 import { PromoteWithApproval } from "./PromoteWithApproval";
 import { PromotionCard, type PromotionRow } from "./_components/PromotionCard";
 import { HR_STAFF_ROLES } from "@/lib/auth/workRoles";
@@ -50,11 +51,8 @@ export default async function PromotionPage() {
   // real rows were invisible to every counter except Total. dept_approved/
   // hr_approved/finance_approved/approved are legacy pre-eOffice statuses,
   // kept so old rows still count correctly.
-  const approved   = items.filter((i) => ["approved", "signed", "completed", "finance_approved"].includes(i.status)).length;
-  const pending    = items.filter((i) => ["pending", "pending_approval"].includes(i.status)).length;
-  const inApproval = items.filter((i) => ["dept_approved", "hr_approved", "pending_effective"].includes(i.status)).length;
-  const completed  = items.filter((i) => ["signed", "completed"].includes(i.status)).length;
-  const cancelled  = items.filter((i) => i.status === "cancelled").length;
+  // Each row is counted in exactly ONE bucket (promotionStats.ts), so the cards reconcile to Total.
+  const stats = promotionStats(items);
 
   const tableColumns: { key: keyof PromotionRow & string; label: string; cellType?: "status" }[] = [
     { key: "employee",     label: t("colEmployee")       },
@@ -78,11 +76,12 @@ export default async function PromotionPage() {
 
       <StatGrid>
         <StatCard icon="⬆️" iconBg="var(--goodbg)"  label={t("statTotal")} value={items.length} />
-        <StatCard icon="✅" iconBg="var(--infobg)"  label={t("statApprovedSigned")} value={approved} />
-        <StatCard icon="🔄" iconBg="var(--primary-soft)"  label={t("statInApproval")}       value={inApproval} />
-        <StatCard icon="⏳" iconBg="var(--warnbg)"  label={t("statInitiated")}         value={pending} />
-        <StatCard icon="📋" iconBg="var(--bg)"  label={t("statSignedIssued")}   value={completed} />
-        <StatCard icon="🚫" iconBg="var(--badbg)"  label={t("statCancelled")}     value={cancelled} />
+        <StatCard icon="✅" iconBg="var(--infobg)"  label={t("statApprovedSigned")} value={stats.approved} />
+        <StatCard icon="🔄" iconBg="var(--primary-soft)"  label={t("statInApproval")}       value={stats.inApproval} />
+        <StatCard icon="⏳" iconBg="var(--warnbg)"  label={t("statInitiated")}         value={stats.initiated} />
+        <StatCard icon="📋" iconBg="var(--bg)"  label={t("statSignedIssued")}   value={stats.signedIssued} />
+        <StatCard icon="🚫" iconBg="var(--badbg)"  label={t("statCancelled")}     value={stats.cancelled} />
+        {stats.other > 0 && <StatCard icon="❔" iconBg="var(--bg)" label={t("statOther")} value={stats.other} />}
       </StatGrid>
 
       {hasMore && (
