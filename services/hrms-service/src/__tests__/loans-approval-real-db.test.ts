@@ -99,6 +99,14 @@ describe("loan maker-checker", () => {
     expect(ok.statusCode).toBe(202);
   });
 
+  it("create rejects an out-of-range interestRateBps with a 4xx (no queue publish)", async () => {
+    const r = await app.inject({
+      method: "POST", url: "/v1/hrms/loans", headers: auth(MAKER, ["hr_admin"]),
+      payload: { employeeId: empId, loanType: "personal", sanctionedAmountMinor: 1000000, interestRateBps: 10_000_000, totalEmis: 360, sanctionDate: "2026-12-20" },
+    });
+    expect(r.statusCode).toBe(400);
+  });
+
   it("non-HR callers are rejected from approve/disburse (403)", async () => {
     const id = await seedLoan("pending");
     const r = await app.inject({ method: "PATCH", url: `/v1/hrms/loans/${id}/approve`, headers: auth(CHECKER, ["manager"]) });

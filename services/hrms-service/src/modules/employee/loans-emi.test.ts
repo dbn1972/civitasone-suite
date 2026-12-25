@@ -28,6 +28,10 @@ describe("computeEmiMinor", () => {
     expect(() => computeEmiMinor(0, 700, 12)).toThrow(RangeError);
     expect(() => computeEmiMinor(1000, -1, 12)).toThrow(RangeError);
     expect(() => computeEmiMinor(1000, 700, 0)).toThrow(RangeError);
+    // non-finite result (pow overflow) throws RangeError, never NaN
+    expect(() => computeEmiMinor(1_000_000, 100_000_000, 360)).toThrow(RangeError);
+    expect(() => computeEmiMinor(1_000_000, Infinity, 12)).toThrow(RangeError);
+    expect(Number.isFinite(computeEmiMinor(120_000_000, 10000, 360))).toBe(true);
   });
 });
 

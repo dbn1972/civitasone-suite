@@ -154,7 +154,8 @@ const createLoanBody = z.object({
   employeeId: z.string().uuid(),
   loanType: z.enum(LOAN_TYPES),
   sanctionedAmountMinor: z.number().int().positive(),
-  interestRateBps: z.number().int().nonnegative().default(0),
+  // <= 100% p.a.: keeps (1+r)^n finite for the 360-month tenure cap.
+  interestRateBps: z.number().int().nonnegative().max(10000).default(0),
   totalEmis: z.number().int().positive().max(360),
   sanctionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   firstEmiDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

@@ -19,7 +19,10 @@ export function computeEmiMinor(principalMinor: number, interestRateBps: number,
   if (interestRateBps === 0) return Math.round(principalMinor / tenureMonths);
   const r = interestRateBps / 12 / 10000;
   const pow = Math.pow(1 + r, tenureMonths);
-  return Math.round((principalMinor * r * pow) / (pow - 1));
+  const emi = Math.round((principalMinor * r * pow) / (pow - 1));
+  // Never let NaN/Infinity reach a BigInt() conversion downstream.
+  if (!Number.isFinite(emi)) throw new RangeError("EMI is not finite for the given rate/tenure");
+  return emi;
 }
 
 export function buildLoanSchedule(principalMinor: number, interestRateBps: number, tenureMonths: number): LoanSchedule {
