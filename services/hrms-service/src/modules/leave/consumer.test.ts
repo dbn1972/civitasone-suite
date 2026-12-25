@@ -426,6 +426,25 @@ describe("leaveApprove command", () => {
     await q.stop();
   });
 
+  it("over-balance approval is NOT left pending: settles as rejected, notifies, closes the task, no debit", async () => {
+    findLeaveAppByIdMock.mockResolvedValue({ ...PENDING_APP, daysApplied: 4 });
+    findAllocByIdMock.mockResolvedValueOnce({ ...mockAlloc, balanceDays: 1 });
+    const q = await buildQueue();
+    await q.publish(
+      COMMANDS.leaveApprove,
+      makeMsg(COMMANDS.leaveApprove, { id: "app-1", tenantId: TENANT, approvedBy: ACTOR }),
+    );
+    await settle();
+    expect(debitLeaveBalanceMock).not.toHaveBeenCalled();
+    expect(approveLeaveAppMock).not.toHaveBeenCalled();
+    const patch = updateLeaveAppMock.mock.calls.at(-1)![2] as Record<string, unknown>;
+    expect(patch.status).toBe("rejected");
+    expect(String(patch.rejectionReason)).toContain("INSUFFICIENT_LEAVE_BALANCE");
+    expect(enqueuedMessages.some((m) => m.topic === EVENTS.leaveApproved)).toBe(false);
+    expect(enqueuedMessages.some((m) => m.topic === "notification.send")).toBe(true);
+    await q.stop();
+  });
+
   it("throws DomainError INVALID_STATUS_TRANSITION when approving an already-approved leave", async () => {
     findLeaveAppByIdMock.mockResolvedValue({ ...PENDING_APP, status: "approved" });
     const q = await buildQueue();
