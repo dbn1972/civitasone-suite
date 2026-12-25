@@ -9,7 +9,7 @@ import { payrollSlips, payrollRuns } from "../payroll/schema.js";
 import { taxDeclarations, taxDeclarationWindows } from "./schema.js";
 import { exemptionCeilings } from "../fnf/schema.js";
 import { buildForm16 } from "./form16.js";
-import { computeTax, stdDeduction, UnconfiguredFyError, getTaxConfig, type Regime, type FyTaxConfig } from "./engine.js";
+import { computeTax, stdDeduction, projectAnnualGrossMinor, UnconfiguredFyError, getTaxConfig, type Regime, type FyTaxConfig } from "./engine.js";
 import { resolveRunStatutoryConfig } from "../payroll/consumer.js";
 import { HrmsUnavailableError, fetchPayrollInput } from "../../shared/hrms-client.js";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
@@ -248,7 +248,7 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
     // inArray() query for all 12 months' runs, then one inArray() query for
     // all those runs' slips for this employee — 2 queries total regardless
     // of how many runs/slips exist in the FY.
-    let annualGrossMinor = 0n;
+    let paidGrossMinor = 0n;
 
     const runs = await scopedRead((tx) => tx.select().from(payrollRuns)
       .where(and(eq(payrollRuns.tenantId, ctx.tenantId), inArray(payrollRuns.month, months))));
@@ -262,9 +262,20 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
             eq(payrollSlips.tenantId, ctx.tenantId),
           )))
       : [];
+    // Sec 192 annualisation: salary paid so far + the latest regular monthly
+    // gross projected over the FY months after the last paid month (a mid-year
+    // joiner has fewer months; a fully paid FY projects nothing extra).
+    const monthOfRun = new Map(runs.map((r) => [r.id, r.month]));
+    let lastMonth = "";
+    let lastGrossMinor = 0n;
     for (const slip of slips) {
-      annualGrossMinor += minorFromDb(slip.grossMinor);
+      const g = minorFromDb(slip.grossMinor);
+      paidGrossMinor += g;
+      const m = monthOfRun.get(slip.runId) ?? "";
+      if (m >= lastMonth) { lastMonth = m; lastGrossMinor = g; }
     }
+    const monthsRemaining = lastMonth ? months.filter((m) => m > lastMonth).length : 0;
+    const annualGrossMinor = projectAnnualGrossMinor({ paidGrossMinor, regularMonthlyGrossMinor: lastGrossMinor, monthsRemaining });
     const annualGross = minorToRupees(annualGrossMinor);
 
     // Fetch declarations for exemptions under old regime

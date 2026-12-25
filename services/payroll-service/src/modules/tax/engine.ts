@@ -305,6 +305,37 @@ export function trueUpTdsMinor(annualTaxMinor: bigint, tdsDeductedYtdMinor: bigi
   return roundRupeeMinor(divRoundBig(balance, BigInt(m)));
 }
 
+/**
+ * Sec 192 annualisation (paise): salary actually paid so far in the FY + the
+ * latest regular monthly gross projected over the months still to come. A
+ * mid-year joiner has fewer paid months, so the projection is paid + remaining
+ * (never a flat x12). No paid months and no remaining months => 0.
+ */
+export function projectAnnualGrossMinor(i: { paidGrossMinor: bigint; regularMonthlyGrossMinor: bigint; monthsRemaining: number }): bigint {
+  const rem = BigInt(Math.max(0, Math.trunc(i.monthsRemaining)));
+  const paid = i.paidGrossMinor > 0n ? i.paidGrossMinor : 0n;
+  const reg = i.regularMonthlyGrossMinor > 0n ? i.regularMonthlyGrossMinor : 0n;
+  return paid + reg * rem;
+}
+
+/**
+ * Month-by-month TDS schedule (paise) for a flat annual liability: each month
+ * deducts (annual tax - TDS so far) spread over the months left, the last
+ * month deducting the exact residual, so the schedule sums to the liability.
+ * Zero/negative liability => all zeros.
+ */
+export function tdsScheduleMinor(annualTaxMinor: bigint, months: number, tdsDeductedYtdMinor = 0n): bigint[] {
+  const out: bigint[] = [];
+  let deducted = tdsDeductedYtdMinor;
+  const n = Math.max(0, Math.trunc(months));
+  for (let k = 0; k < n; k++) {
+    const t = trueUpTdsMinor(annualTaxMinor > 0n ? annualTaxMinor : 0n, deducted, n - k);
+    out.push(t);
+    deducted += t;
+  }
+  return out;
+}
+
 export function fyStartYearForMonth(month: string): number {
   const [y, m] = month.split("-").map(Number);
   return (m ?? 1) >= 4 ? (y ?? 0) : (y ?? 0) - 1; // Apr-Mar FY
