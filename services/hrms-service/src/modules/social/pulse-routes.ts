@@ -101,7 +101,15 @@ const goalCreateSchema = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   period: z.string().max(20).optional(),
   parentGoalId: z.string().uuid().optional(),
+  // Assign the goal to a named employee (HR / manager). Omitted = own goal (actor).
+  employeeId: z.string().uuid().optional(),
 });
+
+// Same role split as the sibling development-plans routes (performance-dev-routes.ts):
+// HR/manager may assign goals to a named employee; only HR may read another employee's.
+const GOAL_HR_ROLES = ["hr_admin", "super_admin", "hr_officer"];
+const GOAL_MGR_ROLES = [...GOAL_HR_ROLES, "manager", "dept_head"];
+const hasRole = (ctx: { roles: string[] }, allowed: string[]): boolean => ctx.roles.some((r) => allowed.includes(r));
 
 const goalCheckinSchema = z.object({
   progress: z.number().int().min(0).max(100),
@@ -227,29 +235,40 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
     const body = goalCreateSchema.parse(req.body);
     const id = randomUUID();
     const now = new Date().toISOString();
+    const ownerId = body.employeeId ?? ctx.actorId;
+    if (ownerId !== ctx.actorId) {
+      if (!hasRole(ctx, GOAL_MGR_ROLES)) throw new HttpError(403, "FORBIDDEN", "Only HR or a manager can assign a goal to another employee");
+      const emp = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
+        "SELECT 1 FROM employee.hrms_employees WHERE id = $1 AND tenant_id = $2", [ownerId, ctx.tenantId]));
+      if (emp.rowCount === 0) throw new HttpError(404, "NOT_FOUND", "Employee not found");
+    }
 
     await withTenantGuc(ctx.tenantId, (pool) => pool.query(
       `INSERT INTO hrms.goals (id, tenant_id, employee_id, title, description, category, key_results, due_date, period, parent_goal_id, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`,
-      [id, ctx.tenantId, ctx.actorId, body.title, body.description ?? "", body.category ?? "individual",
+      [id, ctx.tenantId, ownerId, body.title, body.description ?? "", body.category ?? "individual",
        JSON.stringify(body.keyResults ?? []), body.dueDate ?? null, body.period ?? null, body.parentGoalId ?? null, now],
     ));
 
     return reply.code(201).send({ id, status: "created" });
   });
 
-  /** GET /v1/hrms/goals — list my goals */
+  /** GET /v1/hrms/goals — list my goals, or ?employeeId= (HR only) */
   app.get("/v1/hrms/goals", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, STAFF_ROLES);
     const status = (req.query as any)?.status ?? "active";
+    const { employeeId } = z.object({ employeeId: z.string().uuid().optional() }).parse(req.query ?? {});
+    const targetId = employeeId ?? ctx.actorId;
+    if (targetId !== ctx.actorId && !hasRole(ctx, GOAL_HR_ROLES))
+      throw new HttpError(403, "FORBIDDEN", "Cannot view another employee's goals");
 
     const rows = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
       `SELECT id, title, description, category, key_results, progress, status, due_date, period, created_at, updated_at
        FROM hrms.goals
        WHERE tenant_id = $1 AND employee_id = $2 AND ($3 = 'all' OR status = $3)
        ORDER BY created_at DESC`,
-      [ctx.tenantId, ctx.actorId, status],
+      [ctx.tenantId, targetId, status],
     ));
 
     const todayIso = new Date().toISOString().slice(0, 10);

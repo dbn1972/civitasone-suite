@@ -21,6 +21,7 @@ const SECRET = process.env.JWT_SECRET as string;
 const TENANT = randomUUID();
 const ALICE = randomUUID();
 const CAROL = randomUUID();
+const EMP_X = randomUUID();
 
 function auth(sub: string, roles: string[] = ["employee"]): { authorization: string } {
   return { authorization: `Bearer ${signToken({ sub, tid: TENANT, roles, sid: "sess-goal-health" }, SECRET, 3600)}` };
@@ -48,11 +49,17 @@ let app: FastifyInstance;
 
 beforeAll(async () => {
   app = await buildApp();
+  await withRawTenantGuc(sqlClient, TENANT, async (tx) => {
+    await tx`INSERT INTO employee.hrms_employees
+      (id, tenant_id, employee_no, full_name, department_id, designation_id, date_of_joining, status, user_ref, created_by, updated_by)
+      VALUES (${EMP_X}, ${TENANT}, ${`G-${EMP_X.slice(0, 8)}`}, 'Goal Target', ${randomUUID()}, ${randomUUID()}, '2020-01-01', 'confirmed', ${randomUUID()}, ${ALICE}, ${ALICE})`;
+  });
 });
 afterAll(async () => {
   // Remove everything this file created (check-ins and the completion points
   // first, then the goals), as the sibling real-DB tests do.
   await withRawTenantGuc(sqlClient, TENANT, async (tx) => {
+    await tx`DELETE FROM employee.hrms_employees WHERE tenant_id = ${TENANT}`;
     await tx`DELETE FROM hrms.goal_checkins WHERE tenant_id = ${TENANT}`;
     await tx`DELETE FROM hrms.leaderboard_points WHERE tenant_id = ${TENANT}`;
     await tx`DELETE FROM hrms.goals WHERE tenant_id = ${TENANT}`;
@@ -106,5 +113,39 @@ describe("POST /v1/hrms/goals/:id/checkin — response carries the real health",
     const r = await checkin(id, 10, CAROL);
     expect(r.statusCode).toBe(404);
     expect(r.json().health).toBeUndefined();
+  });
+});
+
+describe("goals are keyed to a named employee (HR assigns, others can view)", () => {
+  const HR = randomUUID();
+  const MGR = randomUUID();
+  const create = (sub: string, roles: string[], payload: Record<string, unknown>) =>
+    app.inject({ method: "POST", url: "/v1/hrms/goals", headers: auth(sub, roles), payload });
+  const list = (sub: string, roles: string[], q: string) =>
+    app.inject({ method: "GET", url: `/v1/hrms/goals?status=all${q}`, headers: auth(sub, roles) });
+
+  it("HR assigns a goal to employee X; reading by employeeId (as a different actor) returns it", async () => {
+    const c = await create(HR, ["hr_officer"], { title: "Close 40 grievances", employeeId: EMP_X });
+    expect(c.statusCode).toBe(201);
+    const mine = await list(HR, ["hr_officer"], "");
+    expect((mine.json().data as Array<{ id: string }>).some((g) => g.id === c.json().id)).toBe(false);
+    const byEmp = await list(HR, ["hr_officer"], `&employeeId=${EMP_X}`);
+    expect(byEmp.statusCode).toBe(200);
+    expect((byEmp.json().data as Array<{ id: string }>).map((g) => g.id)).toContain(c.json().id);
+    const other = await list(randomUUID(), ["hr_admin"], `&employeeId=${EMP_X}`);
+    expect((other.json().data as Array<{ id: string }>).map((g) => g.id)).toContain(c.json().id);
+  });
+
+  it("a manager may assign; a plain employee may not assign or read another employee", async () => {
+    expect((await create(MGR, ["manager"], { title: "Mentor two juniors", employeeId: EMP_X })).statusCode).toBe(201);
+    expect((await create(CAROL, ["employee"], { title: "Sneaky goal", employeeId: EMP_X })).statusCode).toBe(403);
+    expect((await list(CAROL, ["employee"], `&employeeId=${EMP_X}`)).statusCode).toBe(403);
+  });
+
+  it("an unknown employeeId is a 404; omitted employeeId keeps self behaviour", async () => {
+    expect((await create(HR, ["hr_officer"], { title: "Ghost employee goal", employeeId: randomUUID() })).statusCode).toBe(404);
+    const own = await create(CAROL, ["employee"], { title: "My own goal" });
+    expect(own.statusCode).toBe(201);
+    expect(((await list(CAROL, ["employee"], "")).json().data as Array<{ id: string }>).map((g) => g.id)).toContain(own.json().id);
   });
 });
