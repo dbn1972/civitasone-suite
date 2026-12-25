@@ -365,7 +365,46 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
         employeeId = app.employeeId;
         fromDate = app.fromDate;
         toDate = app.toDate;
-        await repo.debitLeaveBalance(tx, app.allocId, exactAppliedDays(app));
+        // UAT 05-leave D1: re-enforce the balance check at APPROVE time. Apply-time
+        // checks do not reserve balance, so two pendings (or an HR adjustment) can
+        // jointly exceed it. debitLeaveBalance used to throw here, rolling back the
+        // tx and retrying to the DLQ while the workflow task was already completed
+        // -- the application sat on "pending" forever. Instead settle it as a
+        // terminal, visible "rejected" (reason recorded), tell the applicant, and
+        // close the approval task -- same shape as the reject handler.
+        const approveAlloc = await repo.findAllocByIdTx(tx, app.allocId);
+        const approveDays = exactAppliedDays(app);
+        if (approveAlloc) {
+          const balanceDays = effectiveBalanceDays(approveAlloc);
+          try {
+            assertSufficientLeaveBalance({ totalDays: approveAlloc.totalDays, balanceDays }, approveDays);
+          } catch (err) {
+            if (!(err instanceof DomainError) || err.code !== "INSUFFICIENT_LEAVE_BALANCE") throw err;
+            const reason = `INSUFFICIENT_LEAVE_BALANCE: requested ${approveDays} days exceeds remaining balance of ${balanceDays} days`;
+            await repo.updateLeaveApp(tx, p.id, { status: "rejected", rejectionReason: reason, updatedBy: msg.actorId });
+            await enqueue(tx, {
+              topic: AUDIT, eventType: AUDIT,
+              tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+              payload: {
+                service: "hrms", action: "approve", resourceType: "leave_app", resourceId: p.id, outcome: "failure",
+                metadata: { reason: "INSUFFICIENT_LEAVE_BALANCE", allocId: app.allocId, requestedDays: approveDays, balanceDays },
+              },
+            });
+            await enqueue(tx, {
+              topic: NOTIFICATION_SEND, eventType: NOTIFICATION_SEND,
+              tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+              payload: buildNotificationPayload({
+                eventType: "hrms.leave.rejected",
+                recipient: app.employeeId,
+                recipientId: app.employeeId,
+                variables: { leaveAppId: p.id, reason },
+              }),
+            });
+            await closeWorkflowForRef(tx, msg, "leave_app", p.id, "reject", reason);
+            return;
+          }
+        }
+        await repo.debitLeaveBalance(tx, app.allocId, approveDays);
         // H2: race-safe approve — WHERE id = $1 AND status = 'pending' ensures only
         // one concurrent worker succeeds; the other gets rowsAffected = 0 and aborts.
         const rowsAffected = await repo.approveLeaveApp(tx, p.id, { status: "approved", approvedBy: p.approvedBy, updatedBy: msg.actorId });
