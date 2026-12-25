@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { MemoryQueue } from "@civitasone/queue";
 import { runWithTenant } from "@civitasone/db";
@@ -8,6 +8,13 @@ import { queue } from "../../shared/infra.js";
 import * as repo from "./repo.js";
 import { registerPayrollConsumers } from "./consumer.js";
 import { approveRun, disburseRun } from "./commands.js";
+
+// Beneficiary master (HRMS payroll-input) is external; drive it per test.
+const masterRows = vi.hoisted(() => ({ current: new Map<string, { fullName: string; bankAccountNo: string | null; bankIfsc: string | null }>() }));
+vi.mock("../bank-transfer/beneficiaries.js", async (orig) => ({
+  ...(await orig<typeof import("../bank-transfer/beneficiaries.js")>()),
+  loadBeneficiaryMaster: async () => masterRows.current,
+}));
 
 // commands.ts's approveRun/disburseRun publish through the shared `queue`
 // singleton exported by shared/infra.js (created once via createQueue()).
@@ -99,6 +106,9 @@ describe("payroll run approve/disburse lifecycle (REGRESSION: silent no-op)", ()
     await sqlClient.end();
   });
 
+  // HTTP layer runs commands inside the tenant context (scopedRead needs it); mirror that.
+  const inTenant = async <T,>(fn: () => Promise<T>): Promise<T> => runWithTenant(tenantId, fn);
+
   async function drain(): Promise<void> {
     await memQueue.drain();
   }
@@ -126,8 +136,26 @@ describe("payroll run approve/disburse lifecycle (REGRESSION: silent no-op)", ()
     expect(row?.totalNetMinor).toBe(netPayMinor);
   });
 
+  it("disburse is REJECTED (422 BANK_DETAILS_MISSING) and the run stays approved when a slip has no usable bank details", async () => {
+    for (const bad of [
+      { fullName: "A", bankAccountNo: null, bankIfsc: "HDFC0001234" },
+      { fullName: "A", bankAccountNo: "123456789012", bankIfsc: "BAD" },
+      { fullName: "A", bankAccountNo: "123456789012", bankIfsc: null },
+    ]) {
+      masterRows.current = new Map([[employeeId, bad]]);
+      await expect(inTenant(() => disburseRun(superAdminCtx(disburserId), runId))).rejects.toMatchObject({ status: 422, code: "BANK_DETAILS_MISSING" });
+    }
+    masterRows.current = new Map(); // employee absent from the master
+    await expect(inTenant(() => disburseRun(superAdminCtx(disburserId), runId))).rejects.toMatchObject({ status: 422 });
+    await drain();
+    const row = await runWithTenant(tenantId, () => db.transaction((tx) => repo.findRunByIdTx(tx, runId)));
+    expect(row?.status).toBe("approved");
+    expect(row?.disbursedAt).toBeNull();
+  });
+
   it("disburse genuinely updates status to 'disbursed' and sets disbursed_at in the database", async () => {
-    await disburseRun(superAdminCtx(disburserId), runId);
+    masterRows.current = new Map([[employeeId, { fullName: "Emp One", bankAccountNo: "123456789012", bankIfsc: "hdfc0001234" }]]);
+    await inTenant(() => disburseRun(superAdminCtx(disburserId), runId));
     await drain();
 
     const row = await runWithTenant(tenantId, () => db.transaction((tx) => repo.findRunByIdTx(tx, runId)));

@@ -5,7 +5,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { eq, and } from "drizzle-orm";
 import { scopedRead } from "../../shared/db.js";
 import { payrollSlips, payrollRuns } from "../payroll/schema.js";
-import { loadBeneficiaryMaster } from "./beneficiaries.js";
+import { IFSC_RE, loadBeneficiaryMaster } from "./beneficiaries.js";
 import { issueBankFile, PAYABLE_SLIP_STATUSES, type PlannedLine, type RenderedFile, type Renderer } from "./issuance.js";
 import { findByTenantId } from "../sponsor-config/repo.js";
 import type { SponsorBankConfigRow } from "../sponsor-config/schema.js";
@@ -74,7 +74,6 @@ function escapeCsv(raw: string): string {
   if (/[",\r\n]/.test(val)) val = `"${val.replace(/"/g, '""')}"`;
   return val;
 }
-const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/; // RBI IFSC format
 
 /** NEFT/RTGS CSV with a control-total trailer over exactly the planned lines. */
 function csvRenderer(run: { runNo: string; month: string }): Renderer {
