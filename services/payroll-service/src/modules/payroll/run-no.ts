@@ -42,3 +42,20 @@ export async function runNoTaken(tx: Executor, tenantId: string, runNo: string):
   `)) as unknown as unknown[];
   return rows.length > 0;
 }
+
+/**
+ * UAT: a second regular run for the same tenant+month(+DDO/pay group) that slips
+ * past the synchronous pre-check hits a run-period unique index
+ * (ux_payroll_runs_tenant_month_*; legacy databases may still carry the older,
+ * pay-group-blind variants). That is the caller mistake "409 DUPLICATE_RUN_FOR_PERIOD", never a 500.
+ */
+export function isRunPeriodUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === "object" && depth < 4; e = (e as PgErrorLike).cause, depth++) {
+    const pe = e as PgErrorLike;
+    if (pe.code !== "23505") continue;
+    const name = typeof pe.constraint_name === "string" ? pe.constraint_name : typeof pe.constraint === "string" ? pe.constraint : "";
+    if (name.startsWith("ux_payroll_runs_tenant_month")) return true;
+    if (typeof pe.message === "string" && pe.message.includes("ux_payroll_runs_tenant_month")) return true;
+  }
+  return false;
+}

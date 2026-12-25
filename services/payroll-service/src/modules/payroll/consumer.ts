@@ -1122,7 +1122,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         const dup = (await tx.execute(sql`
           SELECT 1 FROM payroll.payroll_runs
           WHERE tenant_id = ${p.tenantId}::uuid AND month = ${p.month}
-            AND status <> 'failed' AND run_type = 'regular'
+            AND status NOT IN ('failed', 'cancelled') AND run_type = 'regular'
             AND COALESCE(ddo_code, '__ALL__') = ${ddoCode ?? "__ALL__"}
             AND pay_group_id IS NULL
           LIMIT 1

@@ -30,7 +30,7 @@ import {
 } from "./domain.js";
 import { createPayGroupRuns, isPayGroupRun } from "./pay-group-commands.js";
 import { assertTaxConfigForRun } from "../tax/config-check.js";
-import { duplicateRunNoError, isRunNoUniqueViolation, runNoTaken } from "./run-no.js";
+import { duplicateRunNoError, isRunNoUniqueViolation, isRunPeriodUniqueViolation, runNoTaken } from "./run-no.js";
 import type {
   CreateStructureBody, CreateRunBody, CreateDdoBody, CreatePensionerBody,
   CreateArrearBody, ComputeBonusBody, CreateReimbursementBody,
@@ -212,7 +212,7 @@ export async function createRun(ctx: RequestContext, body: CreateRunBody): Promi
       const existing = await tx.execute(sql`
         SELECT id FROM payroll.payroll_runs
         WHERE tenant_id = ${ctx.tenantId}::uuid AND month = ${body.month}
-          AND status <> 'failed' AND run_type = 'regular'
+          AND status NOT IN ('failed', 'cancelled') AND run_type = 'regular'
           AND COALESCE(ddo_code, '__ALL__') = ${ddoCode ?? "__ALL__"}
           AND pay_group_id IS NULL
         LIMIT 1
@@ -240,6 +240,9 @@ export async function createRun(ctx: RequestContext, body: CreateRunBody): Promi
       // (another month, so another advisory lock): the INSERT waited on the
       // unique index and failed. Same 409 as the sequential case, not a 500.
       if (isRunNoUniqueViolation(err)) throw duplicateRunNoError(body.runNo);
+      if (isRunPeriodUniqueViolation(err)) {
+        throw new HttpError(409, "DUPLICATE_RUN_FOR_PERIOD", `a regular payroll run already exists for ${body.month}${ddoCode ? ` (DDO ${ddoCode})` : ""}`);
+      }
       throw err;
     });
   }

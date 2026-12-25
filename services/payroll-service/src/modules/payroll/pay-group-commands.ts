@@ -20,7 +20,7 @@ import * as repo from "./repo.js";
 import { audit } from "./consumer.js";
 import type { CreateRunBody } from "./validators.js";
 import { findDoubleRunEmployees, resolveMonthMembers } from "./pay-group-repo.js";
-import { duplicateRunNoError, isRunNoUniqueViolation, runNoTaken } from "./run-no.js";
+import { duplicateRunNoError, isRunNoUniqueViolation, isRunPeriodUniqueViolation, runNoTaken } from "./run-no.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
 
@@ -199,6 +199,9 @@ export async function createPayGroupRuns(
     // UAT P3 b19 D-16: a run number taken by a concurrent, not yet committed
     // run fails the INSERT on the unique key -- the same 409 as the check above.
     if (isRunNoUniqueViolation(err)) throw duplicateRunNoError(currentRunNo ?? body.runNo);
+    if (isRunPeriodUniqueViolation(err)) {
+      throw new HttpError(409, "DUPLICATE_RUN_FOR_PERIOD", `a regular payroll run already exists for ${body.month} for this pay group`);
+    }
     throw err;
   });
 
