@@ -45,7 +45,7 @@ import { HttpError } from "../../shared/context.js";
 import { todayIST } from "../../shared/ist.js";
 import { hrmsEmployees, hrmsPensionSchemeChanges, type PensionSchemeChangeRow } from "./schema.js";
 import { isExitedStatus } from "./status.js";
-import { resolveEngagementCategory } from "./engagement-policy.js";
+import { resolveEngagementCategoryTx } from "./engagement-policy.js";
 import { PENSION_SCHEMES, NO_SCHEME, isValidUan, retroPeriods, schemeForMonth, schemeChangeVerdict, type ApprovedSchemeChange } from "./pension-scheme.js";
 
 const AUDIT = "audit.event.record";
@@ -200,7 +200,7 @@ export async function requestPensionSchemeChange(ctx: RequestContext, employeeId
       }
       kind = "membership";
     } else {
-      assertAllowed(ctx, { ...emp, category: await resolveEngagementCategory(ctx.tenantId, emp.employeeType) }, fromScheme, body.toScheme, history, body.overrideReason);
+      assertAllowed(ctx, { ...emp, category: await resolveEngagementCategoryTx(tx as never, ctx.tenantId, emp.employeeType) }, fromScheme, body.toScheme, history, body.overrideReason);
     }
     assertUan(body.toScheme, body.uanNumber ?? emp.uanNumber);
     if (body.epfJoiningWageMinor !== undefined && emp.epfJoiningWageMinor != null && BigInt(body.epfJoiningWageMinor) !== emp.epfJoiningWageMinor) {
@@ -248,7 +248,7 @@ export async function approvePensionSchemeChange(ctx: RequestContext, changeId: 
     assertAfterLast(history, c.effectiveFrom);
     // Review SF5: re-checked at approval (history may have moved); an override
     // recorded by the super_admin requester stands.
-    if (c.kind === "change") assertAllowed(null, { ...emp, category: await resolveEngagementCategory(ctx.tenantId, emp.employeeType) }, c.fromScheme, c.toScheme, history, c.overrideReason);
+    if (c.kind === "change") assertAllowed(null, { ...emp, category: await resolveEngagementCategoryTx(tx as never, ctx.tenantId, emp.employeeType) }, c.fromScheme, c.toScheme, history, c.overrideReason);
     const today = todayIST();
     const applyNow = c.effectiveFrom <= today;
     const now = new Date();
