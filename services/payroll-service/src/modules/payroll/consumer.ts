@@ -20,7 +20,7 @@ import { lopDeductionMinor, proratedPayMinor } from "../integration/lop-math.js"
 import { servicePeriodInMonth, structureEarningsMinor } from "./service-period.js";
 import * as statutoryRepo from "../statutory/repo.js";
 import { sql } from "drizzle-orm";
-import { computeSlip, computePension, assertRunStatusTransition, runActionDenial, runAcceptsComputation, stuckRunHours, DomainError, govtHraMinor, deputationAllowanceMinor, roundRupee, isPayrollEligible, resolveStatutoryConfig, DEFAULT_STATUTORY_CONFIG, unexcludedZeroBasicSlips, slipsCarryArrears, unrecordedFyMonthList, pensionAnnualGrossEstimateMinor, arrearsReviewOf, unacknowledgedArrears, invalidZeroBasicExclusions, arrearsReviewMessage, ARREARS_REVIEW_REQUIRED, INVALID_ZERO_BASIC_EXCLUSION, DEFAULT_ARREARS_REVIEW_THRESHOLD_BPS, s192MonthlyTds, tdsCapForMonthMinor, effectiveDeductionShareBps, presumptionBoundaryMonth, splitUnrecordedMonths, nextMonthOf, tdsReviewOf, unacknowledgedTds, unacknowledgedTdsCode, unacknowledgedTdsMessage, type TdsAcknowledgement, nonPositiveNetSlipsOf, unacknowledgedNonPositiveNet, nonPositiveNetMessage, NET_PAY_NON_POSITIVE, type NetPayAcknowledgement, DEFAULT_MAX_DEDUCTION_SHARE_BPS, type ArrearsAcknowledgement, zeroBasicSlipsOf, zeroBasicSlipsMessage, ZERO_BASIC_SLIPS, type ZeroBasicExclusion, type PensionScheme, type CityClass, type RawComponent, type SlipResult, type EarningsOverride, type StatutoryConfig, type StatutoryConfigRow, type SlipPayProfile, epfEmployerCharges, upsPoolShareMinor, epsEligibility, EPS_WAGE_CEILING_MINOR, EPS_ELIGIBILITY_UNRECORDED, type EpsMembershipFacts, type EpsUnrecordedPolicy } from "./domain.js";
+import { computeSlip, computePension, assertRunStatusTransition, runActionDenial, runAcceptsComputation, stuckRunHours, DomainError, govtHraMinor, deputationAllowanceMinor, roundRupee, isPayrollEligible, resolveStatutoryConfig, DEFAULT_STATUTORY_CONFIG, unexcludedZeroBasicSlips, slipsCarryArrears, unrecordedFyMonthList, pensionAnnualGrossEstimateMinor, arrearsReviewOf, unacknowledgedArrears, invalidZeroBasicExclusions, arrearsReviewMessage, ARREARS_REVIEW_REQUIRED, INVALID_ZERO_BASIC_EXCLUSION, DEFAULT_ARREARS_REVIEW_THRESHOLD_BPS, s192MonthlyTds, offCycleTdsMinor, tdsCapForMonthMinor, effectiveDeductionShareBps, presumptionBoundaryMonth, splitUnrecordedMonths, nextMonthOf, tdsReviewOf, unacknowledgedTds, unacknowledgedTdsCode, unacknowledgedTdsMessage, type TdsAcknowledgement, nonPositiveNetSlipsOf, unacknowledgedNonPositiveNet, nonPositiveNetMessage, NET_PAY_NON_POSITIVE, type NetPayAcknowledgement, DEFAULT_MAX_DEDUCTION_SHARE_BPS, type ArrearsAcknowledgement, zeroBasicSlipsOf, zeroBasicSlipsMessage, ZERO_BASIC_SLIPS, type ZeroBasicExclusion, type PensionScheme, type CityClass, type RawComponent, type SlipResult, type EarningsOverride, type StatutoryConfig, type StatutoryConfigRow, type SlipPayProfile, epfEmployerCharges, upsPoolShareMinor, epsEligibility, EPS_WAGE_CEILING_MINOR, EPS_ELIGIBILITY_UNRECORDED, type EpsMembershipFacts, type EpsUnrecordedPolicy } from "./domain.js";
 import { runApprovedPayload, runDisbursedPayload, istDateOf } from "./run-approved-payload.js";
 import { resolveLedgerMode } from "../ledger-export/mode.js";
 import { accrualJournalLines, settlementJournalLines, voucherNo as journalVoucherNo, payMonthEndDate, type JournalLine } from "../ledger-export/journal.js";
@@ -2050,7 +2050,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
     });
   });
 
-  // Off-cycle process: consumer is the single source of truth for the 30% flat-tax split.
+  // Off-cycle process: consumer is the single source of truth for the TDS (marginal s.192) / net split.
   queue.subscribe(COMMANDS.offCycleProcess, async (msg) => {
     const p = msg.payload as { id: string; tenantId: string; reason?: string };
     await db.transaction(async (tx) => {
@@ -2059,10 +2059,10 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
       // draft-only guards under a row lock, so a replayed or racing command
       // can never process a run twice or let its creator process it.
       const runRows = (await tx.execute(sql`
-        SELECT status, created_by FROM payroll.off_cycle_runs
+        SELECT status, created_by, period FROM payroll.off_cycle_runs
         WHERE id = ${p.id}::uuid AND tenant_id = ${p.tenantId}::uuid
         FOR UPDATE
-      `)) as unknown as Array<{ status: string; created_by: string }>;
+      `)) as unknown as Array<{ status: string; created_by: string; period: string }>;
       const run = runRows[0];
       if (!run || run.status !== "draft" || run.created_by === msg.actorId) return;
       const items = (await tx.execute(sql`
@@ -2070,9 +2070,24 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         WHERE off_cycle_run_id = ${p.id}::uuid AND tenant_id = ${p.tenantId}::uuid
       `)) as unknown as Array<{ id: string; employee_id: string; amount_minor: string }>;
       let totalTax = 0n; let totalNet = 0n;
+      // UAT: TDS is the employee's marginal s.192 tax on the payment (same slab /
+      // regime / std-deduction engine as the regular run), not a flat 30%.
+      const period = run.period && /^\d{4}-\d{2}$/.test(run.period) ? run.period : new Date().toISOString().slice(0, 7);
+      const ocFyStart = Number(period.slice(5, 7)) >= 4 ? Number(period.slice(0, 4)) : Number(period.slice(0, 4)) - 1;
+      const ocFyStr = `${ocFyStart}-${String((ocFyStart + 1) % 100).padStart(2, "0")}`;
+      const ocIds = [...new Set(items.map((it) => it.employee_id))];
+      const ocDecl = await resolveDeclarationsTx(tx as unknown as typeof db, p.tenantId, ocIds, ocFyStr, `${period}-01`);
+      const ocPaid = await resolveFyPaidToDateTx(tx as unknown as typeof db, p.tenantId, ocIds, ocFyStart, nextMonthOf(period));
+      const ocMonthIdx = (Number(period.slice(5, 7)) - 4 + 12) % 12;
       for (const item of items) {
         const amt = BigInt(item.amount_minor);
-        const tax = (amt * 30n) / 100n;
+        const paid = ocPaid.get(item.employee_id) ?? { grossMinor: 0n, months: 0, recordedMonths: [] as string[] };
+        const tax = offCycleTdsMinor({
+          amountMinor: amt, regime: ocDecl.get(item.employee_id)?.regime ?? "new", fyStartYear: ocFyStart, tenantId: p.tenantId,
+          paidGrossMinor: paid.grossMinor, paidMonths: paid.months,
+          // months after the period, plus the period itself when its regular pay is not yet recorded
+          monthsRemaining: 11 - ocMonthIdx + (paid.recordedMonths.includes(period) ? 0 : 1),
+        });
         const net = amt - tax;
         totalTax += tax; totalNet += net;
         await tx.execute(sql`
