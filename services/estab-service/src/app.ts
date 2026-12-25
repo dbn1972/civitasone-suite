@@ -60,7 +60,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // the error handler at registration, not per-request). Registering it after
   // the routes — as before — left every child context on Fastify's default
   // handler, so ZodError validation failures leaked as raw 500s.
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   await app.register(filesRoutes);
   await app.register(committeeRoutes);

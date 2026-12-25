@@ -66,7 +66,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // MUST precede every app.register(<routes>): encapsulated child contexts copy the parent error handler at creation,
   // so a handler set after the routes never reached modules without their own (ZodError -> 500; UAT sweep 2026-10-28).
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   registerOpsRoutes(app, { service: "procurement-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 

@@ -17,11 +17,11 @@ describe.each(["contract-service", "project-service", "stock-service", "works-se
     const src = readFileSync(join(ROOT, "services", svc, "src/app.ts"), "utf8");
 
     it("calls registerSchemaErrorHandler exactly once", () => {
-      expect(src.match(/registerSchemaErrorHandler\(app, HttpError\)/g)?.length).toBe(1);
+      expect(src.match(/registerSchemaErrorHandler\(app, HttpError(?:, \{[^}]*\})?\)/g)?.length).toBe(1);
     });
 
     it("precedes every `app.register(<xRoutes>)`", () => {
-      const handlerAt = src.indexOf("registerSchemaErrorHandler(app, HttpError)");
+      const handlerAt = src.search(/registerSchemaErrorHandler\(app, HttpError(?:, \{[^}]*\})?\)/);
       const firstRouteAt = src.search(/app\.register\(\s*\w*Routes\s*\)/);
       expect(firstRouteAt).toBeGreaterThan(0);
       expect(handlerAt).toBeGreaterThan(0);

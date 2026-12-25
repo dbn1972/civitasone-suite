@@ -35,12 +35,13 @@ export async function buildApp(): Promise<FastifyInstance> {
   // G2: RLS enforcement — set app.tenant_id GUC per request so RLS policies
   // enforce tenant isolation even if app-layer WHERE is accidentally omitted.
   app.addHook("onRequest", createTenantTxHook(db));
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
+
   registerOpsRoutes(app, { service: "theme-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
   await app.register(tokensRoutes);
   await app.register(brandRoutes);
   await app.register(publishRoutes);
   await app.register(brandingRoutes);
   await app.register(templatesRoutes);
-  registerSchemaErrorHandler(app, HttpError);
   return app;
 }

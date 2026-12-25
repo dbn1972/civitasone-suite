@@ -56,7 +56,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // parent error handler when they are created, so a handler set after the routes only covered the
   // root context and every ZodError thrown inside a route module without its own handler surfaced
   // as a 500 (UAT API sweep 2026-10-29, same root cause as hrms #2361 / payroll af21c820e).
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   registerOpsRoutes(app, { service: "finance-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 

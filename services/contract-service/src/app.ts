@@ -62,7 +62,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // MUST be registered BEFORE any app.register(<routes>) below: Fastify child (encapsulated)
   // contexts copy the parent error handler when created, so a handler set after the routes only
   // covers the root context and ZodErrors thrown in route modules fell through to a 500.
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   await app.register(contractRoutes);
   await app.register(rateRoutes);

@@ -64,7 +64,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // sync, devices, saml, scim-tokens, webauthn) surfaced as a 500 (UAT API sweep 2026-10-29; same root
   // cause as hrms #2361). delegateFrameworkClientErrors: module-local handlers that map unknown errors
   // to 500 still answer Fastify's own 4xx (malformed JSON, empty JSON body, ...) with the shared envelope.
-  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true });
+  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true, delegateValidationErrors: true });
 
   registerOpsRoutes(app, { service: "identity-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 

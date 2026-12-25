@@ -96,7 +96,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // plugins so every encapsulated route context inherits it: in Fastify v4 an error handler set
   // AFTER a plugin is registered does not propagate into that already-created child context, so a
   // Zod parse error thrown inside a route would otherwise fall through to Fastify's default 500.
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   // ─── Module route registrations ──────────────────────────────────────────
   // Added one per module as each is scaffolded, then fully wired in task 19.2

@@ -58,6 +58,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   // enforce tenant isolation even if app-layer WHERE is accidentally omitted.
   app.addHook("onRequest", createTenantTxHook(db));
 
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
+
   registerOpsRoutes(app, { service: "legal-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 
 
@@ -79,8 +81,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(intelligenceRoutes);
   await app.register(boardIntakeRoutes);
   await app.register(rtiRoutes);
-
-  registerSchemaErrorHandler(app, HttpError);
 
   return app;
 }

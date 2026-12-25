@@ -40,7 +40,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // context, and a ZodError thrown in a route module without its own handler surfaced as a 500 (same root
   // cause and fix as billing/citizen/finance/revenue in #2375). delegateFrameworkClientErrors: module-local
   // handlers that map unknown errors to 500 still answer the framework 4xx (malformed/empty JSON) as 4xx.
-  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true });
+  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true, delegateValidationErrors: true });
   await app.register(stagesRoutes);
   await app.register(orchestratorRoutes);
   await app.register(provisioningRoutes);
