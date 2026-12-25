@@ -11,6 +11,7 @@ import { queue } from "../../shared/infra.js";
 import { scopedRead } from "../../shared/db.js";
 import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
+import { assertEmployeeExists } from "../payroll/commands.js";
 import { payrollOpeningYtd, type OpeningYtdRow } from "../payroll/schema.js";
 import type { CreateOpeningYtdBody } from "./validators.js";
 
@@ -40,6 +41,8 @@ export function openingYtdKey(r: { source: string; priorEmployerTan?: string | n
 }
 
 export async function createOpeningYtd(ctx: RequestContext, body: CreateOpeningYtdBody): Promise<Accepted> {
+  // UAT: the record names an employee of THIS tenant (404 otherwise, 502 when HRMS cannot confirm).
+  await assertEmployeeExists(ctx, body.employeeId);
   const rows = await scopedRead((tx) => tx.select().from(payrollOpeningYtd).where(and(
     eq(payrollOpeningYtd.tenantId, ctx.tenantId), eq(payrollOpeningYtd.employeeId, body.employeeId),
     eq(payrollOpeningYtd.fy, body.fy), eq(payrollOpeningYtd.source, body.source), ne(payrollOpeningYtd.status, "rejected"),

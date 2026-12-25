@@ -568,7 +568,7 @@ export async function createPensioner(ctx: RequestContext, body: CreatePensioner
  * instead of letting it fall through to the generic 500 catch-all — bug 4
  * in this same round was specifically about not doing that.
  */
-async function assertEmployeeExists(ctx: RequestContext, employeeId: string): Promise<void> {
+export async function assertEmployeeExists(ctx: RequestContext, employeeId: string): Promise<void> {
   let exists: boolean;
   try {
     exists = await verifyEmployeeExists(ctx.tenantId, employeeId);
