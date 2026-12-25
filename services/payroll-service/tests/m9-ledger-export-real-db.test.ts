@@ -83,7 +83,7 @@ async function approveAndDisburse(w: World): Promise<void> {
   const a = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/approve`, headers: bearer(w.tenantId, CHECKER, ["super_admin"]), payload: { reason: "Reviewed the register" } });
   expect(a.statusCode).toBe(202);
   await memQueue.drain();
-  const d = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked" } });
+  const d = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked", paymentOutsideSystem: true } });
   expect(d.statusCode).toBe(202);
   await memQueue.drain();
 }
@@ -159,7 +159,7 @@ describe("export-only ledger mode (tenant without Finance)", () => {
     const denied = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, CHECKER, ["payroll_admin"]), payload: { reason: "disbursing what I approved" } });
     expect(denied.statusCode).toBe(403);
     expect(denied.json().code).toBe("MAKER_CHECKER_VIOLATION");
-    const ok = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked" } });
+    const ok = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked", paymentOutsideSystem: true } });
     await memQueue.drain();
     expect(ok.statusCode).toBe(202);
     expect(await eventsOf(w.tenantId, "payroll.run.disbursed")).toEqual([]);
@@ -465,7 +465,7 @@ const approveOnly = async (w: World) => {
   await memQueue.drain();
 };
 const disburseOnly = async (w: World) => {
-  const d = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked" } });
+  const d = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked", paymentOutsideSystem: true } });
   expect(d.statusCode).toBe(202);
   await memQueue.drain();
 };

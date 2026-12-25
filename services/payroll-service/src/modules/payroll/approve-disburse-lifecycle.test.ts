@@ -155,7 +155,11 @@ describe("payroll run approve/disburse lifecycle (REGRESSION: silent no-op)", ()
 
   it("disburse genuinely updates status to 'disbursed' and sets disbursed_at in the database", async () => {
     masterRows.current = new Map([[employeeId, { fullName: "Emp One", bankAccountNo: "123456789012", bankIfsc: "hdfc0001234" }]]);
-    await inTenant(() => disburseRun(superAdminCtx(disburserId), runId));
+    // UAT: a run with payable slips and no bank file / transfer cannot be disbursed (no payment artifact would exist) ...
+    await expect(inTenant(() => disburseRun(superAdminCtx(disburserId), runId))).rejects.toMatchObject({ status: 409, code: "NO_BANK_FILE_ISSUED" });
+    // ... unless the salary is stated to be paid outside the system, with a reason.
+    await expect(inTenant(() => disburseRun(superAdminCtx(disburserId), runId, undefined, true))).rejects.toMatchObject({ status: 422, code: "REASON_REQUIRED" });
+    await inTenant(() => disburseRun(superAdminCtx(disburserId), runId, "Paid by treasury cheque batch TC-2026-114 on 29 Jan", true));
     await drain();
 
     const row = await runWithTenant(tenantId, () => db.transaction((tx) => repo.findRunByIdTx(tx, runId)));

@@ -65,6 +65,15 @@ export const runActionBody = z.object({
 });
 export type RunActionBody = z.infer<typeof runActionBody>;
 
+/**
+ * PATCH /runs/:id/disburse. A run is disbursed only after its bank file / NACH / transfer ledger rows exist; the
+ * salary was paid by another channel (cheque, treasury, an earlier file) only with this explicit, reasoned override.
+ */
+export const disburseRunBody = runActionBody.extend({
+  paymentOutsideSystem: z.boolean().optional(),
+});
+export type DisburseRunBody = z.infer<typeof disburseRunBody>;
+
 /** UAT L2-N3 review: send back / stuck-run recovery -- the reason is mandatory. */
 export const runReasonBody = z.object({
   reason: z.string().trim().min(10).max(1000),

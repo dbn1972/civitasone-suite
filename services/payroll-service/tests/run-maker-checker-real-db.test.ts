@@ -193,7 +193,7 @@ describe("payroll run maker-checker (GAP-PAYROLL-DETAIL-02)", () => {
   it("disburse by a different person (here the creator) is accepted and lands: status disbursed, with the reason carried to the command", async () => {
     const res = await app.inject({
       method: "PATCH", url: `/v1/payroll/runs/${runId}/disburse`,
-      headers: bearer(MAKER, ["payroll_admin"]), payload: { reason: "Bank file checked against the register" },
+      headers: bearer(MAKER, ["payroll_admin"]), payload: { reason: "Bank file checked against the register", paymentOutsideSystem: true },
     });
     await memQueue.drain();
 

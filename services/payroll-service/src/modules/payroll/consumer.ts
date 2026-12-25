@@ -1358,7 +1358,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
   });
 
   queue.subscribe(COMMANDS.runDisburse, async (msg) => {
-    const p = msg.payload as { id: string; tenantId: string; reason?: string };
+    const p = msg.payload as { id: string; tenantId: string; reason?: string; paymentOutsideSystem?: boolean };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const run = await repo.findRunByIdForUpdateTx(tx, p.id);
@@ -1439,7 +1439,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         },
       });
       }
-      await audit(tx, msg, "disburse", "payroll_run", p.id, p.reason ? { reason: p.reason } : undefined);
+      await audit(tx, msg, "disburse", "payroll_run", p.id, p.reason || p.paymentOutsideSystem ? { ...(p.reason ? { reason: p.reason } : {}), ...(p.paymentOutsideSystem ? { paymentOutsideSystem: true } : {}) } : undefined);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "payroll_run", p.id));
   });

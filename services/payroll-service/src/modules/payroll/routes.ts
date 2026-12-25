@@ -5,7 +5,7 @@ import { listQuerySchema, acceptedResponseSchema } from "@civitasone/schemas/com
 import { PayrollRunDetailListSchema, PayrollRunFullDetailSchema, SalarySlipSummaryListSchema } from "@civitasone/schemas/web";
 import { sendValidated, sendAccepted } from "@civitasone/schemas/validate";
 import { resolveContext, requireRole, requirePermissionKey, HttpError } from "../../shared/context.js";
-import { createStructureBody, createRunBody, idParam, createDdoBody, createPensionerBody, listRunsQuery, runActionBody, runReasonBody, approveRunBody, runApprovalReviewResponse } from "./validators.js";
+import { createStructureBody, createRunBody, idParam, createDdoBody, createPensionerBody, listRunsQuery, runActionBody, disburseRunBody, runReasonBody, approveRunBody, runApprovalReviewResponse } from "./validators.js";
 import * as commands from "./commands.js";
 import { TaxConfigMissingError } from "../tax/config-check.js";
 import * as queries from "./queries.js";
@@ -185,9 +185,9 @@ export async function payrollRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, PAYROLL_ROLES);
     const { id } = idParam.parse(req.params);
-    const body = runActionBody.parse(req.body ?? {});
+    const body = disburseRunBody.parse(req.body ?? {});
     await requireRun(id, ctx.tenantId);
-    return sendAccepted(reply, acceptedResponseSchema, await commands.disburseRun(ctx, id, body.reason));
+    return sendAccepted(reply, acceptedResponseSchema, await commands.disburseRun(ctx, id, body.reason, body.paymentOutsideSystem === true));
   });
 
   app.patch("/v1/payroll/runs/:id/revert", async (req, reply) => {
