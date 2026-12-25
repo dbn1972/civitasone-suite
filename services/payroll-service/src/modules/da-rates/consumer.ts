@@ -5,13 +5,16 @@ import { markProcessed } from "../../shared/outbox.js";
 import { COMMANDS } from "../../topics.js";
 import { audit } from "../payroll/consumer.js";
 import type { CreateDaRateBody } from "./api.js";
-import { loadDaRates, lockDaRates, processedMonthsUsingRate } from "./rules.js";
+import { daRateCreateDenial, loadDaRates, lockDaRates, processedMonthsUsingRate } from "./rules.js";
 
 export function registerDaRateConsumers(queue: Queue): void {
   queue.subscribe(COMMANDS.daRateCreate, async (msg) => {
     const p = msg.payload as CreateDaRateBody & { id: string };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
+      await lockDaRates(tx, msg.tenantId, "exclusive");
+      const denial = await daRateCreateDenial(tx, msg.tenantId, p);
+      if (denial) throw new NonRetryableError(`${denial.code}: ${denial.message}`);
       const inserted = (await tx.execute(sql`
         INSERT INTO payroll.dearness_allowance_rates (id, tenant_id, effective_from, rate_bps, order_ref)
         VALUES (${p.id}::uuid, ${msg.tenantId}::uuid, ${p.effectiveFrom}::date, ${p.rateBps}, ${p.orderRef})

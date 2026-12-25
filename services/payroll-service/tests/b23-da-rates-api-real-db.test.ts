@@ -157,6 +157,33 @@ describe("DA rate admin API (real DB, NOBYPASSRLS)", () => {
     expect(blocked.json().message).toContain("2026-09");
   });
 
+  it("UAT: a back-dated rate (into processed months) and an unflagged decrease are refused; the override is accepted", async () => {
+    const t = randomUUID();
+    try {
+      expect((await post({ effectiveFrom: "2025-04-01", rateBps: 5500, orderRef: ORDER }, ["payroll_admin"], t)).statusCode).toBe(202);
+      await until(() => rates(t), (r) => r.length >= 1);
+      await q(sql`INSERT INTO payroll.payroll_runs (tenant_id, run_no, month, structure_id, status, created_by, updated_by)
+                  VALUES (${t}::uuid, 'PR-2025-09', '2025-09', ${randomUUID()}::uuid, 'approved', ${ADMIN}::uuid, ${ADMIN}::uuid)`, t);
+      // back-dated into the processed month 2025-09 (a mid-series date that re-prices it)
+      const back = await post({ effectiveFrom: "2025-07-01", rateBps: 5800, orderRef: ORDER }, ["payroll_admin"], t);
+      expect(back.statusCode).toBe(409);
+      expect(back.json().code).toBe("DA_RATE_BACKDATED");
+      expect(back.json().message).toContain("2025-09");
+      // after the last processed month: allowed; a decrease from 55% needs the override
+      const dec = await post({ effectiveFrom: "2025-10-01", rateBps: 5000, orderRef: ORDER }, ["payroll_admin"], t);
+      expect(dec.statusCode).toBe(422);
+      expect(dec.json().code).toBe("DA_RATE_DECREASE");
+      expect(await rates(t)).toHaveLength(1);
+      const ok = await post({ effectiveFrom: "2025-10-01", rateBps: 5000, orderRef: ORDER, allowDecrease: true }, ["payroll_admin"], t);
+      expect(ok.statusCode).toBe(202);
+      expect(await until(() => rates(t), (r) => r.length === 2)).toHaveLength(2);
+      expect((await post({ effectiveFrom: "2026-04-01", rateBps: 5600, orderRef: ORDER }, ["payroll_admin"], t)).statusCode).toBe(202);
+    } finally {
+      await q(sql`DELETE FROM payroll.payroll_runs WHERE tenant_id = ${t}::uuid`, t);
+      await q(sql`DELETE FROM payroll.dearness_allowance_rates WHERE tenant_id = ${t}::uuid`, t);
+    }
+  });
+
   it.each(["computed", "disbursed", "processing"])("a rate behind a %s run cannot be deleted", async (status) => {
     const t = randomUUID();
     try {
