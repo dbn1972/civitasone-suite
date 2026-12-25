@@ -56,6 +56,11 @@ const {
   };
 });
 
+// UAT D1/D2: the category lookup reads the engagement tables, which this mock-db suite does not model.
+vi.mock("../src/modules/employee/engagement-policy.js", async (orig) => ({
+  ...(await orig<typeof import("../src/modules/employee/engagement-policy.js")>()),
+  resolveEngagementCategoryTx: async () => "legacy",
+}));
 vi.mock("../src/shared/db.js", () => ({
   scopedRead: dbTransactionFn, db: { transaction: dbTransactionFn } }));
 vi.mock("../src/shared/outbox.js", () => ({

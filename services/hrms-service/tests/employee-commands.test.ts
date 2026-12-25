@@ -15,6 +15,11 @@ const { publishMock, putMock, invalidateMock, insertValuesMock, enqueueMock } = 
 
 // UAT F127: createEmployee now writes the employee-create audit event to the
 // outbox in the insert's transaction; capture it separately from the row insert.
+// UAT D1/D2: the category lookup reads the engagement tables, which this mock-db suite does not model.
+vi.mock("../src/modules/employee/engagement-policy.js", async (orig) => ({
+  ...(await orig<typeof import("../src/modules/employee/engagement-policy.js")>()),
+  resolveEngagementCategory: async () => "legacy",
+}));
 vi.mock("../src/shared/outbox.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   enqueue: (...a: any[]) => enqueueMock(...a),

@@ -7,7 +7,8 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { scopedRead } from "../../shared/db.js";
 import { cache } from "../../shared/infra.js";
 import { hrmsContractConfig, hrmsContracts } from "./schema.js";
-import { DomainError, daysUntilExpiry } from "./domain.js";
+import { DomainError, daysUntilExpiry, calculateDurationMonths } from "./domain.js";
+import { loadTypeRows, contractRulesFor } from "../employee/engagement-policy.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
 import * as employeeRepo from "../employee/repo.js";
@@ -147,8 +148,16 @@ export async function contractRoutes(app: FastifyInstance): Promise<void> {
     // Pre-check what the consumer would reject silently (NonRetryableError after a 202).
     const employee = await employeeRepo.findById(body.employeeId, ctx.tenantId);
     if (!employee) throw new HttpError(404, "EMPLOYEE_NOT_FOUND", "employee not found");
-    if (employee.employeeType !== "contract") {
-      throw new HttpError(422, "EMPLOYEE_NOT_CONTRACT_TYPE", `employee is type '${employee.employeeType}'; a contract can only be created for an employee of type 'contract'`);
+    // UAT D5/D6: legacy 'contract' AND canonical contractual staff (the 'contractual' category, or a tenant type mapped to it)
+    // are contract staff; the engagement catalogue's max contract duration (contractual = 60 months) is enforced here.
+    const { tenantTypes, canonical } = await loadTypeRows(ctx.tenantId);
+    const rules = contractRulesFor(employee.employeeType, tenantTypes, canonical);
+    if (!rules.eligible) {
+      throw new HttpError(422, "EMPLOYEE_NOT_CONTRACT_TYPE", `employee is type '${employee.employeeType}'; a contract can only be created for contractual staff (engagement category 'contractual', or legacy type 'contract')`);
+    }
+    const months = calculateDurationMonths(body.startDate, body.endDate);
+    if (rules.maxMonths != null && months > rules.maxMonths) {
+      throw new HttpError(422, "CONTRACT_EXCEEDS_MAX_DURATION", `contract runs ${months} months; the maximum for ${rules.category === "legacy" ? "contract" : rules.category} staff is ${rules.maxMonths} months`);
     }
     const existing = await repo.getActiveContractForEmployee(ctx.tenantId, body.employeeId);
     if (existing) throw new HttpError(409, "ACTIVE_CONTRACT_EXISTS", "an active contract already exists for this employee");

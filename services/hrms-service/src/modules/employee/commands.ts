@@ -11,13 +11,21 @@ import { scopedRead } from "../../shared/db.js";
 import { enqueue } from "../../shared/outbox.js";
 import { isUniqueViolation } from "../../shared/safe-error-log.js";
 import { hrmsEmployees } from "./schema.js";
-import { defaultPensionScheme } from "./pension-scheme.js";
+import { defaultPensionScheme, hireSchemeVerdict } from "./pension-scheme.js";
+import { resolveEngagementCategory } from "./engagement-policy.js";
 import { idempotentId } from "@civitasone/auth";
 import { syncEmployee } from "../../shared/global-search.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
 
 export async function createEmployee(ctx: RequestContext, body: CreateEmployeeBody): Promise<Accepted> {
+  // UAT D1/D2: pension scheme follows the engagement CATEGORY (a tenant-defined contractual type is EPF,
+  // not NPS), and an explicit scheme at hire is held to the same eligibility as a later scheme change.
+  const category = await resolveEngagementCategory(ctx.tenantId, body.employeeType ?? "permanent");
+  if (body.pensionScheme) {
+    const v = hireSchemeVerdict({ employeeType: body.employeeType ?? "permanent", category, dateOfJoining: body.dateOfJoining, scheme: body.pensionScheme });
+    if (!v.ok) throw new HttpError(422, v.code, `${body.pensionScheme} is not allowed for a ${body.employeeType ?? "permanent"} employee: ${v.reason}`);
+  }
   let photoKey: string | null = null;
   if (body.photoDataUrl) {
     const m = body.photoDataUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
@@ -56,7 +64,7 @@ export async function createEmployee(ctx: RequestContext, body: CreateEmployeeBo
         employeeType:   body.employeeType ?? "permanent",
         // UAT b18 D1: by rule (contract / PSU -> EPF, joined before 2004 -> GPF,
         // else NPS) unless chosen explicitly; was the column default NPS for all.
-        pensionScheme:  body.pensionScheme ?? defaultPensionScheme({ dateOfJoining: body.dateOfJoining, employeeType: body.employeeType ?? "permanent" }),
+        pensionScheme:  body.pensionScheme ?? defaultPensionScheme({ dateOfJoining: body.dateOfJoining, employeeType: body.employeeType ?? "permanent", category }),
         epfFirstJoinedOn:        body.epfFirstJoinedOn ?? null,
         epfVoluntaryJointOption: body.epfVoluntaryJointOption ?? false,
         epsMember:               body.epsMember ?? null,

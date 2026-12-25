@@ -8,7 +8,8 @@ import { HttpError } from "../../shared/context.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import { isExitedStatus } from "./status.js";
-import { defaultPensionScheme } from "./pension-scheme.js";
+import { defaultPensionScheme, hireSchemeVerdict } from "./pension-scheme.js";
+import { resolveEngagementCategoryTx } from "./engagement-policy.js";
 import { assertEligibleManager, isSameEmployeeId } from "./manager-eligibility.js";
 import { maskValue } from "../../shared/pii-mask.js";
 import { openSealed } from "../bulk-import/sensitive.js";
@@ -105,12 +106,18 @@ export function registerEmployeeConsumers(rawQueue: Queue): void {
             throw new CommandRefusal(code, {}, `${code}: a sealed identifier in this row cannot be opened`);
           }
         };
+        // UAT D1/D2: category-aware default + the same hire eligibility as the single-row create.
+        const typeCategory = await resolveEngagementCategoryTx(tx as never, p.tenantId, p.employeeType);
+        if (p.pensionScheme) {
+          const hv = hireSchemeVerdict({ employeeType: p.employeeType, category: typeCategory, dateOfJoining: p.dateOfJoining, scheme: p.pensionScheme });
+          if (!hv.ok) throw new CommandRefusal(IMPORT_FAILURE.INVALID_REFERENCE, {}, `${hv.code}: ${hv.reason}`);
+        }
         await repo.insertEmployee(tx, {
           id: p.id, tenantId: p.tenantId, employeeNo: p.employeeNo, fullName: p.fullName,
           departmentId: p.departmentId, designationId: p.designationId,
           dateOfJoining: p.dateOfJoining, employeeType: p.employeeType as "permanent",
           // UAT b18 D1: same hire rule as the single-row create (commands.ts).
-          pensionScheme: p.pensionScheme ?? defaultPensionScheme({ dateOfJoining: p.dateOfJoining, employeeType: p.employeeType }),
+          pensionScheme: p.pensionScheme ?? defaultPensionScheme({ dateOfJoining: p.dateOfJoining, employeeType: p.employeeType, category: typeCategory }),
           basicMinor: BigInt(p.basicMinor), currency: p.currency as "INR", status: "probation",
           dateOfBirth: p.dateOfBirth ?? null, gender: p.gender ?? null,
           // G6: bulk import seals PAN / bank / UAN for the queue; open them here, the column type seals them for storage.
