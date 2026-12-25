@@ -13,6 +13,7 @@ import { scopedRead } from "../../shared/db.js";
 import { sendAccepted } from "@civitasone/schemas/validate";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import * as loanCommands from "./loans-commands.js";
+import { computeEmiMinor } from "./loans-emi.js";
 import { pgSchema, uuid, varchar, integer, bigint, timestamp, text, date } from "drizzle-orm/pg-core";
 import { hrmsEmployees } from "./schema.js";
 import { resolveEmployeeForActor } from "./actor-link.js";
@@ -120,6 +121,7 @@ const hrmsLoans = employeeSchema.table("hrms_loans", {
   purpose: text("purpose"),
   status: varchar("status", { length: 16 }).notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  approvedBy: uuid("approved_by"),
   createdBy: uuid("created_by").notNull(),
   version: integer("version").notNull().default(1),
 });
@@ -152,7 +154,8 @@ const createLoanBody = z.object({
   employeeId: z.string().uuid(),
   loanType: z.enum(LOAN_TYPES),
   sanctionedAmountMinor: z.number().int().positive(),
-  interestRateBps: z.number().int().nonnegative().default(0),
+  // <= 100% p.a.: keeps (1+r)^n finite for the 360-month tenure cap.
+  interestRateBps: z.number().int().nonnegative().max(10000).default(0),
   totalEmis: z.number().int().positive().max(360),
   sanctionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   firstEmiDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -233,8 +236,47 @@ export async function loansRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, HR_ROLES);
     const body = createLoanBody.parse(req.body);
-    const emi = Math.ceil(body.sanctionedAmountMinor / body.totalEmis);
+    // Reducing-balance EMI incl. interest (was principal/tenure, ignoring the rate).
+    const emi = computeEmiMinor(body.sanctionedAmountMinor, body.interestRateBps, body.totalEmis);
     return sendAccepted(reply, acceptedResponseSchema, await loanCommands.createLoan(ctx, { ...body, emiMinor: emi }));
+  });
+
+  // Loan maker-checker, copied from PATCH /salary-advances/:id/approve: the
+  // creator may not approve their own loan, and only a "pending" loan can be
+  // approved. Disbursal (below) then needs the loan to be "approved".
+  app.patch("/v1/hrms/loans/:id/approve", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, HR_ROLES);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const loan = (await scopedRead((tx) => tx.select({ id: hrmsLoans.id, status: hrmsLoans.status, createdBy: hrmsLoans.createdBy })
+      .from(hrmsLoans).where(and(eq(hrmsLoans.id, id), eq(hrmsLoans.tenantId, ctx.tenantId))).limit(1)))[0];
+    if (!loan) throw new HttpError(404, "NOT_FOUND", "loan not found");
+    if (loan.status !== "pending") {
+      throw new HttpError(409, "LOAN_NOT_PENDING", `loan ${id} is "${loan.status}", only a pending loan can be approved`);
+    }
+    if (loan.createdBy === ctx.actorId) {
+      throw new HttpError(403, "FORBIDDEN", "you may not approve a loan you created yourself");
+    }
+    return sendAccepted(reply, acceptedResponseSchema, await loanCommands.approveLoan(ctx, id));
+  });
+
+  // Disburse: approved -> active. Refuses anything not yet approved (so a
+  // creator can no longer self-grant), and the creator may not disburse
+  // their own loan either.
+  app.patch("/v1/hrms/loans/:id/disburse", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, HR_ROLES);
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const loan = (await scopedRead((tx) => tx.select({ id: hrmsLoans.id, status: hrmsLoans.status, createdBy: hrmsLoans.createdBy })
+      .from(hrmsLoans).where(and(eq(hrmsLoans.id, id), eq(hrmsLoans.tenantId, ctx.tenantId))).limit(1)))[0];
+    if (!loan) throw new HttpError(404, "NOT_FOUND", "loan not found");
+    if (loan.status !== "approved") {
+      throw new HttpError(409, "LOAN_NOT_APPROVED", `loan ${id} is "${loan.status}": it must be approved by a second actor before disbursal`);
+    }
+    if (loan.createdBy === ctx.actorId) {
+      throw new HttpError(403, "SELF_DISBURSE_FORBIDDEN", "you may not disburse a loan you created yourself");
+    }
+    return sendAccepted(reply, acceptedResponseSchema, await loanCommands.disburseLoan(ctx, id));
   });
 
   // Record EMI payment (called by payroll after deduction)

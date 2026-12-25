@@ -16,6 +16,10 @@ async function pub(ctx: RequestContext, type: string, id: string, payload: Recor
 
 export const createLoan = (ctx: RequestContext, body: Record<string, unknown>) =>
   pub(ctx, COMMANDS.loanCreate, randomUUID(), body);
+export const approveLoan = (ctx: RequestContext, id: string) =>
+  pub(ctx, COMMANDS.loanApprove, id, {});
+export const disburseLoan = (ctx: RequestContext, id: string) =>
+  pub(ctx, COMMANDS.loanDisburse, id, {});
 export const recordEmiPaid = (ctx: RequestContext, id: string) =>
   pub(ctx, COMMANDS.loanEmiPaid, id, {});
 export const createAdvance = (ctx: RequestContext, body: Record<string, unknown>) =>

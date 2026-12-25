@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { markProcessed, enqueue } from "../../shared/outbox.js";
 import { COMMANDS } from "../../topics.js";
+import { buildLoanSchedule } from "./loans-emi.js";
 import { pgSchema, uuid, varchar, integer, bigint, timestamp, text, date } from "drizzle-orm/pg-core";
 
 const log = pino({ name: "hrms-loans-consumer", serializers: SAFE_LOG_SERIALIZERS });
@@ -28,6 +29,7 @@ const hrmsLoans = employeeSchema.table("hrms_loans", {
   purpose: text("purpose"),
   status: varchar("status", { length: 16 }).notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  approvedBy: uuid("approved_by"),
   createdBy: uuid("created_by").notNull(),
   version: integer("version").notNull().default(1),
 });
@@ -78,13 +80,49 @@ export function registerLoanConsumers(q: Queue): void {
       await tx.insert(hrmsLoans).values({
         id: p.id, tenantId: p.tenantId, employeeId: p.employeeId, loanType: p.loanType,
         sanctionedAmountMinor: BigInt(p.sanctionedAmountMinor),
-        disbursedAmountMinor: BigInt(p.sanctionedAmountMinor),
-        outstandingMinor: BigInt(p.sanctionedAmountMinor),
+        // Maker-checker: a new loan is only a request. Nothing is disbursed
+        // (and nothing is outstanding) until a second actor approves it and
+        // it is then explicitly disbursed (loanApprove / loanDisburse below).
+        disbursedAmountMinor: 0n,
+        outstandingMinor: 0n,
         interestRateBps: p.interestRateBps, emiMinor: BigInt(p.emiMinor),
         totalEmis: p.totalEmis, emisPaid: 0, sanctionDate: p.sanctionDate,
         firstEmiDate: p.firstEmiDate ?? null, purpose: p.purpose ?? null,
-        status: "active", createdBy: msg.actorId,
+        status: "pending", createdBy: msg.actorId,
       });
+    });
+  });
+  // pending -> approved. Status-guarded atomically in the UPDATE (the route's
+  // pre-check is only a fast-fail); same shape as salaryAdvanceApprove below.
+  q.subscribe(COMMANDS.loanApprove, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const updated = await tx.update(hrmsLoans).set({ status: "approved", approvedBy: msg.actorId })
+        .where(and(eq(hrmsLoans.id, p.id), eq(hrmsLoans.tenantId, p.tenantId), eq(hrmsLoans.status, "pending")))
+        .returning({ id: hrmsLoans.id });
+      if (!updated[0]) log.warn({ loanId: p.id, messageId: msg.messageId }, "loan not pending before async approve");
+    });
+  });
+  // approved -> active. Only an approved loan can be disbursed; the amount
+  // outstanding is the total repayable (principal + interest) so that EMI
+  // recoveries reconcile to zero on the final instalment.
+  q.subscribe(COMMANDS.loanDisburse, async (msg) => {
+    const p = msg.payload as { id: string; tenantId: string };
+    await db.transaction(async (tx) => {
+      if (!(await markProcessed(tx, msg.messageId))) return;
+      const [loan] = await tx.select().from(hrmsLoans).where(and(eq(hrmsLoans.id, p.id), eq(hrmsLoans.tenantId, p.tenantId), eq(hrmsLoans.status, "approved")));
+      if (!loan) {
+        log.warn({ loanId: p.id, messageId: msg.messageId }, "loan not approved before async disburse");
+        return;
+      }
+      const sched = buildLoanSchedule(Number(loan.sanctionedAmountMinor), loan.interestRateBps, loan.totalEmis);
+      await tx.update(hrmsLoans).set({
+        status: "active",
+        disbursedAmountMinor: loan.sanctionedAmountMinor,
+        outstandingMinor: BigInt(sched.totalPayableMinor),
+        emiMinor: BigInt(sched.emiMinor),
+      }).where(and(eq(hrmsLoans.id, p.id), eq(hrmsLoans.tenantId, p.tenantId), eq(hrmsLoans.status, "approved")));
     });
   });
   q.subscribe(COMMANDS.loanEmiPaid, async (msg) => {
@@ -93,8 +131,10 @@ export function registerLoanConsumers(q: Queue): void {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const [loan] = await tx.select().from(hrmsLoans).where(and(eq(hrmsLoans.id, p.id), eq(hrmsLoans.tenantId, p.tenantId)));
       if (!loan) return;
-      const newOutstanding = loan.outstandingMinor - loan.emiMinor;
       const newPaid = loan.emisPaid + 1;
+      // The final instalment clears the remaining balance (absorbs the
+      // rounding remainder of the reducing-balance schedule).
+      const newOutstanding = newPaid >= loan.totalEmis ? 0n : loan.outstandingMinor - loan.emiMinor;
       const newStatus = newOutstanding <= 0n ? "completed" : "active";
       // Status-guard fix: this UPDATE's WHERE clause used to check only
       // `id` (not even tenantId) -- a payment could be recorded against a
