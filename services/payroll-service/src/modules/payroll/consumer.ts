@@ -20,7 +20,7 @@ import { lopDeductionMinor, proratedPayMinor } from "../integration/lop-math.js"
 import { servicePeriodInMonth, structureEarningsMinor } from "./service-period.js";
 import * as statutoryRepo from "../statutory/repo.js";
 import { sql } from "drizzle-orm";
-import { computeSlip, computePension, assertRunStatusTransition, runActionDenial, runAcceptsComputation, stuckRunHours, DomainError, govtHraMinor, deputationAllowanceMinor, roundRupee, isPayrollEligible, resolveStatutoryConfig, DEFAULT_STATUTORY_CONFIG, unexcludedZeroBasicSlips, slipsCarryArrears, unrecordedFyMonthList, pensionAnnualGrossEstimateMinor, arrearsReviewOf, unacknowledgedArrears, invalidZeroBasicExclusions, arrearsReviewMessage, ARREARS_REVIEW_REQUIRED, INVALID_ZERO_BASIC_EXCLUSION, DEFAULT_ARREARS_REVIEW_THRESHOLD_BPS, s192MonthlyTds, tdsCapForMonthMinor, effectiveDeductionShareBps, presumptionBoundaryMonth, splitUnrecordedMonths, nextMonthOf, tdsReviewOf, unacknowledgedTds, unacknowledgedTdsCode, unacknowledgedTdsMessage, type TdsAcknowledgement, nonPositiveNetSlipsOf, unacknowledgedNonPositiveNet, nonPositiveNetMessage, NET_PAY_NON_POSITIVE, type NetPayAcknowledgement, DEFAULT_MAX_DEDUCTION_SHARE_BPS, type ArrearsAcknowledgement, zeroBasicSlipsOf, zeroBasicSlipsMessage, ZERO_BASIC_SLIPS, type ZeroBasicExclusion, type PensionScheme, type CityClass, type RawComponent, type SlipResult, type EarningsOverride, type StatutoryConfig, type StatutoryConfigRow, type SlipPayProfile, epfEmployerCharges, upsPoolShareMinor, epsEligibility, EPS_WAGE_CEILING_MINOR, EPS_ELIGIBILITY_UNRECORDED, type EpsMembershipFacts, type EpsUnrecordedPolicy } from "./domain.js";
+import { computeSlip, computePension, assertRunStatusTransition, runActionDenial, runAcceptsComputation, stuckRunHours, DomainError, govtHraMinor, deputationAllowanceMinor, roundRupee, isPayrollEligible, resolveStatutoryConfig, DEFAULT_STATUTORY_CONFIG, unexcludedZeroBasicSlips, slipsCarryArrears, unrecordedFyMonthList, pensionAnnualGrossEstimateMinor, arrearsReviewOf, unacknowledgedArrears, invalidZeroBasicExclusions, arrearsReviewMessage, ARREARS_REVIEW_REQUIRED, INVALID_ZERO_BASIC_EXCLUSION, DEFAULT_ARREARS_REVIEW_THRESHOLD_BPS, s192MonthlyTds, offCycleTdsMinor, tdsCapForMonthMinor, effectiveDeductionShareBps, presumptionBoundaryMonth, splitUnrecordedMonths, nextMonthOf, tdsReviewOf, unacknowledgedTds, unacknowledgedTdsCode, unacknowledgedTdsMessage, type TdsAcknowledgement, nonPositiveNetSlipsOf, unacknowledgedNonPositiveNet, nonPositiveNetMessage, NET_PAY_NON_POSITIVE, type NetPayAcknowledgement, DEFAULT_MAX_DEDUCTION_SHARE_BPS, type ArrearsAcknowledgement, zeroBasicSlipsOf, zeroBasicSlipsMessage, ZERO_BASIC_SLIPS, type ZeroBasicExclusion, type PensionScheme, type CityClass, type RawComponent, type SlipResult, type EarningsOverride, type StatutoryConfig, type StatutoryConfigRow, type SlipPayProfile, epfEmployerCharges, upsPoolShareMinor, epsEligibility, EPS_WAGE_CEILING_MINOR, EPS_ELIGIBILITY_UNRECORDED, type EpsMembershipFacts, type EpsUnrecordedPolicy } from "./domain.js";
 import { runApprovedPayload, runDisbursedPayload, istDateOf } from "./run-approved-payload.js";
 import { resolveLedgerMode } from "../ledger-export/mode.js";
 import { accrualJournalLines, settlementJournalLines, voucherNo as journalVoucherNo, payMonthEndDate, type JournalLine } from "../ledger-export/journal.js";
@@ -1122,7 +1122,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         const dup = (await tx.execute(sql`
           SELECT 1 FROM payroll.payroll_runs
           WHERE tenant_id = ${p.tenantId}::uuid AND month = ${p.month}
-            AND status <> 'failed' AND run_type = 'regular'
+            AND status NOT IN ('failed', 'cancelled') AND run_type = 'regular'
             AND COALESCE(ddo_code, '__ALL__') = ${ddoCode ?? "__ALL__"}
             AND pay_group_id IS NULL
           LIMIT 1
@@ -1358,7 +1358,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
   });
 
   queue.subscribe(COMMANDS.runDisburse, async (msg) => {
-    const p = msg.payload as { id: string; tenantId: string; reason?: string };
+    const p = msg.payload as { id: string; tenantId: string; reason?: string; paymentOutsideSystem?: boolean };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const run = await repo.findRunByIdForUpdateTx(tx, p.id);
@@ -1439,7 +1439,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         },
       });
       }
-      await audit(tx, msg, "disburse", "payroll_run", p.id, p.reason ? { reason: p.reason } : undefined);
+      await audit(tx, msg, "disburse", "payroll_run", p.id, p.reason || p.paymentOutsideSystem ? { ...(p.reason ? { reason: p.reason } : {}), ...(p.paymentOutsideSystem ? { paymentOutsideSystem: true } : {}) } : undefined);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "payroll_run", p.id));
   });
@@ -2050,7 +2050,7 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
     });
   });
 
-  // Off-cycle process: consumer is the single source of truth for the 30% flat-tax split.
+  // Off-cycle process: consumer is the single source of truth for the TDS (marginal s.192) / net split.
   queue.subscribe(COMMANDS.offCycleProcess, async (msg) => {
     const p = msg.payload as { id: string; tenantId: string; reason?: string };
     await db.transaction(async (tx) => {
@@ -2059,10 +2059,10 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
       // draft-only guards under a row lock, so a replayed or racing command
       // can never process a run twice or let its creator process it.
       const runRows = (await tx.execute(sql`
-        SELECT status, created_by FROM payroll.off_cycle_runs
+        SELECT status, created_by, period FROM payroll.off_cycle_runs
         WHERE id = ${p.id}::uuid AND tenant_id = ${p.tenantId}::uuid
         FOR UPDATE
-      `)) as unknown as Array<{ status: string; created_by: string }>;
+      `)) as unknown as Array<{ status: string; created_by: string; period: string }>;
       const run = runRows[0];
       if (!run || run.status !== "draft" || run.created_by === msg.actorId) return;
       const items = (await tx.execute(sql`
@@ -2070,9 +2070,24 @@ export function registerPayrollConsumers(rawQueue: Queue): void {
         WHERE off_cycle_run_id = ${p.id}::uuid AND tenant_id = ${p.tenantId}::uuid
       `)) as unknown as Array<{ id: string; employee_id: string; amount_minor: string }>;
       let totalTax = 0n; let totalNet = 0n;
+      // UAT: TDS is the employee's marginal s.192 tax on the payment (same slab /
+      // regime / std-deduction engine as the regular run), not a flat 30%.
+      const period = run.period && /^\d{4}-\d{2}$/.test(run.period) ? run.period : new Date().toISOString().slice(0, 7);
+      const ocFyStart = Number(period.slice(5, 7)) >= 4 ? Number(period.slice(0, 4)) : Number(period.slice(0, 4)) - 1;
+      const ocFyStr = `${ocFyStart}-${String((ocFyStart + 1) % 100).padStart(2, "0")}`;
+      const ocIds = [...new Set(items.map((it) => it.employee_id))];
+      const ocDecl = await resolveDeclarationsTx(tx as unknown as typeof db, p.tenantId, ocIds, ocFyStr, `${period}-01`);
+      const ocPaid = await resolveFyPaidToDateTx(tx as unknown as typeof db, p.tenantId, ocIds, ocFyStart, nextMonthOf(period));
+      const ocMonthIdx = (Number(period.slice(5, 7)) - 4 + 12) % 12;
       for (const item of items) {
         const amt = BigInt(item.amount_minor);
-        const tax = (amt * 30n) / 100n;
+        const paid = ocPaid.get(item.employee_id) ?? { grossMinor: 0n, months: 0, recordedMonths: [] as string[] };
+        const tax = offCycleTdsMinor({
+          amountMinor: amt, regime: ocDecl.get(item.employee_id)?.regime ?? "new", fyStartYear: ocFyStart, tenantId: p.tenantId,
+          paidGrossMinor: paid.grossMinor, paidMonths: paid.months,
+          // months after the period, plus the period itself when its regular pay is not yet recorded
+          monthsRemaining: 11 - ocMonthIdx + (paid.recordedMonths.includes(period) ? 0 : 1),
+        });
         const net = amt - tax;
         totalTax += tax; totalNet += net;
         await tx.execute(sql`
@@ -2476,6 +2491,7 @@ async function processPayrollRun(
     // afford. See PR description for the full per-site batching analysis.
     // UAT L2-N5: only employees in service on at least one day of the period.
     const notInService: Array<{ employee: string; reason: string }> = [];
+    const gateExcluded: Array<{ employee: string; reason: string }> = [];
     const runEmployees = input.employees.filter((emp) => {
       if (p.departmentId && emp.departmentId !== p.departmentId) return false;
       // Multi-DDO: only pay employees whose department belongs to this run's DDO.
@@ -2485,7 +2501,14 @@ async function processPayrollRun(
       // DIC engagement gate: consultants (invoice/194J), third-party (agency/194C)
       // and apprentices (stipend) are NOT paid through the salary run — their pay
       // is handled by their own flows. Skip like the department/DDO filters above.
-      if (!isPayrollEligible(emp as { paymentRoute?: string; eligibleForPayroll?: boolean })) return false;
+      if (!isPayrollEligible(emp as { paymentRoute?: string; eligibleForPayroll?: boolean })) {
+        // UAT: an employee in the run's scope left out by the engagement gate was dropped with no trace.
+        const e = emp as { paymentRoute?: string | null; eligibleForPayroll?: boolean | null };
+        if (!groupMembers || groupMembers.has(emp.id)) {
+          gateExcluded.push({ employee: emp.employeeNo ?? emp.id, reason: e.eligibleForPayroll === false ? "not_eligible_for_payroll" : `payment_route_${String(e.paymentRoute ?? "").toLowerCase() || "unknown"}` });
+        }
+        return false;
+      }
       // UAT L2-N5: joined after the period end, or left before its start: not
       // in this run at all (no slip, no claim). Was paid a slip whose whole
       // month was recovered as LOP on Basic + DA only, HRA still paid.
@@ -2497,6 +2520,27 @@ async function processPayrollRun(
       return true;
     });
     const runEmployeeIds = runEmployees.map((emp) => emp.id);
+    // UAT: surface every exclusion of an in-scope employee instead of leaving them out silently --
+    // (a) held back by the engagement-policy gate, (b) a pay-group member the HRMS feed did not return at all
+    // (inactive / wrong status / feed filtered them), so a bankable employee missing from a run is explained.
+    if (gateExcluded.length > 0) {
+      await audit(tx, msg, "warning", "payroll_run", p.id, {
+        code: "EMPLOYEES_EXCLUDED_BY_PAYMENT_ROUTE",
+        message: `${gateExcluded.length} employee(s) in the run's scope are paid outside the salary payroll (payment route / not eligible for payroll) and are not in this run`,
+        count: gateExcluded.length, employees: gateExcluded.slice(0, 200),
+      });
+    }
+    if (groupMembers) {
+      const fed = new Set(input.employees.map((e) => e.id));
+      const missing = [...groupMembers].filter((id) => !fed.has(id));
+      if (missing.length > 0) {
+        await audit(tx, msg, "warning", "payroll_run", p.id, {
+          code: "GROUP_MEMBERS_MISSING_FROM_HRMS_FEED",
+          message: `${missing.length} pay-group member(s) were not returned by HRMS for this run (inactive, or filtered out there) and are not in this run`,
+          count: missing.length, employeeIds: missing.slice(0, 200),
+        });
+      }
+    }
     if (notInService.length > 0) {
       await audit(tx, msg, "warning", "payroll_run", p.id, {
         code: "EMPLOYEES_NOT_IN_SERVICE",
@@ -3765,12 +3809,12 @@ async function recordDuplicateRunNo(
 // the same "create" audit event synchronously, from its own transaction,
 // for a regular run — see that function's doc comment.
 /** M9: store one stage of the run's export journal and audit it (the audit row is only written when a journal was actually added). */
-async function storeAndAuditJournal(
+export async function storeAndAuditJournal(
   tx: Parameters<typeof enqueue>[0],
   msg: { tenantId: string; actorId: string; correlationId: string },
-  j: { runId: string; month: string; stage: "accrual" | "disbursement"; postingDate: string; lines: JournalLine[] },
+  j: { runId: string; month: string; stage: "accrual" | "disbursement" | "reversal"; postingDate: string; lines: JournalLine[]; voucherSuffix?: string },
 ): Promise<void> {
-  const voucherNo = journalVoucherNo(j.stage, { id: j.runId, month: j.month });
+  const voucherNo = journalVoucherNo(j.stage, { id: j.runId, month: j.month }, j.voucherSuffix);
   const stored = await storeJournalTx(tx as never, {
     tenantId: msg.tenantId, actorId: msg.actorId, runId: j.runId, stage: j.stage, voucherNo, postingDate: j.postingDate, month: j.month, lines: j.lines,
   });

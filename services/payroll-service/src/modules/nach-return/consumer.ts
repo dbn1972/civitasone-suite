@@ -9,7 +9,10 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import { nachReturnFiles, nachReturnRecords } from "./schema.js";
 import { applyNachReturnToTransfers } from "../disbursement-transfers/ledger.js";
 import { runLedgerModeTx } from "../ledger-export/mode.js";
-import { markSlipsPaidFromSettledTransfersTx } from "../ledger-export/repo.js";
+import { markSlipsPaidFromSettledTransfersTx, markSlipsUnpaidForEmployeesTx } from "../ledger-export/repo.js";
+import { reversalJournalLines } from "../ledger-export/journal.js";
+import { findRunByIdForUpdateTx } from "../payroll/repo.js";
+import { storeAndAuditJournal } from "../payroll/consumer.js";
 
 const AUDIT_TOPIC = "audit.event.record";
 
@@ -107,6 +110,47 @@ export function registerNachReturnConsumers(queue: Queue): void {
             },
           });
         }
+      }
+
+      // UAT: a payment the bank returned / failed did not land, yet the run's settlement journal (Dr net payable / Cr bank for the
+      // whole net) and the slip's 'paid' stay as they were. Reverse the settlement for the returned money (Dr bank / Cr net payable),
+      // and move the affected slips out of 'paid' (back to approved: payment outstanding) until a re-issue is credited.
+      // Gate on the run being disbursed: the settlement journal is only posted at disburse, so a return against a run that
+      // has not been disbursed has nothing to reverse. Park it for review instead of posting an orphan reversal.
+      const returnRun = ledger.returnedLines.length > 0 ? await findRunByIdForUpdateTx(tx, payload.runId, msg.tenantId) : null;
+      if (ledger.returnedLines.length > 0 && returnRun?.status !== "disbursed") {
+        await enqueue(tx, {
+          topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: {
+            service: "payroll", action: "settlement_reversal_skipped_run_not_disbursed", resourceType: "payroll_run", resourceId: payload.runId, outcome: "failure",
+            detail: { runStatus: returnRun?.status ?? null, returnedLines: ledger.returnedLines.length, fileReference: payload.fileReference ?? null, requiresReview: true },
+          },
+        });
+      } else if (ledger.returnedLines.length > 0) {
+        const returnedMinor = ledger.returnedLines.reduce((a, l) => a + BigInt(l.amountMinor), 0n);
+        const employeeIds = [...new Set(ledger.returnedLines.map((l) => l.employeeId))];
+        const unpaid = await markSlipsUnpaidForEmployeesTx(tx, { tenantId: msg.tenantId, runId: payload.runId, actorId: msg.actorId, employeeIds });
+        const run = returnRun;
+        const ledgerMode = await runLedgerModeTx(tx, payload.runId);
+        if (run) {
+          const lines = reversalJournalLines(returnedMinor);
+          const postingDate = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+          const suffix = (payload.fileHash ?? msg.messageId).replace(/-/g, "");
+          if (ledgerMode === "export") {
+            await storeAndAuditJournal(tx, msg, { runId: payload.runId, month: run.month, stage: "reversal", postingDate, lines, voucherSuffix: suffix });
+          }
+          // Finance mode: finance-service posts the settlement from payroll.run.disbursed. No reversal event is emitted yet (its
+          // finance consumer is a follow-up, to ship together); the audit below carries requiresReview so the reversal is done manually.
+        }
+        await enqueue(tx, {
+          topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
+          tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+          payload: {
+            service: "payroll", action: "settlement_reversed_for_returned_payments", resourceType: "payroll_run", resourceId: payload.runId, outcome: "success",
+            detail: { returnedMinor: returnedMinor.toString(), returnedLines: ledger.returnedLines.length, slipsMovedOutOfPaid: unpaid.length, fileReference: payload.fileReference ?? null, requiresReview: true, reversalPosted: ledgerMode === "export", manualReversalRequired: ledgerMode !== "export" },
+          },
+        });
       }
 
       // Emit nach_return.processed event

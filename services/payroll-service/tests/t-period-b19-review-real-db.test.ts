@@ -20,7 +20,7 @@ import { drainAllQueues } from "../../../vitest.drain";
 
 vi.mock("../src/shared/hrms-client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/shared/hrms-client.js")>();
-  return { ...actual, fetchPayrollInput: vi.fn(), fetchEmployeeSummaries: vi.fn(async () => new Map()) };
+  return { ...actual, fetchPayrollInput: vi.fn(), fetchEmployeeSummaries: vi.fn(async () => new Map()), verifyEmployeeExists: vi.fn(async (_t: string, id: string) => id !== "00000000-0000-4000-8000-00000000dead") };
 });
 import { fetchPayrollInput } from "../src/shared/hrms-client.js";
 import { buildApp } from "../src/app.js";
@@ -106,6 +106,11 @@ afterAll(async () => {
 
 describe("PR #2459 review B1: opening YTD API (maker-checker)", () => {
   it("an officer enters TP-EMP-02 pre-go-live opening (Apr-Dec + Feb paid elsewhere); the maker cannot approve; another admin can", async () => {
+    // UAT: TDS above the salary it came out of, and an employee that does not exist in the tenant, are refused.
+    const overTds = await app.inject({ method: "POST", url: "/v1/payroll/opening-ytd", headers: hdr(MAKER, ["payroll_officer"]), payload: { employeeId: E2, fy: "2026-27", source: "pre_go_live", months: 3, salaryMinor: "10000000", tdsMinor: "10000001", note: "TDS above salary must be refused" } });
+    expect(overTds.statusCode).toBe(400);
+    const ghost = await app.inject({ method: "POST", url: "/v1/payroll/opening-ytd", headers: hdr(MAKER, ["payroll_officer"]), payload: { employeeId: "00000000-0000-4000-8000-00000000dead", fy: "2026-27", source: "pre_go_live", months: 3, salaryMinor: "10000000", tdsMinor: "100000", note: "no such employee in this tenant" } });
+    expect(ghost.statusCode).toBe(404);
     const bad = await app.inject({ method: "POST", url: "/v1/payroll/opening-ytd", headers: hdr(MAKER, ["payroll_officer"]), payload: { employeeId: E2, fy: "2026-27", source: "pre_go_live", months: 0, salaryMinor: "1", tdsMinor: "0", note: "missing months" } });
     expect(bad.statusCode).toBe(400);
     const res = await app.inject({ method: "POST", url: "/v1/payroll/opening-ytd", headers: hdr(MAKER, ["payroll_officer"]), payload: {

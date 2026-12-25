@@ -204,6 +204,11 @@ export function isStuckRun(status: string, updatedAt: Date | string | null | und
   return runActionDenial("failStuck", status, { updatedAt: at, now, hours: stuckRunHours() }) === null;
 }
 
+/** Paise as a JSON number; beyond 2^53 the nearest double (the *Minor strings next to it stay exact and authoritative). */
+function paiseNumber(v: bigint): number {
+  try { return minorToWireNumber(v); } catch { return Number(v); }
+}
+
 export async function getRunDetail(id: string, tenantId: string) {
   const run = await getRun(id, tenantId);
   if (!run) return null;
@@ -247,9 +252,8 @@ export async function getRunDetail(id: string, tenantId: string) {
     // offers that action only then. The fail-stuck route re-checks it.
     stuck: isStuckRun(run.status, run.updatedAt),
     // The rupee fields on each slip below (gross/deductions/net) are the legacy
-    // wire shape: RUPEES (/100 of the minor-unit column), consistent with the
-    // sibling run-level grossAmount/netAmount/deductions above (BUG-2 fixed an
-    // earlier raw-paise mismatch). The web tier no longer renders them: the run
+    // wire shape (now paise, see below; the run-level grossAmount/netAmount/
+    // deductions above remain rupees under their own distinct keys). The web tier no longer renders them: the run
     // detail table reads the integer-paise strings (grossMinor / deductionsMinor /
     // netMinor, GAP-PAYROLL-HOME-01) and formats them with formatMoney. They stay
     // on the wire, unchanged, for older clients.
@@ -260,9 +264,12 @@ export async function getRunDetail(id: string, tenantId: string) {
       id: s.id,
       employeeId: s.employeeId,
       employeeName: empNames.get(s.employeeId)?.fullName ?? s.employeeNo,
-      gross: minorToRupees(s.grossMinor),
-      deductions: minorToRupees(s.totalDeductionsMinor),
-      net: minorToRupees(s.netPayMinor),
+      // UAT 100x fix: these keys are PAISE (minor units) -- the same unit /salary-slips and /slips/:id
+      // return under the same names. They were rupees here only (a 100x trap for any consumer reusing a
+      // slip model across endpoints). Run-level grossAmount/netAmount/deductions keep rupees (distinct keys).
+      gross: paiseNumber(s.grossMinor),
+      deductions: paiseNumber(s.totalDeductionsMinor),
+      net: paiseNumber(s.netPayMinor),
       // GAP-PAYROLL-HOME-01: the authoritative integer-paise values (bigint
       // strings) next to the rupee numbers above, so the run-detail table
       // renders with formatMoney instead of re-deriving paise from a float.
@@ -274,6 +281,11 @@ export async function getRunDetail(id: string, tenantId: string) {
       issues: readiness.get(s.employeeId) ?? [],
     })),
     suspendedEmployees,
+    // UAT: a disbursed run is shown "paid", but a NACH-returned payment moves its slip back out of 'paid'.
+    // paymentOutstandingCount = slips of the disbursed run still awaiting (or returned from) payment, so the
+    // run is only fully paid when it reaches 0. Additive.
+    paymentOutstandingCount: run.status === "disbursed" ? runSlips.filter((s) => s.status !== "paid" && s.status !== "exception" && s.status !== "excluded").length : 0,
+    fullyPaid: run.status === "disbursed" && runSlips.every((s) => s.status === "paid" || s.status === "exception" || s.status === "excluded"),
   };
 }
 

@@ -951,6 +951,30 @@ export function s192MonthlyTds(i: {
 }
 
 /**
+ * UAT: TDS on an off-cycle payment (bonus / incentive / ad-hoc). s.192 taxes it
+ * at the employee's marginal rate: the tax on the projected annual income WITH
+ * the payment less the tax on it WITHOUT -- the same slab / std-deduction /
+ * 87A / cess computation as the regular run (annualTaxFromTaxableMinor), never a
+ * flat percentage. Projected annual = salary paid so far this FY + the regular
+ * monthly gross over the months still to come (paid is averaged over the
+ * months recorded). Whole rupees (s.288B), never more than the payment. Pure.
+ */
+export function offCycleTdsMinor(i: {
+  amountMinor: bigint; regime: Regime; fyStartYear: number; tenantId: string;
+  paidGrossMinor: bigint; paidMonths: number; monthsRemaining: number;
+}): bigint {
+  if (i.amountMinor <= 0n) return 0n;
+  const avg = i.paidMonths > 0 ? i.paidGrossMinor / BigInt(i.paidMonths) : 0n;
+  const annual = (i.paidGrossMinor > 0n ? i.paidGrossMinor : 0n) + avg * BigInt(Math.max(0, Math.trunc(i.monthsRemaining)));
+  const stdDed = BigInt(stdDeduction(i.regime, i.fyStartYear, i.tenantId)) * 100n;
+  const taxable = annual > stdDed ? annual - stdDed : 0n;
+  const base = annualTaxFromTaxableMinor(taxable, i.regime, i.fyStartYear, i.tenantId);
+  const withPay = annualTaxFromTaxableMinor(taxable + i.amountMinor, i.regime, i.fyStartYear, i.tenantId);
+  const tax = roundRupee(withPay > base ? withPay - base : 0n);
+  return tax > i.amountMinor ? i.amountMinor : tax;
+}
+
+/**
  * UAT T-PERIOD D-02b: the most TDS a slip can carry -- the salary earned in
  * the month (`grossMinor`: gross less loss of pay) less the other deductions
  * (pension / PF / ESI, PT, fixed deductions) and the protected-net floor, and

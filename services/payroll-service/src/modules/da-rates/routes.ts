@@ -1,6 +1,7 @@
 /**
  *  GET    /v1/payroll/da-rates       the tenant's effective-dated Dearness Allowance series (+ the rate in force today)
- *  POST   /v1/payroll/da-rates       record a DA revision (payroll_admin / super_admin; audited; 409 on a duplicate effective date)
+ *  POST   /v1/payroll/da-rates       record a DA revision (payroll_admin / super_admin; audited; 409 on a duplicate or back-dated
+ *                                    effective date, 422 on a decrease unless allowDecrease)
  *  DELETE /v1/payroll/da-rates/:id   remove a rate (409 once a processed payroll run uses it)
  *
  * Payroll fails with DA_RATE_NOT_CONFIGURED until a tenant has at least one row.
@@ -13,7 +14,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { scopedRead } from "../../shared/db.js";
 import { createDaRateBody } from "./api.js";
 import * as commands from "./commands.js";
-import { loadDaRates, processedMonthsUsingRate } from "./rules.js";
+import { daRateCreateDenial, loadDaRates, processedMonthsUsingRate } from "./rules.js";
 
 const READ_ROLES = ["payroll_admin", "payroll_officer", "super_admin", "hr_admin", "finance_officer"];
 const WRITE_ROLES = ["payroll_admin", "super_admin"];
@@ -38,6 +39,8 @@ export async function daRateRoutes(app: FastifyInstance): Promise<void> {
     if (existing.some((r) => r.effectiveFrom === body.effectiveFrom)) {
       throw new HttpError(409, "DA_RATE_EXISTS_FOR_DATE", `a DA rate already takes effect on ${body.effectiveFrom}`);
     }
+    const denial = await scopedRead((tx) => daRateCreateDenial(tx as never, ctx.tenantId, body));
+    if (denial) throw new HttpError(denial.code === "DA_RATE_BACKDATED" ? 409 : 422, denial.code, denial.message);
     return reply.code(202).send(await commands.createDaRate(ctx, body));
   });
 

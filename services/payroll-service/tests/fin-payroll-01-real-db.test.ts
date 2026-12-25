@@ -300,7 +300,7 @@ describe("GAP-PAYROLL-DISBURSEMENT-01 audited account reveal + -08 paise totals"
     const body = res.json();
     expect(body).toMatchObject({ grossMinor: "6000050", netMinor: "5000025", deductionsMinor: "1000025", netAmount: 50000.25 });
     expect(body.salarySlips).toHaveLength(1);
-    expect(body.salarySlips[0]).toMatchObject({ grossMinor: "6000050", deductionsMinor: "1000025", netMinor: "5000025", net: 50000.25 });
+    expect(body.salarySlips[0]).toMatchObject({ grossMinor: "6000050", deductionsMinor: "1000025", netMinor: "5000025", net: 5000025 });
     // the contract the web adapter relies on: every money *Minor is an integer string
     for (const v of [body.grossMinor, body.netMinor, body.deductionsMinor, body.salarySlips[0].grossMinor, body.salarySlips[0].deductionsMinor, body.salarySlips[0].netMinor]) {
       expect(v).toMatch(/^-?\d+$/);

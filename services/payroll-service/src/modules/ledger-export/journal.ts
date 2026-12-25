@@ -95,13 +95,26 @@ export function settlementJournalLines(netMinor: bigint, env: NodeJS.ProcessEnv 
   ];
 }
 
-export type JournalStage = "accrual" | "disbursement";
+/** 'reversal': a returned / failed bank payment un-does its share of the disbursement settlement. */
+export type JournalStage = "accrual" | "disbursement" | "reversal";
+
+/**
+ * UAT: the settlement journal turned around for money the bank returned:
+ * Dr bank / Cr net payable (the net payable is owed to the employee again).
+ */
+export function reversalJournalLines(returnedMinor: bigint, env: NodeJS.ProcessEnv = process.env): JournalLine[] {
+  if (returnedMinor <= 0n) return [];
+  return [
+    { accountCode: env["PAYROLL_GL_BANK_HEAD"] ?? BANK_HEAD_DEFAULT, debitMinor: returnedMinor, creditMinor: 0n, narration: "Net salary payment returned by bank: bank" },
+    { accountCode: env["PAYROLL_GL_NET_PAYABLE_HEAD"] ?? NET_PAYABLE_HEAD_DEFAULT, debitMinor: 0n, creditMinor: returnedMinor, narration: "Net salary payment returned by bank: payable restored" },
+  ];
+}
 
 /** Same voucher numbers finance would use (PAY/ for the accrual, PAYSTL/ for the settlement). */
-export function voucherNo(stage: JournalStage, run: { id: string; month: string }): string {
-  return stage === "accrual"
-    ? `PAY/${run.month}/${run.id.slice(0, 8)}`
-    : `PAYSTL/${run.month}/${run.id.slice(0, 8).toUpperCase()}`;
+export function voucherNo(stage: JournalStage, run: { id: string; month: string }, suffix?: string): string {
+  if (stage === "accrual") return `PAY/${run.month}/${run.id.slice(0, 8)}`;
+  if (stage === "reversal") return `PAYRVS/${run.month}/${run.id.slice(0, 8).toUpperCase()}${suffix ? `/${suffix.slice(0, 8).toUpperCase()}` : ""}`;
+  return `PAYSTL/${run.month}/${run.id.slice(0, 8).toUpperCase()}`;
 }
 
 export function isBalanced(lines: ReadonlyArray<{ debitMinor: bigint; creditMinor: bigint }>): boolean {
@@ -143,7 +156,7 @@ export const CSV_HEADER = ["Voucher No", "Posting Date", "Voucher Type", "Accoun
 export function journalsToCsv(journals: readonly StoredJournal[]): string {
   const rows = [CSV_HEADER.join(",")];
   for (const j of journals) {
-    const type = j.stage === "accrual" ? "payroll_accrual" : "payroll_settlement";
+    const type = j.stage === "accrual" ? "payroll_accrual" : j.stage === "reversal" ? "payroll_settlement_reversal" : "payroll_settlement";
     for (const l of j.lines) {
       rows.push([
         j.voucherNo, j.postingDate, type, l.accountCode,
@@ -183,7 +196,7 @@ export function journalsToTallyXml(journals: readonly StoredJournal[], companyNa
       `        <DATE>${tallyDate(j.postingDate)}</DATE>`,
       "        <VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>",
       `        <VOUCHERNUMBER>${xml(j.voucherNo)}</VOUCHERNUMBER>`,
-      `        <NARRATION>${xml(`Payroll ${j.month} ${j.stage === "accrual" ? "accrual" : "settlement"} (run ${j.runId})`)}</NARRATION>`,
+      `        <NARRATION>${xml(`Payroll ${j.month} ${j.stage === "accrual" ? "accrual" : j.stage === "reversal" ? "settlement reversal" : "settlement"} (run ${j.runId})`)}</NARRATION>`,
       entries,
       "      </VOUCHER>",
       "    </TALLYMESSAGE>",

@@ -76,6 +76,14 @@ let mockRunCreatedBy = "00000000-0103-4000-8000-0000000000c2";
 const mockTx: any = {
   execute: (query: unknown) => {
     executedQueries.push(query);
+    // UAT: off-cycle TDS reads the employee's FY declaration (none -> default
+    // new regime) and salary paid so far (a high earner: Rs 20L over two months).
+    const text = ((query as { queryChunks?: Array<{ value?: unknown }> }).queryChunks ?? [])
+      .map((c) => (Array.isArray(c?.value) ? c.value.join("") : "")).join("");
+    if (text.includes("payroll_tax_declarations")) return Promise.resolve([]);
+    if (text.includes("payroll.payroll_slips")) {
+      return Promise.resolve([{ employee_id: EMPLOYEE, paid: "200000000", recorded: ["2026-04", "2026-05"] }]);
+    }
     // off-cycle process consumer first reads the run (GAP-PAYROLL-OFF-CYCLE-01
     // maker-checker guard: status + created_by), then the items; one row
     // carrying both shapes keeps the UPDATE branch exercised. created_by is
@@ -282,7 +290,7 @@ describe("FP T1-03 off-cycle process CQRS (tax computed in consumer)", () => {
     expect(msg.payload.totalNetMinor).toBeUndefined();
   });
 
-  it("consumer computes 30% flat tax and fires offCycleProcessed", async () => {
+  it("consumer computes marginal s.192 TDS (not a flat 30%) and fires offCycleProcessed", async () => {
     const { registerPayrollConsumers } = await import("../src/modules/payroll/consumer.js");
     const { COMMANDS, EVENTS } = await import("../src/topics.js");
     const handlers: Record<string, (msg: unknown) => Promise<void>> = {};
@@ -292,13 +300,15 @@ describe("FP T1-03 off-cycle process CQRS (tax computed in consumer)", () => {
       ...baseMsg, messageId: "m-ocp-1",
       payload: { id: "oc-1", tenantId: TENANT },
     });
-    // 1 SELECT (run guard) + 1 SELECT (items) + 1 UPDATE (item) + 1 UPDATE (run) = 4 queries.
-    expect(executedQueries.length).toBe(4);
+    // 1 SELECT (run guard) + 1 SELECT (items) + declarations + FY-paid pre-fetches + 1 UPDATE (item) + 1 UPDATE (run) >= 6 queries (resolveDeclarationsTx adds a proof lookup).
+    expect(executedQueries.length).toBeGreaterThanOrEqual(6);
     const domainEvent = mockEnqueued.find((e) => e.topic === EVENTS.offCycleProcessed);
     expect(domainEvent).toBeDefined();
-    // Mock tx returned one item with amount_minor "1000000"; tax = 300000, net = 700000.
-    expect((domainEvent!.payload as { totalTaxMinor: string }).totalTaxMinor).toBe("300000");
-    expect((domainEvent!.payload as { totalNetMinor: string }).totalNetMinor).toBe("700000");
+    // Mock tx returned one item with amount_minor "1000000" (Rs 10,000) for an employee already in the
+    // top slab (+surcharge, +4% cess): tax is the marginal rate on the payment, whole rupees, not a flat 30%.
+    const tax = BigInt((domainEvent!.payload as { totalTaxMinor: string }).totalTaxMinor);
+    expect(tax >= 300000n && tax <= 400000n && tax % 100n === 0n).toBe(true);
+    expect((domainEvent!.payload as { totalNetMinor: string }).totalNetMinor).toBe((1000000n - tax).toString());
   });
 
   it("GAP-PAYROLL-OFF-CYCLE-01: consumer refuses to process a run its own creator submitted", async () => {

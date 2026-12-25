@@ -5,6 +5,7 @@ import { idempotentId } from "@civitasone/auth";
 import { queue, cache } from "../../shared/infra.js";
 import { db, scopedRead } from "../../shared/db.js";
 import { sql } from "drizzle-orm";
+import { stdDeduction } from "../tax/engine.js";
 import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
 import { deterministicUuid } from "../../shared/deterministic-id.js";
@@ -30,7 +31,7 @@ import {
 } from "./domain.js";
 import { createPayGroupRuns, isPayGroupRun } from "./pay-group-commands.js";
 import { assertTaxConfigForRun } from "../tax/config-check.js";
-import { duplicateRunNoError, isRunNoUniqueViolation, runNoTaken } from "./run-no.js";
+import { duplicateRunNoError, isRunNoUniqueViolation, isRunPeriodUniqueViolation, runNoTaken } from "./run-no.js";
 import type {
   CreateStructureBody, CreateRunBody, CreateDdoBody, CreatePensionerBody,
   CreateArrearBody, ComputeBonusBody, CreateReimbursementBody,
@@ -212,7 +213,7 @@ export async function createRun(ctx: RequestContext, body: CreateRunBody): Promi
       const existing = await tx.execute(sql`
         SELECT id FROM payroll.payroll_runs
         WHERE tenant_id = ${ctx.tenantId}::uuid AND month = ${body.month}
-          AND status <> 'failed' AND run_type = 'regular'
+          AND status NOT IN ('failed', 'cancelled') AND run_type = 'regular'
           AND COALESCE(ddo_code, '__ALL__') = ${ddoCode ?? "__ALL__"}
           AND pay_group_id IS NULL
         LIMIT 1
@@ -240,6 +241,9 @@ export async function createRun(ctx: RequestContext, body: CreateRunBody): Promi
       // (another month, so another advisory lock): the INSERT waited on the
       // unique index and failed. Same 409 as the sequential case, not a 500.
       if (isRunNoUniqueViolation(err)) throw duplicateRunNoError(body.runNo);
+      if (isRunPeriodUniqueViolation(err)) {
+        throw new HttpError(409, "DUPLICATE_RUN_FOR_PERIOD", `a regular payroll run already exists for ${body.month}${ddoCode ? ` (DDO ${ddoCode})` : ""}`);
+      }
       throw err;
     });
   }
@@ -402,15 +406,41 @@ async function assertBankDetailsUsable(ctx: RequestContext, id: string): Promise
   }
 }
 
-export async function disburseRun(ctx: RequestContext, id: string, reason?: string): Promise<Accepted> {
+/**
+ * UAT: a run reached "paid" with its settlement posted and no payment artifact at all (no bank file, no transfer
+ * ledger row). Disbursing now requires that the run's bank file / NACH has been issued (>= 1 disbursement transfer),
+ * unless the run has nothing payable, or the caller states the money moved outside the system (reason mandatory,
+ * recorded on the audit event).
+ */
+async function assertPaymentArtifact(ctx: RequestContext, id: string, paymentOutsideSystem: boolean, reason: string | undefined): Promise<void> {
+  const slips = (await scopedRead((tx) => repo.listSlipsByRunTx(tx, id, ctx.tenantId)))
+    .filter((s) => PAYABLE_SLIP_STATUSES.includes(s.status) && s.netPayMinor > 0n);
+  if (slips.length === 0) return;
+  if (paymentOutsideSystem) {
+    if (!reason || reason.trim().length < 10) {
+      throw new HttpError(422, "REASON_REQUIRED", "paymentOutsideSystem needs a reason (at least 10 characters) saying how and when the salary was paid");
+    }
+    return;
+  }
+  const rows = (await scopedRead((tx) => tx.execute(sql`
+    SELECT 1 FROM payroll.disbursement_transfers WHERE tenant_id = ${ctx.tenantId}::uuid AND run_id = ${id}::uuid LIMIT 1
+  `))) as unknown as unknown[];
+  if (rows.length === 0) {
+    throw new HttpError(409, "NO_BANK_FILE_ISSUED",
+      "cannot disburse: no bank file / NACH has been issued for this run, so no payment would exist. Generate the bank file first, or send paymentOutsideSystem: true with a reason if the salary was paid by another channel.");
+  }
+}
+
+export async function disburseRun(ctx: RequestContext, id: string, reason?: string, paymentOutsideSystem = false): Promise<Accepted> {
   await assertRunMakerChecker(ctx, "disburse", id, reason);
   await assertRunActionAllowed(ctx, "disburse", id);
   await assertBankDetailsUsable(ctx, id);
+  await assertPaymentArtifact(ctx, id, paymentOutsideSystem, reason);
   await queue.publish(COMMANDS.runDisburse, {
     messageId: runCommandMessageId(ctx, "disburse", id),
     type: COMMANDS.runDisburse,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
-    payload: { id, tenantId: ctx.tenantId, ...(reason ? { reason } : {}) },
+    payload: { id, tenantId: ctx.tenantId, ...(reason ? { reason } : {}), ...(paymentOutsideSystem ? { paymentOutsideSystem: true } : {}) },
   });
   await cache.invalidate(cache.makeKey(ctx.tenantId, "payroll_run", id));
   return { id, status: "accepted", correlationId: ctx.correlationId };
@@ -539,7 +569,7 @@ export async function createPensioner(ctx: RequestContext, body: CreatePensioner
  * instead of letting it fall through to the generic 500 catch-all — bug 4
  * in this same round was specifically about not doing that.
  */
-async function assertEmployeeExists(ctx: RequestContext, employeeId: string): Promise<void> {
+export async function assertEmployeeExists(ctx: RequestContext, employeeId: string): Promise<void> {
   let exists: boolean;
   try {
     exists = await verifyEmployeeExists(ctx.tenantId, employeeId);
@@ -775,6 +805,12 @@ export type CreatePayGroupInput = {
   ddoCode?: string | null | undefined; billType?: string | undefined;
 };
 export async function createPayGroup(ctx: RequestContext, body: CreatePayGroupInput): Promise<Accepted> {
+  // UAT: UNIQUE(tenant_id, name) made the consumer's INSERT fail after the 202 -- nothing created, no error. Refuse up front.
+  const dup = await scopedRead((tx) => tx.execute(sql`
+    SELECT 1 FROM payroll.pay_groups WHERE tenant_id = ${ctx.tenantId}::uuid AND lower(btrim(name)) = lower(btrim(${body.name})) LIMIT 1`));
+  if ((dup as unknown as unknown[]).length > 0) {
+    throw new HttpError(409, "DUPLICATE_PAY_GROUP_NAME", `a pay group named "${body.name.trim()}" already exists`);
+  }
   const id = randomUUID();
   await queue.publish(COMMANDS.payGroupCreate, {
     messageId: id, type: COMMANDS.payGroupCreate,
@@ -872,6 +908,18 @@ export async function createOffCycle(ctx: RequestContext, body: CreateOffCycleIn
  * consumer (single source of truth), not the HTTP handler.
  */
 export async function processOffCycle(ctx: RequestContext, offCycleId: string, reason?: string): Promise<Accepted> {
+  // Fail closed up front: the consumer computes marginal TDS, and the tax engine throws for a financial year with no
+  // configured slabs -- a non-retryable queue failure after the 202. Refuse with a clear 422 here instead.
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(offCycleId);
+  const oc = !isUuid ? [] : (await scopedRead((tx) => tx.execute(sql`
+    SELECT period FROM payroll.off_cycle_runs WHERE id = ${offCycleId}::uuid AND tenant_id = ${ctx.tenantId}::uuid`))) as unknown as Array<{ period: string | null }>;
+  const per = oc[0]?.period;
+  if (per && /^\d{4}-\d{2}$/.test(per)) {
+    const m = Number(per.slice(5, 7));
+    const fyStart = m >= 4 ? Number(per.slice(0, 4)) : Number(per.slice(0, 4)) - 1;
+    try { stdDeduction("new", fyStart, ctx.tenantId); stdDeduction("old", fyStart, ctx.tenantId); }
+    catch { throw new HttpError(422, "FY_NOT_CONFIGURED", `income-tax slabs are not configured for FY ${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}; configure them before processing this off-cycle run`); }
+  }
   await queue.publish(COMMANDS.offCycleProcess, {
     messageId: deterministicUuid(`payroll-offcycle-process:${offCycleId}`),
     type: COMMANDS.offCycleProcess,

@@ -30,7 +30,7 @@ const CONFIRM_ROLES = ["payroll_admin", "super_admin"];
 const idParams = z.object({ id: z.string().uuid() });
 const exportQuery = z.object({
   format: z.enum(["csv", "tally"]).default("csv"),
-  stage: z.enum(["accrual", "disbursement"]).optional(),
+  stage: z.enum(["accrual", "disbursement", "reversal"]).optional(),
 });
 
 export const LEDGER_EXPORT_NOT_ENABLED = "LEDGER_EXPORT_NOT_ENABLED";

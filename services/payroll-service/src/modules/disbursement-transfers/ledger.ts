@@ -172,6 +172,8 @@ export interface NachReturnLedgerResult {
   failed: number;
   /** success -> returned/failed transitions: each needs a human to check money really came back. */
   reversals: NachReversal[];
+  /** Every matched line the bank now reports returned / failed (from 'sent' or 'success'): the payment did not land. */
+  returnedLines: Array<{ transferId: string; employeeId: string; amountMinor: string }>;
   duplicateCredits: NachDuplicateCredit[];
 }
 
@@ -196,13 +198,13 @@ export async function applyNachReturnToTransfers(
   tx: DrizzleTx,
   input: { tenantId: string; actorId: string; runId: string; fileReference: string | null; records: NachReturnLedgerRecord[] },
 ): Promise<NachReturnLedgerResult> {
-  const result: NachReturnLedgerResult = { matched: 0, unmatched: 0, success: 0, returned: 0, failed: 0, reversals: [], duplicateCredits: [] };
+  const result: NachReturnLedgerResult = { matched: 0, unmatched: 0, success: 0, returned: 0, failed: 0, reversals: [], returnedLines: [], duplicateCredits: [] };
   if (input.fileReference === null) {
     result.unmatched = input.records.length;
     return result;
   }
-  const candidates = rowsOf<{ id: string; employee_no: string; amount_minor: string; status: string; child_id: string | null }>(await tx.execute(sql`
-    SELECT t.id, t.employee_no, t.amount_minor::text AS amount_minor, t.status,
+  const candidates = rowsOf<{ id: string; employee_id: string; employee_no: string; amount_minor: string; status: string; child_id: string | null }>(await tx.execute(sql`
+    SELECT t.id, t.employee_id, t.employee_no, t.amount_minor::text AS amount_minor, t.status,
            (SELECT c.id FROM payroll.disbursement_transfers c WHERE c.parent_transfer_id = t.id LIMIT 1) AS child_id
       FROM payroll.disbursement_transfers t
      WHERE t.tenant_id = ${input.tenantId}::uuid AND t.run_id = ${input.runId}::uuid
@@ -210,11 +212,11 @@ export async function applyNachReturnToTransfers(
        AND t.status IN ('sent', 'success')
      FOR UPDATE OF t
   `));
-  const byRef = new Map<string, Array<{ id: string; amountMinor: bigint; status: string; childId: string | null }>>();
+  const byRef = new Map<string, Array<{ id: string; employeeId: string; amountMinor: bigint; status: string; childId: string | null }>>();
   for (const c of candidates) {
     const ref = sanitizeAscii(c.employee_no, 20).trim();
     const list = byRef.get(ref) ?? [];
-    list.push({ id: c.id, amountMinor: BigInt(c.amount_minor), status: c.status, childId: c.child_id });
+    list.push({ id: c.id, employeeId: c.employee_id, amountMinor: BigInt(c.amount_minor), status: c.status, childId: c.child_id });
     byRef.set(ref, list);
   }
 
@@ -240,6 +242,9 @@ export async function applyNachReturnToTransfers(
         transferId: hit.id, childTransferId: hit.childId, fileReference: input.fileReference,
         amountMinor: hit.amountMinor.toString(),
       });
+    }
+    if (status !== "success") {
+      result.returnedLines.push({ transferId: hit.id, employeeId: hit.employeeId, amountMinor: hit.amountMinor.toString() });
     }
     if (hit.status === "success" && status !== "success") {
       result.reversals.push({

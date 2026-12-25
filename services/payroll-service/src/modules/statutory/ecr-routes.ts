@@ -1,7 +1,7 @@
 import { minorFromDb, toSafeInt, roundMinorToRupees } from "../../shared/money.js";
 import type { FastifyInstance } from "fastify";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import { scopedRead } from "../../shared/db.js";
 import { payrollPf } from "./schema.js";
 import { notExcludedSlip } from "./repo.js";
@@ -38,8 +38,10 @@ export async function ecrRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // Fetch PF records for the given period
+    // UAT: only EPF members -- an NPS/GPF employee's all-zero PF row is not an ECR line (it had a blank UAN).
     const pfRecords = await scopedRead((tx) => tx.select().from(payrollPf)
-      .where(and(eq(payrollPf.tenantId, ctx.tenantId), eq(payrollPf.period, month), notExcludedSlip(payrollPf.slipId))));
+      .where(and(eq(payrollPf.tenantId, ctx.tenantId), eq(payrollPf.period, month), notExcludedSlip(payrollPf.slipId),
+        sql`(${payrollPf.empContribMinor} > 0 OR ${payrollPf.erContribMinor} > 0)`)));
 
     if (pfRecords.length === 0) {
       throw new HttpError(404, "NOT_FOUND", `No PF records found for period ${month}`);

@@ -71,6 +71,18 @@ describe("PF/ESI ledger period contract (GAP-PAYROLL-STATUTORY-PF-03, ESI-03)", 
     expect(small.every((r) => r.period === "2026-08")).toBe(true);
   });
 
+  it("UAT: a non-EPF member's all-zero PF row is left out of the PF register", async () => {
+    await runWithTenant(TENANT, () => db.transaction(async (tx) => {
+      await tx.insert(payrollPf).values({
+        tenantId: TENANT, slipId: uuid(7001), employeeId: uuid(7001), runId: RUN, period: "2026-07",
+        basicMinor: 4_500_000n, empContribMinor: 0n, erContribMinor: 0n, createdBy: ACTOR, updatedBy: ACTOR,
+      });
+    }));
+    const jul = await runWithTenant(TENANT, () => repo.listPfByTenant(TENANT, 500, "2026-07"));
+    expect(jul).toHaveLength(5);
+    expect(jul.some((r) => r.employeeId === uuid(7001))).toBe(false);
+  });
+
   it("?period filters to exactly that period's rows", async () => {
     const jul = await runWithTenant(TENANT, () => repo.listPfByTenant(TENANT, 500, "2026-07"));
     expect(jul).toHaveLength(5);

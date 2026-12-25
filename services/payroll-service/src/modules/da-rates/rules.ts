@@ -55,3 +55,32 @@ export async function lockDaRates(tx: Tx, tenantId: string, mode: "shared" | "ex
   if (mode === "shared") await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${"da-rate:" + tenantId}, 0))`);
   else await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"da-rate:" + tenantId}, 0))`);
 }
+
+/**
+ * UAT: a new DA rate may not (a) take effect in or before a month whose payroll is already
+ * processed -- it would silently re-price (and could not later be deleted, see
+ * processedMonthsUsingRate) -- nor (b) lower the rate in force before it, unless the caller
+ * passes allowDecrease. Returns the refusal, or null when the rate may be recorded.
+ */
+export async function daRateCreateDenial(
+  tx: Tx, tenantId: string, body: { effectiveFrom: string; rateBps: number; allowDecrease?: boolean | undefined },
+): Promise<{ code: "DA_RATE_BACKDATED" | "DA_RATE_DECREASE"; message: string } | null> {
+  const all = await loadDaRates(tx, tenantId);
+  const used = await processedMonthsUsingRate(
+    tx, tenantId, { id: "", effectiveFrom: body.effectiveFrom, rateBps: body.rateBps, orderRef: null, createdAt: "" }, all,
+  );
+  if (used.length > 0) {
+    return {
+      code: "DA_RATE_BACKDATED",
+      message: `a DA rate effective ${body.effectiveFrom} would re-price payroll already processed for ${used.join(", ")}; choose an effective date after the last processed month`,
+    };
+  }
+  const prev = [...all].reverse().find((r) => r.effectiveFrom < body.effectiveFrom);
+  if (prev && body.rateBps < prev.rateBps && body.allowDecrease !== true) {
+    return {
+      code: "DA_RATE_DECREASE",
+      message: `${body.rateBps / 100}% is below the ${prev.rateBps / 100}% in force from ${prev.effectiveFrom}; DA does not normally fall -- resend with allowDecrease: true to record it deliberately`,
+    };
+  }
+  return null;
+}

@@ -26,6 +26,10 @@ export const createOpeningYtdBody = z.object({
   /** Delta review SF2: correct an APPROVED record -- a new version that supersedes it once approved (the old one is kept). */
   supersedesId: z.string().uuid().optional(),
 }).superRefine((b, ctx) => {
+  // UAT: TDS deducted can never exceed the salary it was deducted from.
+  if (/^\d+$/.test(b.salaryMinor) && /^\d+$/.test(b.tdsMinor) && BigInt(b.tdsMinor) > BigInt(b.salaryMinor)) {
+    ctx.addIssue({ code: "custom", path: ["tdsMinor"], message: "TDS cannot exceed the salary it was deducted from" });
+  }
   if (b.source === "pre_go_live" && b.months < 1) ctx.addIssue({ code: "custom", path: ["months"], message: "pre_go_live needs the number of months it covers (1..11)" });
   if (b.source === "prior_employer" && !b.priorEmployerName) ctx.addIssue({ code: "custom", path: ["priorEmployerName"], message: "prior_employer needs the employer name (Form 12B)" });
 });

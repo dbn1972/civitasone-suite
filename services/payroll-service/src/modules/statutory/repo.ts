@@ -149,7 +149,10 @@ export async function sumEmployerChargesByRunTx(tx: Writer, runId: string, tenan
  * month instead of filtering an arbitrary, unordered first page client-side.
  */
 export async function listPfByTenant(tenantId: string, limit = 100, period?: string) {
-  const where = and(period ? and(eq(payrollPf.tenantId, tenantId), eq(payrollPf.period, period)) : eq(payrollPf.tenantId, tenantId), notExcludedSlip(payrollPf.slipId));
+  // UAT: an NPS/GPF (non-EPF) member can carry an all-zero PF row; it is not an EPF member, so the PF register and ECR leave it out
+  // (the ECR UAN gate already ignored such rows).
+  const where = and(period ? and(eq(payrollPf.tenantId, tenantId), eq(payrollPf.period, period)) : eq(payrollPf.tenantId, tenantId), notExcludedSlip(payrollPf.slipId),
+    sql`(${payrollPf.empContribMinor} > 0 OR ${payrollPf.erContribMinor} > 0)`);
   return scopedRead((tx) => tx.select().from(payrollPf).where(where).orderBy(desc(payrollPf.period), payrollPf.id).limit(limit));
 }
 

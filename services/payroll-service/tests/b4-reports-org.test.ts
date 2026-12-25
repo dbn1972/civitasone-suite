@@ -46,7 +46,14 @@ describe("GET /v1/payroll/costing/report -- only the requested period's slips ar
     const julRun = randomUUID();
     const augRun = randomUUID();
     const julFailedRun = randomUUID();
+    const EMP_T = randomUUID();
+    const EMP_C = randomUUID();
     await inTenant(async (tx) => {
+      for (const [emp, name] of [[EMP_T, "Teachers"], [EMP_C, "Clerks"]] as const) {
+        const gid = randomUUID();
+        await tx.execute(sql`INSERT INTO payroll.pay_groups (id, tenant_id, name, created_by, updated_by) VALUES (${gid}::uuid, ${TENANT}::uuid, ${name}, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
+        await tx.execute(sql`INSERT INTO payroll.employee_pay_group_assignments (tenant_id, employee_id, pay_group_id, effective_from, created_by) VALUES (${TENANT}::uuid, ${emp}::uuid, ${gid}::uuid, '2026-01-01', ${ACTOR}::uuid)`);
+      }
       await tx.execute(sql`INSERT INTO payroll.payroll_structures (id, tenant_id, name, created_by, updated_by) VALUES (${structureId}::uuid, ${TENANT}::uuid, 'S', ${ACTOR}::uuid, ${ACTOR}::uuid)`);
       for (const [id, month, status] of [[julRun, "2026-07", "approved"], [augRun, "2026-08", "disbursed"], [julFailedRun, "2026-07", "failed"]] as const) {
         await tx.execute(sql`INSERT INTO payroll.payroll_runs (id, tenant_id, run_no, month, structure_id, status, created_by, updated_by) VALUES (${id}::uuid, ${TENANT}::uuid, ${"R-" + month + "-" + status}, ${month}, ${structureId}::uuid, ${status}, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
@@ -55,7 +62,12 @@ describe("GET /v1/payroll/costing/report -- only the requested period's slips ar
       // the same month is allowed, so counting it would double-allocate July.
       await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${julFailedRun}::uuid, ${randomUUID()}::uuid, 'E1F', 1000000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
       // Jul gross 1,000,000 paise; Aug gross 3,000,000 paise.
-      await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${julRun}::uuid, ${randomUUID()}::uuid, 'E1', 1000000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
+      await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${julRun}::uuid, ${EMP_T}::uuid, 'E1', 1000000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
+      // UAT: a second group and an uncosted slip. Before the fix every rule joined every slip on tenant only
+      // (Teachers 50% + Clerks 100% of ALL gross = 150%+).
+      await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${julRun}::uuid, ${EMP_C}::uuid, 'E3', 2000000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
+      await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${julRun}::uuid, ${randomUUID()}::uuid, 'E4', 400000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
+      await tx.execute(sql`INSERT INTO payroll.costing_rules (tenant_id, employee_group, cost_center_id, split_pct, created_by) VALUES (${TENANT}::uuid, 'Clerks', ${randomUUID()}::uuid, 100, ${ACTOR}::uuid)`);
       await tx.execute(sql`INSERT INTO payroll.payroll_slips (tenant_id, run_id, employee_id, employee_no, gross_minor, created_by, updated_by) VALUES (${TENANT}::uuid, ${augRun}::uuid, ${randomUUID()}::uuid, 'E2', 3000000, ${ACTOR}::uuid, ${ACTOR}::uuid)`);
       await tx.execute(sql`INSERT INTO payroll.costing_rules (tenant_id, employee_group, cost_center_id, split_pct, created_by) VALUES (${TENANT}::uuid, 'Teachers', ${randomUUID()}::uuid, 50, ${ACTOR}::uuid)`);
     });
@@ -67,11 +79,14 @@ describe("GET /v1/payroll/costing/report -- only the requested period's slips ar
 
     expect(res.statusCode).toBe(200);
     const rows = res.json().data as Array<{ allocated_minor: string | number }>;
-    expect(rows).toHaveLength(1);
-    // 50% of July's approved 1,000,000 -- previously 50% of 5,000,000 (all
-    // periods plus the failed July run).
-    expect(String(rows[0].allocated_minor)).toBe("500000");
-    expect(String((empty.json().data as Array<{ allocated_minor: unknown }>)[0].allocated_minor)).toBe("0");
+    expect(rows).toHaveLength(2);
+    // Teachers: 50% of July's approved Teachers gross 1,000,000 -- previously 50% of every slip of every
+    // period plus the failed July run. Clerks: 100% of ITS 2,000,000 only.
+    const byGroup = Object.fromEntries((rows as unknown as Array<{ employee_group: string; allocated_minor: string | number }>).map((r) => [r.employee_group, String(r.allocated_minor)]));
+    expect(byGroup).toEqual({ Teachers: "500000", Clerks: "2000000" });
+    // allocations reconcile to the run: allocated + unallocated (the uncosted 'Contract' slip) == run gross.
+    expect(res.json().summary).toEqual({ runGrossMinor: "3400000", costedMinor: "2500000", unallocatedMinor: "900000" });
+    expect((empty.json().data as Array<{ allocated_minor: unknown }>).every((r) => String(r.allocated_minor) === "0")).toBe(true);
   });
 });
 
