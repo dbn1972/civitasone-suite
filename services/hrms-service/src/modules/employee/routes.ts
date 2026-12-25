@@ -107,6 +107,11 @@ async function resolveManagerScope(ctx: RequestContext, req: FastifyRequest): Pr
   return actorEmp?.id ?? null;
 }
 
+/** Today's calendar date in India (YYYY-MM-DD); en-CA formats as ISO. */
+function todayIST(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
 export async function employeeRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/hrms/employees", async (req, reply) => {
     const ctx = resolveContext(req);
@@ -321,6 +326,23 @@ export async function employeeRoutes(app: FastifyInstance): Promise<void> {
     if (!emp) throw new HttpError(404, "NOT_FOUND", "employee not found");
     if (isExitedStatus(emp.status)) {
       throw new HttpError(409, "EMPLOYEE_EXITED", `employee has status '${emp.status}' and can no longer be updated via this endpoint`);
+    }
+    // HIGH (UAT 12-service-career): the consumer flips the employee to
+    // 'separated' and publishes employee.separated (F&F) the moment it runs,
+    // regardless of effectiveDate -- a retirement dated 2027-03-31 took the
+    // employee out of service months early. Pending/effective-dated separation
+    // is not modelled (hrms_separations has no 'pending_effective' status and
+    // the lifecycle effective-scheduler only drains promotions/transfers), so a
+    // future-dated separation is REJECTED rather than applied early; the
+    // employee stays active. Re-submit on/after the effective date. "Today" is
+    // the Indian calendar date (IST) so an HR officer filing on the day itself
+    // before 05:30 IST is not rejected by the UTC date still being yesterday.
+    if (body.effectiveDate > todayIST()) {
+      throw new HttpError(
+        422,
+        "SEPARATION_DATE_IN_FUTURE",
+        `effectiveDate ${body.effectiveDate} is in the future; a separation can only be recorded on or after its effective date (today is ${todayIST()}). The employee remains in service until then.`,
+      );
     }
     return sendAccepted(reply, acceptedResponseSchema, await commands.separateEmployee(ctx, id, body));
   });
