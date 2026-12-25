@@ -45,6 +45,7 @@ import { HttpError } from "../../shared/context.js";
 import { todayIST } from "../../shared/ist.js";
 import { hrmsEmployees, hrmsPensionSchemeChanges, type PensionSchemeChangeRow } from "./schema.js";
 import { isExitedStatus } from "./status.js";
+import { resolveEngagementCategory } from "./engagement-policy.js";
 import { PENSION_SCHEMES, NO_SCHEME, isValidUan, retroPeriods, schemeForMonth, schemeChangeVerdict, type ApprovedSchemeChange } from "./pension-scheme.js";
 
 const AUDIT = "audit.event.record";
@@ -97,9 +98,9 @@ type ChangeBody = z.infer<typeof pensionSchemeChangeBody>;
 const hasMembership = (b: Pick<ChangeBody, "epfFirstJoinedOn" | "epfVoluntaryJointOption" | "epsMember" | "epfJoiningWageMinor">): boolean =>
   b.epfFirstJoinedOn !== undefined || b.epfVoluntaryJointOption !== undefined || b.epsMember !== undefined || b.epfJoiningWageMinor !== undefined;
 
-function assertAllowed(ctx: RequestContext | null, emp: { employeeType: string; dateOfJoining: string }, fromScheme: string, toScheme: string,
+function assertAllowed(ctx: RequestContext | null, emp: { employeeType: string; category?: string | null; dateOfJoining: string }, fromScheme: string, toScheme: string,
   history: ApprovedSchemeChange[], overrideReason: string | null | undefined): void {
-  const v = schemeChangeVerdict({ employeeType: emp.employeeType, dateOfJoining: emp.dateOfJoining, fromScheme, toScheme, history });
+  const v = schemeChangeVerdict({ employeeType: emp.employeeType, category: emp.category ?? null, dateOfJoining: emp.dateOfJoining, fromScheme, toScheme, history });
   if (v.ok) return;
   if (!overrideReason) {
     throw new HttpError(422, PENSION_SCHEME_ERRORS.NOT_ALLOWED, `${fromScheme} -> ${toScheme} is not allowed: ${v.reason}. A super_admin can record it with an override reason.`);
@@ -199,7 +200,7 @@ export async function requestPensionSchemeChange(ctx: RequestContext, employeeId
       }
       kind = "membership";
     } else {
-      assertAllowed(ctx, emp, fromScheme, body.toScheme, history, body.overrideReason);
+      assertAllowed(ctx, { ...emp, category: await resolveEngagementCategory(ctx.tenantId, emp.employeeType) }, fromScheme, body.toScheme, history, body.overrideReason);
     }
     assertUan(body.toScheme, body.uanNumber ?? emp.uanNumber);
     if (body.epfJoiningWageMinor !== undefined && emp.epfJoiningWageMinor != null && BigInt(body.epfJoiningWageMinor) !== emp.epfJoiningWageMinor) {
@@ -247,7 +248,7 @@ export async function approvePensionSchemeChange(ctx: RequestContext, changeId: 
     assertAfterLast(history, c.effectiveFrom);
     // Review SF5: re-checked at approval (history may have moved); an override
     // recorded by the super_admin requester stands.
-    if (c.kind === "change") assertAllowed(null, emp, c.fromScheme, c.toScheme, history, c.overrideReason);
+    if (c.kind === "change") assertAllowed(null, { ...emp, category: await resolveEngagementCategory(ctx.tenantId, emp.employeeType) }, c.fromScheme, c.toScheme, history, c.overrideReason);
     const today = todayIST();
     const applyNow = c.effectiveFrom <= today;
     const now = new Date();

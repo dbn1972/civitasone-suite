@@ -11,7 +11,16 @@ import { uuidV5 } from "../src/shared/ids.js";
 import { drainAllQueues } from "../../../vitest.drain";
 
 const H = vi.hoisted(() => {
+  // Engagement rows the contract-create eligibility check reads (UAT D5/D6): the canonical catalogue
+  // (global) and this tenant's own type master. select().from(t) is the catalogue, .where() the tenant rows.
+  const typeRows = {
+    canonical: [{ category: "contractual", maxContractMonths: 60 }] as Array<Record<string, unknown>>,
+    tenant: [] as Array<Record<string, unknown>>,
+  };
   const mockTx = {
+    select: vi.fn(() => ({
+      from: () => Object.assign(Promise.resolve(typeRows.canonical), { where: () => Promise.resolve(typeRows.tenant) }),
+    })),
     insert: vi.fn().mockReturnValue({
       values: vi.fn().mockReturnValue({
         onConflictDoUpdate: vi.fn().mockReturnValue({
@@ -26,6 +35,7 @@ const H = vi.hoisted(() => {
     }),
   };
   return {
+    typeRows,
     mockTx,
     dbTransaction: vi.fn(async (cb: (tx: any) => Promise<any>) => cb(mockTx)),
     markProcessed: vi.fn(async () => true),
@@ -284,6 +294,36 @@ describe("contractCreate command", () => {
     expect(topics).toContain("audit.event.record");
     // Cache invalidated
     expect(H.cacheInvalidate).toHaveBeenCalled();
+  });
+
+  it("UAT D5: creates a contract for a canonical 'contractual' employee", async () => {
+    H.employeeFindById.mockResolvedValue({ id: EMPLOYEE, employeeType: "contractual" });
+    await q.publish(COMMANDS.contractCreate, makeMsg(COMMANDS.contractCreate, {
+      id: randomUUID(), tenantId: TENANT, employeeId: EMPLOYEE, startDate: "2025-01-01", endDate: "2025-12-31", terms: { role: "Dev" },
+    }));
+    await settle();
+    expect(H.mockTx.insert).toHaveBeenCalled();
+    expect(H.enqueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("UAT D5: creates a contract for a tenant-defined type mapped to the contractual category", async () => {
+    H.typeRows.tenant = [{ code: "CNTR-ENG", category: "contractual" }];
+    H.employeeFindById.mockResolvedValue({ id: EMPLOYEE, employeeType: "CNTR-ENG" });
+    await q.publish(COMMANDS.contractCreate, makeMsg(COMMANDS.contractCreate, {
+      id: randomUUID(), tenantId: TENANT, employeeId: EMPLOYEE, startDate: "2025-01-01", endDate: "2025-12-31", terms: { role: "Dev" },
+    }));
+    await settle();
+    H.typeRows.tenant = [];
+    expect(H.enqueue).toHaveBeenCalledTimes(2);
+  });
+
+  it("UAT D6: refuses a 120-month contract (60-month cap) -- nothing inserted or emitted", async () => {
+    H.employeeFindById.mockResolvedValue({ id: EMPLOYEE, employeeType: "contractual" });
+    await q.publish(COMMANDS.contractCreate, makeMsg(COMMANDS.contractCreate, {
+      id: randomUUID(), tenantId: TENANT, employeeId: EMPLOYEE, startDate: "2025-01-01", endDate: "2035-01-01", terms: { role: "Dev" },
+    }));
+    await settle();
+    expect(H.enqueue).not.toHaveBeenCalled();
   });
 
   it("throws NonRetryableError if employee not found", async () => {

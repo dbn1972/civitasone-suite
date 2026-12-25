@@ -6,7 +6,8 @@ import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED_EVENTS, SERVICE } from "../../topics.js";
 import { hrmsContracts, hrmsContractRenewals, hrmsContractNotifications } from "./schema.js";
-import { assertValidTransition, canRenew, DomainError } from "./domain.js";
+import { assertValidTransition, canRenew, DomainError, calculateDurationMonths } from "./domain.js";
+import { employeeTypeMaster, engagementCatalogue, contractRulesFor } from "../employee/engagement-policy.js";
 import {
   getContractById,
   getContractByIdTx,
@@ -119,9 +120,19 @@ export function registerContractConsumers(queue: Queue): void {
       if (!employee) {
         throw new NonRetryableError(`Employee not found: ${p.employeeId}`);
       }
-      if (employee.employeeType !== "contract") {
+      const rules = contractRulesFor(
+        employee.employeeType,
+        (await tx.select().from(employeeTypeMaster).where(eq(employeeTypeMaster.tenantId, p.tenantId))) as unknown as Record<string, unknown>[],
+        (await tx.select().from(engagementCatalogue)) as unknown as Record<string, unknown>[],
+      );
+      if (!rules.eligible) {
         throw new NonRetryableError(
-          `Employee ${p.employeeId} is type '${employee.employeeType}', expected 'contract'`,
+          `Employee ${p.employeeId} is type '${employee.employeeType}', expected contractual staff`,
+        );
+      }
+      if (rules.maxMonths != null && calculateDurationMonths(p.startDate, p.endDate) > rules.maxMonths) {
+        throw new NonRetryableError(
+          `Contract for employee ${p.employeeId} exceeds the ${rules.maxMonths}-month maximum`,
         );
       }
 

@@ -45,7 +45,7 @@ export const engagementCatalogue = employeeSchema.table("engagement_type_catalog
 });
 
 // Minimal view of the per-tenant type master this resolver reads.
-const employeeTypeMaster = employeeSchema.table("hrms_employee_types", {
+export const employeeTypeMaster = employeeSchema.table("hrms_employee_types", {
   tenantId: varchar("tenant_id").notNull(),
   code: varchar("code", { length: 24 }).notNull(),
   name: varchar("name", { length: 120 }).notNull(),
@@ -251,6 +251,40 @@ export async function loadTypeCategoryResolver(tenantId: string): Promise<(typeC
   const tenantTypes = await scopedRead((tx) => tx.select().from(employeeTypeMaster).where(eq(employeeTypeMaster.tenantId, tenantId)));
   const canonical = await scopedRead((tx) => tx.select().from(engagementCatalogue));
   return buildTypeCategoryResolver(tenantTypes as unknown as PolicyRow[], canonical as unknown as PolicyRow[]);
+}
+
+/** Engagement category of one type code for a tenant (canonical category, "other" or "legacy"). */
+export async function resolveEngagementCategory(tenantId: string, typeCode: string): Promise<string> {
+  return (await loadTypeCategoryResolver(tenantId))(typeCode).category;
+}
+
+/** Same, inside an already-open transaction (bulk-import consumer). */
+export async function resolveEngagementCategoryTx(
+  tx: { select: () => { from: (t: unknown) => any } }, tenantId: string, typeCode: string,
+): Promise<string> {
+  const tenantTypes = await tx.select().from(employeeTypeMaster).where(eq(employeeTypeMaster.tenantId, tenantId));
+  const canonical = await tx.select().from(engagementCatalogue);
+  return buildTypeCategoryResolver(tenantTypes as PolicyRow[], canonical as PolicyRow[])(typeCode).category;
+}
+
+/**
+ * UAT D5/D6: can a contract (terms / expiry / renewal) be created for this type,
+ * and what is the longest allowed? Eligible = the legacy `contract` code OR any
+ * type whose engagement category is `contractual` (the canonical code itself or a
+ * tenant-defined type mapped to it). The cap is the resolved policy's
+ * maxContractMonths (catalogue: contractual = 60); legacy `contract` has no
+ * policy of its own so it takes the canonical contractual cap. Pure.
+ */
+export function contractRulesFor(typeCode: string, tenantTypes: PolicyRow[], canonical: PolicyRow[]): { eligible: boolean; maxMonths: number | null; category: string } {
+  const resolved = buildTypeCategoryResolver(tenantTypes, canonical)(typeCode);
+  const isLegacy = typeCode.trim().toLowerCase() === "contract";
+  const eligible = isLegacy || resolved.category === "contractual";
+  let maxMonths = resolved.policy.maxContractMonths;
+  if (maxMonths == null && isLegacy) {
+    const c = canonical.find((r) => String(r.category) === "contractual");
+    maxMonths = c?.maxContractMonths == null ? null : Number(c.maxContractMonths);
+  }
+  return { eligible, maxMonths, category: resolved.category };
 }
 
 /**

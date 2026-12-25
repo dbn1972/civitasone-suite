@@ -15,7 +15,7 @@ export type PensionScheme = (typeof PENSION_SCHEMES)[number] | typeof NO_SCHEME;
  * scheme and with no pension deduction -- apprentices (Apprentices Act stipend)
  * and consultants (invoice-billed). Matched case-insensitively.
  */
-export const NO_SCHEME_ENGAGEMENT_TYPES: ReadonlySet<string> = new Set(["apprentice", "consultant"]);
+export const NO_SCHEME_ENGAGEMENT_TYPES: ReadonlySet<string> = new Set(["apprentice", "consultant", "third_party"]);
 
 /** The New Pension System applies to central government appointments on/after 1 Jan 2004 (GPF before it). */
 export const NPS_START_DATE = "2004-01-01";
@@ -26,6 +26,30 @@ export const NPS_START_DATE = "2004-01-01";
  * staff) and PSU employees. Matched case-insensitively against employeeType.
  */
 export const EPF_ENGAGEMENT_TYPES: ReadonlySet<string> = new Set(["contract", "contractual", "psu"]);
+
+/** Categories the resolver reports when a type is NOT mapped to a canonical engagement category. */
+const UNCATEGORISED = new Set(["", "other", "legacy"]);
+
+export type SchemeClass = "none" | "epf" | "regular";
+
+/**
+ * Scheme class of an engagement. UAT D1/D3: the engagement CATEGORY (from the
+ * tenant type master / canonical catalogue) decides when the type is mapped to a
+ * canonical category, so a tenant-defined type such as `CNTR-ENG` (category
+ * contractual) is EPF, not NPS. Only an un-categorised / legacy type falls back
+ * to matching the literal code (legacy `contract`, `psu`, `apprentice`...). Pure.
+ *   - apprentice / consultant / third_party -> none (no pension scheme)
+ *   - contractual / contract / psu          -> epf
+ *   - everything else                        -> regular (GPF / NPS / UPS)
+ */
+export function schemeClassOf(employeeType?: string | null, category?: string | null): SchemeClass {
+  const cat = (category ?? "").trim().toLowerCase();
+  const code = (employeeType ?? "").trim().toLowerCase();
+  const key = UNCATEGORISED.has(cat) ? code : cat;
+  if (NO_SCHEME_ENGAGEMENT_TYPES.has(key)) return "none";
+  if (EPF_ENGAGEMENT_TYPES.has(key)) return "epf";
+  return "regular";
+}
 
 /**
  * Default scheme at hire, by rule (it used to be the column default NPS for
@@ -38,10 +62,10 @@ export const EPF_ENGAGEMENT_TYPES: ReadonlySet<string> = new Set(["contract", "c
  *   - otherwise                                     -> NPS (UPS can be chosen
  *     explicitly at hire or later through a scheme change)
  */
-export function defaultPensionScheme(input: { dateOfJoining: string; employeeType?: string | null }): PensionScheme {
-  const type = (input.employeeType ?? "").trim().toLowerCase();
-  if (NO_SCHEME_ENGAGEMENT_TYPES.has(type)) return NO_SCHEME;
-  if (EPF_ENGAGEMENT_TYPES.has(type)) return "EPF";
+export function defaultPensionScheme(input: { dateOfJoining: string; employeeType?: string | null; category?: string | null }): PensionScheme {
+  const cls = schemeClassOf(input.employeeType, input.category);
+  if (cls === "none") return NO_SCHEME;
+  if (cls === "epf") return "EPF";
   if (input.dateOfJoining < NPS_START_DATE) return "GPF";
   return "NPS";
 }
@@ -91,15 +115,16 @@ export type SchemeChangeVerdict = { ok: true } | { ok: false; code: "PENSION_SCH
  * needs an explicit override reason recorded by a super_admin. Pure.
  */
 export function schemeChangeVerdict(input: {
-  employeeType?: string | null; dateOfJoining: string; fromScheme: string; toScheme: string;
+  employeeType?: string | null; category?: string | null; dateOfJoining: string; fromScheme: string; toScheme: string;
   history: ReadonlyArray<{ fromScheme: string; toScheme: string }>;
 }): SchemeChangeVerdict {
   const type = (input.employeeType ?? "").trim().toLowerCase();
+  const cls = schemeClassOf(input.employeeType, input.category);
   const no = (reason: string): SchemeChangeVerdict => ({ ok: false, code: "PENSION_SCHEME_NOT_ALLOWED", reason });
-  // Delta review SF3: apprentices / consultants move to NONE (no override).
-  if (NO_SCHEME_ENGAGEMENT_TYPES.has(type)) return input.toScheme === NO_SCHEME ? { ok: true } : no(`a ${type} is on no pension scheme`);
-  if (input.toScheme === NO_SCHEME) return no("only apprentices and consultants are on no pension scheme");
-  if (EPF_ENGAGEMENT_TYPES.has(type)) return input.toScheme === "EPF" ? { ok: true } : no("contract and PSU staff are EPF members only");
+  // Delta review SF3: apprentices / consultants / third-party staff move to NONE (no override).
+  if (cls === "none") return input.toScheme === NO_SCHEME ? { ok: true } : no(`a ${type} is on no pension scheme`);
+  if (input.toScheme === NO_SCHEME) return no("only apprentices, consultants and third-party staff are on no pension scheme");
+  if (cls === "epf") return input.toScheme === "EPF" ? { ok: true } : no("contract and PSU staff are EPF members only");
   if (input.dateOfJoining < NPS_START_DATE) return input.toScheme === "GPF" ? { ok: true } : no("a regular employee who joined before 2004-01-01 is on GPF");
   if (input.toScheme === "UPS") {
     if (input.fromScheme !== "NPS") return no("UPS can be chosen only from NPS");
@@ -112,6 +137,22 @@ export function schemeChangeVerdict(input: {
     return { ok: true };
   }
   return no(`a regular employee who joined in 2004 or later is on NPS or UPS, not ${input.toScheme}`);
+}
+
+/**
+ * UAT D2: the scheme an EXPLICIT choice at hire may be, held to the same
+ * eligibility as a later change (one rule set -- the none / EPF classes are
+ * judged by schemeChangeVerdict from the rule default at hire). Regular staff
+ * are not narrowed at hire (UPS can be chosen at hire; legacy imports record
+ * the scheme they came with), so only the none / EPF classes are enforced here. Pure.
+ */
+export function hireSchemeVerdict(input: {
+  employeeType?: string | null; category?: string | null; dateOfJoining: string; scheme: string;
+}): SchemeChangeVerdict {
+  if (schemeClassOf(input.employeeType, input.category) === "regular") return { ok: true };
+  const fromScheme = defaultPensionScheme(input);
+  return input.scheme === fromScheme ? { ok: true }
+    : schemeChangeVerdict({ employeeType: input.employeeType ?? null, category: input.category ?? null, dateOfJoining: input.dateOfJoining, fromScheme, toScheme: input.scheme, history: [] });
 }
 
 /** YYYY-MM-01 for a YYYY-MM month. */

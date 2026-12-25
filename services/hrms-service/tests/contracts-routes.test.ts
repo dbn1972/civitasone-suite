@@ -34,6 +34,9 @@ const Q = await vi.hoisted(async () => {
 vi.mock("../src/shared/db.js", () => {
   const createSelectChain = (...args: unknown[]) => ({
     from: (t: unknown) => ({
+      // A bare `select().from(table)` (no where) is awaitable too -- the engagement catalogue read (UAT D5/D6).
+      then: (resolve: (v: unknown) => void, reject?: (e: unknown) => void) =>
+        Promise.resolve(H.selectFrom(...args)).then(resolve, reject),
       where: (...w: unknown[]) => {
         const result = H.selectFrom(...args, ...w);
         return {
@@ -166,6 +169,49 @@ afterAll(async () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("POST /v1/hrms/contracts (create)", () => {
+  // UAT D5/D6. The mock select queue is positional: employee lookup (where + limit = 2 values),
+  // then the tenant type master, then the canonical catalogue (loadTypeRows).
+  const CANON = [{ category: "contractual", maxContractMonths: 60 }];
+  const queueFor = (employeeType: string, tenantTypes: unknown[] = []) => {
+    H.selectFrom.mockResolvedValueOnce([{ id: EMP_ID, tenantId: TENANT, employeeType }]);
+    H.selectFrom.mockResolvedValueOnce([{ id: EMP_ID, tenantId: TENANT, employeeType }]);
+    H.selectFrom.mockResolvedValueOnce(tenantTypes);
+    H.selectFrom.mockResolvedValueOnce(CANON);
+  };
+  const post = async (payload: unknown) => (await buildApp()).inject({ method: "POST", url: "/v1/hrms/contracts", headers: auth(), payload: payload as never });
+
+  it("UAT D5: accepts canonical 'contractual' staff (202)", async () => {
+    queueFor("contractual");
+    expect((await post(validCreateBody)).statusCode).toBe(202);
+  });
+
+  it("UAT D5: accepts a tenant-defined type in the contractual category (202)", async () => {
+    queueFor("CNTR-ENG", [{ code: "CNTR-ENG", category: "contractual" }]);
+    expect((await post(validCreateBody)).statusCode).toBe(202);
+  });
+
+  it("UAT D5: still refuses a permanent employee (422 EMPLOYEE_NOT_CONTRACT_TYPE)", async () => {
+    queueFor("permanent");
+    const r = await post(validCreateBody);
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error?.code ?? r.json().code).toBe("EMPLOYEE_NOT_CONTRACT_TYPE");
+  });
+
+  it("UAT D6: refuses a 120-month contract (422 CONTRACT_EXCEEDS_MAX_DURATION), accepts exactly 60", async () => {
+    queueFor("contractual");
+    const r = await post({ ...validCreateBody, startDate: "2026-01-01", endDate: "2036-01-01" });
+    expect(r.statusCode).toBe(422);
+    expect(JSON.stringify(r.json())).toContain("CONTRACT_EXCEEDS_MAX_DURATION");
+    expect(JSON.stringify(r.json())).toContain("60 months");
+    queueFor("contractual");
+    expect((await post({ ...validCreateBody, startDate: "2026-01-01", endDate: "2031-01-01" })).statusCode).toBe(202);
+  });
+
+  it("UAT D6: legacy 'contract' carries the same 60-month cap", async () => {
+    queueFor("contract");
+    expect((await post({ ...validCreateBody, startDate: "2026-01-01", endDate: "2036-01-01" })).statusCode).toBe(422);
+  });
+
   it("creates a contract (202)", async () => {
     // The route now pre-checks the employee (exists, type 'contract') and that no active contract exists,
     // instead of accepting and letting the consumer silently reject (UAT DB report g1-hrms, item 6).
