@@ -10,6 +10,8 @@ import { scopedRead } from "../../shared/db.js";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
 import { recordAudit } from "./fin03-commands.js";
+import { calculateCtc, type CtcConfigRow } from "../ctc/calculator.js";
+import { resolveRunStatutoryConfig } from "./consumer.js";
 import { mergeSubsistenceSettings } from "./subsistence.js";
 import { resolveSubsistenceConfig } from "./subsistence-repo.js";
 import {
@@ -204,23 +206,26 @@ export async function worldClassPayrollRoutes(app: FastifyInstance): Promise<voi
   app.post("/v1/payroll/ctc/calculate", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, ROLES);
-    const body = z.object({ ctcMinor: z.number().int().positive() }).parse(req.body);
-    const config = await repo.listCtcConfig(ctx.tenantId);
-    const comps = (config as any[]).map((c: any) => {
-      let amt = 0;
-      if (c.calc_type === "pct_of_ctc") {
-        amt = Math.round(body.ctcMinor * Number(c.value) / 100);
-      } else if (c.calc_type === "pct_of_basic") {
-        const basic = Math.round(body.ctcMinor * 40 / 100);
-        amt = Math.round(basic * Number(c.value) / 100);
-      } else {
-        amt = Math.round(Number(c.value));
-      }
-      return { code: c.component_code, name: c.component_name, amountMinor: amt, isEmployerCost: c.is_employer_cost };
+    // UAT: float math silently rounded a CTC above 2^53 paise. A JSON number must be a safe integer; a larger
+    // CTC is sent as a digit string. Everything below is bigint.
+    const body = z.object({
+      ctcMinor: z.union([
+        z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        z.string().regex(/^[1-9]\d{0,17}$/, "ctcMinor must be a positive integer number of paise"),
+      ]),
+    }).parse(req.body);
+    const ctcMinor = BigInt(body.ctcMinor);
+    const config = (await repo.listCtcConfig(ctx.tenantId)) as unknown as CtcConfigRow[];
+    const month = new Date().toISOString().slice(0, 7);
+    const cfg = await scopedRead((tx) => resolveRunStatutoryConfig(tx as never, ctx.tenantId, month));
+    const r = calculateCtc(ctcMinor, config, cfg);
+    const num = (v: bigint): number => Number(v); // exact up to 2^53; the *Exact strings below are authoritative
+    return reply.send({
+      ctcMinor: num(r.ctcMinor), grossMinor: num(r.grossMinor), employerCostMinor: num(r.employerCostMinor), basicMinor: num(r.basicMinor),
+      exact: { ctcMinor: r.ctcMinor.toString(), grossMinor: r.grossMinor.toString(), employerCostMinor: r.employerCostMinor.toString(), basicMinor: r.basicMinor.toString() },
+      basicSource: r.basicSource, esiApplies: r.esiApplies, warnings: r.warnings,
+      components: r.components.map((c) => ({ code: c.code, name: c.name, amountMinor: num(c.amountMinor), amountMinorExact: c.amountMinor.toString(), isEmployerCost: c.isEmployerCost })),
     });
-    const gross = comps.filter((c: any) => !c.isEmployerCost).reduce((s: number, c: any) => s + c.amountMinor, 0);
-    const employerCost = comps.filter((c: any) => c.isEmployerCost).reduce((s: number, c: any) => s + c.amountMinor, 0);
-    return reply.send({ ctcMinor: body.ctcMinor, grossMinor: gross, employerCostMinor: employerCost, components: comps });
   });
 
   // Payroll Comparison (month-on-month)
