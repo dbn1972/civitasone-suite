@@ -36,6 +36,7 @@ import { db } from "../../shared/db.js";
 import { hrmsEmployees } from "./schema.js";
 import { registerLoanConsumers } from "./loans-consumer.js";
 import { COMMANDS } from "../../topics.js";
+import { buildLoanSchedule } from "./loans-emi.js";
 
 // Mirrors the ad hoc local table definition already duplicated in both
 // loans-routes.ts and loans-consumer.ts (this module has no shared
@@ -59,6 +60,7 @@ const hrmsLoans = employeeSchema.table("hrms_loans", {
   lastEmiDate: date("last_emi_date"),
   purpose: text("purpose"),
   status: varchar("status", { length: 16 }).notNull().default("active"),
+  approvedBy: uuid("approved_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   createdBy: uuid("created_by").notNull(),
   version: integer("version").notNull().default(1),
@@ -132,7 +134,7 @@ async function cleanupEmployee(tenantId: string, employeeId: string): Promise<vo
 }
 
 interface LoanSeed {
-  status: "active" | "completed" | "cancelled";
+  status: "pending" | "approved" | "active" | "completed" | "cancelled";
   emiMinor: bigint;
   totalEmis: number;
   emisPaid: number;
@@ -295,6 +297,88 @@ describe("GAP-HR-ADVANCES-02: salary advance reject consumer", () => {
       // status='pending' matched zero rows.
       expect(after?.status).toBe("rejected");
       expect(after?.rejectionReason).toBeNull();
+    } finally {
+      await cleanupEmployee(tenantId, employeeId);
+    }
+  });
+});
+
+async function publishLoanCmd(q: MemoryQueue, topic: string, tenantId: string, actorId: string, payload: Record<string, unknown>): Promise<void> {
+  await q.publish(topic, {
+    messageId: randomUUID(), type: topic,
+    tenantId, actorId, correlationId: randomUUID(), schemaVersion: "1.0",
+    payload: { ...payload, tenantId },
+  });
+  await q.drain();
+}
+
+describe("Loan maker-checker + reducing-balance EMI (UAT D1/D2)", () => {
+  it("create lands as 'pending' with nothing disbursed/outstanding; disburse is refused until approved", async () => {
+    const { tenantId, employeeId, actorId } = await seedEmployee();
+    try {
+      const q = await buildQueue();
+      const id = randomUUID();
+      await publishLoanCmd(q, COMMANDS.loanCreate, tenantId, actorId, {
+        id, employeeId, loanType: "hba", sanctionedAmountMinor: 120000000, interestRateBps: 700,
+        emiMinor: 1393302, totalEmis: 120, sanctionDate: "2026-12-20",
+      });
+      let row = await getLoan(tenantId, id);
+      expect(row?.status).toBe("pending");
+      expect(row?.disbursedAmountMinor).toBe(0n);
+      expect(row?.outstandingMinor).toBe(0n);
+
+      // disburse without approval: guarded UPDATE/SELECT matches nothing
+      await publishLoanCmd(q, COMMANDS.loanDisburse, tenantId, randomUUID(), { id });
+      row = await getLoan(tenantId, id);
+      expect(row?.status).toBe("pending");
+      expect(row?.disbursedAmountMinor).toBe(0n);
+    } finally {
+      await cleanupEmployee(tenantId, employeeId);
+    }
+  });
+
+  it("a second actor approves (approvedBy recorded), then disburse activates with outstanding = principal + interest", async () => {
+    const { tenantId, employeeId, actorId } = await seedEmployee();
+    const approver = randomUUID();
+    try {
+      const q = await buildQueue();
+      const id = randomUUID();
+      await publishLoanCmd(q, COMMANDS.loanCreate, tenantId, actorId, {
+        id, employeeId, loanType: "hba", sanctionedAmountMinor: 120000000, interestRateBps: 700,
+        emiMinor: 1000000, totalEmis: 120, sanctionDate: "2026-12-20",
+      });
+      await publishLoanCmd(q, COMMANDS.loanApprove, tenantId, approver, { id });
+      let row = await getLoan(tenantId, id);
+      expect(row?.status).toBe("approved");
+      expect(row?.approvedBy).toBe(approver);
+      expect(row?.disbursedAmountMinor).toBe(0n);
+
+      await publishLoanCmd(q, COMMANDS.loanDisburse, tenantId, approver, { id });
+      row = await getLoan(tenantId, id);
+      const sched = buildLoanSchedule(120000000, 700, 120);
+      expect(row?.status).toBe("active");
+      expect(row?.disbursedAmountMinor).toBe(120000000n);
+      expect(row?.emiMinor).toBe(BigInt(sched.emiMinor));
+      expect(row?.outstandingMinor).toBe(BigInt(sched.totalPayableMinor));
+      expect(sched.totalPayableMinor).toBeGreaterThan(120000000);
+    } finally {
+      await cleanupEmployee(tenantId, employeeId);
+    }
+  });
+
+  it("the final EMI clears the remaining balance exactly (rounding remainder) and completes the loan", async () => {
+    const { tenantId, employeeId, actorId } = await seedEmployee();
+    try {
+      // 2 instalments left; outstanding is 1 paisa more than 2 x EMI would leave
+      const loanId = await seedLoan(tenantId, employeeId, actorId, {
+        status: "active", emiMinor: 500000n, totalEmis: 12, emisPaid: 11, outstandingMinor: 500003n,
+      });
+      const q = await buildQueue();
+      await publishEmiPaid(q, tenantId, actorId, loanId);
+      const after = await getLoan(tenantId, loanId);
+      expect(after?.emisPaid).toBe(12);
+      expect(after?.outstandingMinor).toBe(0n);
+      expect(after?.status).toBe("completed");
     } finally {
       await cleanupEmployee(tenantId, employeeId);
     }

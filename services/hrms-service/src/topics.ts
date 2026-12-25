@@ -73,6 +73,9 @@ export const COMMANDS = {
   outsourcedUpdate:         "hrms.outsourced.update",
   loanCreate:               "hrms.loan.create",
   loanEmiPaid:              "hrms.loan.emi_paid",
+  // Loan maker-checker: create -> pending; approve (second actor) -> approved; disburse -> active.
+  loanApprove:              "hrms.loan.approve",
+  loanDisburse:             "hrms.loan.disburse",
   // GAP-HR-LOANS-02: audit-on-export for the HR loans CSV (same async shape as
   // medicalClaimsListRead: route publishes, consumer writes the audit outbox).
   loanExportRecorded:       "hrms.loan.export_recorded",
