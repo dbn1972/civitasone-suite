@@ -5,6 +5,7 @@ import { idempotentId } from "@civitasone/auth";
 import { queue, cache } from "../../shared/infra.js";
 import { db, scopedRead } from "../../shared/db.js";
 import { sql } from "drizzle-orm";
+import { stdDeduction } from "../tax/engine.js";
 import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
 import { deterministicUuid } from "../../shared/deterministic-id.js";
@@ -907,6 +908,18 @@ export async function createOffCycle(ctx: RequestContext, body: CreateOffCycleIn
  * consumer (single source of truth), not the HTTP handler.
  */
 export async function processOffCycle(ctx: RequestContext, offCycleId: string, reason?: string): Promise<Accepted> {
+  // Fail closed up front: the consumer computes marginal TDS, and the tax engine throws for a financial year with no
+  // configured slabs -- a non-retryable queue failure after the 202. Refuse with a clear 422 here instead.
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(offCycleId);
+  const oc = !isUuid ? [] : (await scopedRead((tx) => tx.execute(sql`
+    SELECT period FROM payroll.off_cycle_runs WHERE id = ${offCycleId}::uuid AND tenant_id = ${ctx.tenantId}::uuid`))) as unknown as Array<{ period: string | null }>;
+  const per = oc[0]?.period;
+  if (per && /^\d{4}-\d{2}$/.test(per)) {
+    const m = Number(per.slice(5, 7));
+    const fyStart = m >= 4 ? Number(per.slice(0, 4)) : Number(per.slice(0, 4)) - 1;
+    try { stdDeduction("new", fyStart, ctx.tenantId); stdDeduction("old", fyStart, ctx.tenantId); }
+    catch { throw new HttpError(422, "FY_NOT_CONFIGURED", `income-tax slabs are not configured for FY ${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}; configure them before processing this off-cycle run`); }
+  }
   await queue.publish(COMMANDS.offCycleProcess, {
     messageId: deterministicUuid(`payroll-offcycle-process:${offCycleId}`),
     type: COMMANDS.offCycleProcess,

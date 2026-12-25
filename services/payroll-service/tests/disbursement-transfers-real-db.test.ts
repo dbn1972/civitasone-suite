@@ -507,6 +507,20 @@ describe("NACH files and return ingestion", () => {
     }
   });
 
+  it("UAT: a return against a run that is not disbursed posts no reversal and is parked for review", async () => {
+    const runId = await seedRun(TENANT, { status: "approved" });
+    await scoped(TENANT, (tx) => tx.execute(sql`UPDATE payroll.payroll_runs SET ledger_mode = 'export' WHERE id = ${runId}::uuid`));
+    expect((await bankFile(runId, "nach")).statusCode).toBe(200);
+    const up = await nachReturn(runId, returnFile([{ reference: "DT-EMP-002", amountMinor: EMPLOYEES[1]!.netPayMinor, statusCode: "1", reasonCode: "01" }]));
+    expect(up.statusCode).toBe(202);
+    const j = await scoped(TENANT, async (tx) => rowsOf(await tx.execute(sql`
+      SELECT 1 FROM payroll.payroll_journal_exports WHERE run_id = ${runId}::uuid AND stage = 'reversal'`)));
+    expect(j).toHaveLength(0);
+    const parked = await auditRows(TENANT, "settlement_reversal_skipped_run_not_disbursed", runId);
+    expect(parked).toHaveLength(1);
+    expect(detailOf(parked[0]!)).toMatchObject({ runStatus: "approved", requiresReview: true });
+  });
+
   it("D4: a stale return for the FIRST file cannot fail the retry that is in flight in the second file", async () => {
     const runId = await seedRun(TENANT);
     expect((await bankFile(runId, "nach")).statusCode).toBe(200);
