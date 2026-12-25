@@ -499,10 +499,11 @@ describe("NACH files and return ingestion", () => {
         expect(lines.find((l) => l.accountCode === "1101")!.debitMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString()); // Dr bank
         expect(lines.find((l) => l.accountCode === "2101")!.creditMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString()); // Cr net payable
       } else {
+        // Finance mode: no cross-service event yet -- parked for manual reversal via the requiresReview audit.
         const ev = await scoped(TENANT, async (tx) => rowsOf(await tx.execute(sql`
-          SELECT payload FROM _outbox.messages WHERE tenant_id = ${TENANT}::uuid AND topic = 'payroll.settlement.reversed' AND payload->>'runId' = ${runId}`)));
-        expect(ev).toHaveLength(1);
-        expect((ev[0]!.payload as { returnedMinor: string }).returnedMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString());
+          SELECT 1 FROM _outbox.messages WHERE tenant_id = ${TENANT}::uuid AND topic = 'payroll.settlement.reversed' AND payload->>'runId' = ${runId}`)));
+        expect(ev).toHaveLength(0);
+        expect(detailOf(audited[0]!)).toMatchObject({ requiresReview: true, manualReversalRequired: true, reversalPosted: false });
       }
     }
   });

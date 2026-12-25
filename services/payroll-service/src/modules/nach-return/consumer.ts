@@ -10,7 +10,7 @@ import { nachReturnFiles, nachReturnRecords } from "./schema.js";
 import { applyNachReturnToTransfers } from "../disbursement-transfers/ledger.js";
 import { runLedgerModeTx } from "../ledger-export/mode.js";
 import { markSlipsPaidFromSettledTransfersTx, markSlipsUnpaidForEmployeesTx } from "../ledger-export/repo.js";
-import { reversalJournalLines, payMonthEndDate } from "../ledger-export/journal.js";
+import { reversalJournalLines } from "../ledger-export/journal.js";
 import { findRunByIdForUpdateTx } from "../payroll/repo.js";
 import { storeAndAuditJournal } from "../payroll/consumer.js";
 
@@ -132,32 +132,23 @@ export function registerNachReturnConsumers(queue: Queue): void {
         const employeeIds = [...new Set(ledger.returnedLines.map((l) => l.employeeId))];
         const unpaid = await markSlipsUnpaidForEmployeesTx(tx, { tenantId: msg.tenantId, runId: payload.runId, actorId: msg.actorId, employeeIds });
         const run = returnRun;
+        const ledgerMode = await runLedgerModeTx(tx, payload.runId);
         if (run) {
           const lines = reversalJournalLines(returnedMinor);
           const postingDate = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
           const suffix = (payload.fileHash ?? msg.messageId).replace(/-/g, "");
-          if ((await runLedgerModeTx(tx, payload.runId)) === "export") {
+          if (ledgerMode === "export") {
             await storeAndAuditJournal(tx, msg, { runId: payload.runId, month: run.month, stage: "reversal", postingDate, lines, voucherSuffix: suffix });
-          } else {
-            // Finance path: finance-service posts the settlement from payroll.run.disbursed, so it reverses from this event.
-            await enqueue(tx, {
-              topic: EVENTS.settlementReversed, eventType: EVENTS.settlementReversed,
-              tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-              payload: {
-                runId: payload.runId, month: run.month, postingDate, periodEnd: payMonthEndDate(run.month),
-                returnedMinor: returnedMinor.toString(), fileReference: payload.fileReference ?? null,
-                reversalKey: `${payload.runId}:${suffix}`,
-                lines: lines.map((l) => ({ accountCode: l.accountCode, debitMinor: l.debitMinor.toString(), creditMinor: l.creditMinor.toString(), narration: l.narration })),
-              },
-            });
           }
+          // Finance mode: finance-service posts the settlement from payroll.run.disbursed. No reversal event is emitted yet (its
+          // finance consumer is a follow-up, to ship together); the audit below carries requiresReview so the reversal is done manually.
         }
         await enqueue(tx, {
           topic: AUDIT_TOPIC, eventType: AUDIT_TOPIC,
           tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
           payload: {
             service: "payroll", action: "settlement_reversed_for_returned_payments", resourceType: "payroll_run", resourceId: payload.runId, outcome: "success",
-            detail: { returnedMinor: returnedMinor.toString(), returnedLines: ledger.returnedLines.length, slipsMovedOutOfPaid: unpaid.length, fileReference: payload.fileReference ?? null, requiresReview: true },
+            detail: { returnedMinor: returnedMinor.toString(), returnedLines: ledger.returnedLines.length, slipsMovedOutOfPaid: unpaid.length, fileReference: payload.fileReference ?? null, requiresReview: true, reversalPosted: ledgerMode === "export", manualReversalRequired: ledgerMode !== "export" },
           },
         });
       }
