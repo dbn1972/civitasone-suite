@@ -2491,6 +2491,7 @@ async function processPayrollRun(
     // afford. See PR description for the full per-site batching analysis.
     // UAT L2-N5: only employees in service on at least one day of the period.
     const notInService: Array<{ employee: string; reason: string }> = [];
+    const gateExcluded: Array<{ employee: string; reason: string }> = [];
     const runEmployees = input.employees.filter((emp) => {
       if (p.departmentId && emp.departmentId !== p.departmentId) return false;
       // Multi-DDO: only pay employees whose department belongs to this run's DDO.
@@ -2500,7 +2501,14 @@ async function processPayrollRun(
       // DIC engagement gate: consultants (invoice/194J), third-party (agency/194C)
       // and apprentices (stipend) are NOT paid through the salary run — their pay
       // is handled by their own flows. Skip like the department/DDO filters above.
-      if (!isPayrollEligible(emp as { paymentRoute?: string; eligibleForPayroll?: boolean })) return false;
+      if (!isPayrollEligible(emp as { paymentRoute?: string; eligibleForPayroll?: boolean })) {
+        // UAT: an employee in the run's scope left out by the engagement gate was dropped with no trace.
+        const e = emp as { paymentRoute?: string | null; eligibleForPayroll?: boolean | null };
+        if (!groupMembers || groupMembers.has(emp.id)) {
+          gateExcluded.push({ employee: emp.employeeNo ?? emp.id, reason: e.eligibleForPayroll === false ? "not_eligible_for_payroll" : `payment_route_${String(e.paymentRoute ?? "").toLowerCase() || "unknown"}` });
+        }
+        return false;
+      }
       // UAT L2-N5: joined after the period end, or left before its start: not
       // in this run at all (no slip, no claim). Was paid a slip whose whole
       // month was recovered as LOP on Basic + DA only, HRA still paid.
@@ -2512,6 +2520,27 @@ async function processPayrollRun(
       return true;
     });
     const runEmployeeIds = runEmployees.map((emp) => emp.id);
+    // UAT: surface every exclusion of an in-scope employee instead of leaving them out silently --
+    // (a) held back by the engagement-policy gate, (b) a pay-group member the HRMS feed did not return at all
+    // (inactive / wrong status / feed filtered them), so a bankable employee missing from a run is explained.
+    if (gateExcluded.length > 0) {
+      await audit(tx, msg, "warning", "payroll_run", p.id, {
+        code: "EMPLOYEES_EXCLUDED_BY_PAYMENT_ROUTE",
+        message: `${gateExcluded.length} employee(s) in the run's scope are paid outside the salary payroll (payment route / not eligible for payroll) and are not in this run`,
+        count: gateExcluded.length, employees: gateExcluded.slice(0, 200),
+      });
+    }
+    if (groupMembers) {
+      const fed = new Set(input.employees.map((e) => e.id));
+      const missing = [...groupMembers].filter((id) => !fed.has(id));
+      if (missing.length > 0) {
+        await audit(tx, msg, "warning", "payroll_run", p.id, {
+          code: "GROUP_MEMBERS_MISSING_FROM_HRMS_FEED",
+          message: `${missing.length} pay-group member(s) were not returned by HRMS for this run (inactive, or filtered out there) and are not in this run`,
+          count: missing.length, employeeIds: missing.slice(0, 200),
+        });
+      }
+    }
     if (notInService.length > 0) {
       await audit(tx, msg, "warning", "payroll_run", p.id, {
         code: "EMPLOYEES_NOT_IN_SERVICE",
