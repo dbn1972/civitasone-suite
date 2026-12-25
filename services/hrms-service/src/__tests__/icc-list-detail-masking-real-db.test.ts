@@ -163,3 +163,26 @@ describe("GAP-HR-ICC-02/03: the detail route is icc_member-ONLY (excludes hr_adm
     expect(res.statusCode).toBe(404);
   });
 });
+
+describe("ICC hearings (in-camera, POSH s.16) are icc_member-ONLY, same as the detail route", () => {
+  it("GET hearings returns 403 for hr_admin and super_admin, 200 for icc_member", async () => {
+    const id = await fileComplaint();
+    const url = `/v1/hrms/icc/complaints/${id}/hearings`;
+    for (const roles of [["hr_admin"], ["super_admin"]]) {
+      const res = await app.inject({ method: "GET", url, headers: auth(randomUUID(), roles) });
+      expect(res.statusCode).toBe(403);
+    }
+    const ok = await app.inject({ method: "GET", url, headers: auth(ICC_MEMBER, ["icc_member"]) });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it("POST hearings returns 403 for hr_admin, 201 for icc_member", async () => {
+    const id = await fileComplaint();
+    const url = `/v1/hrms/icc/complaints/${id}/hearings`;
+    const payload = { hearingDate: "2026-01-15", notes: "in-camera notes", finding: "substantiated" };
+    const denied = await app.inject({ method: "POST", url, headers: auth(HR_ADMIN, ["hr_admin"]), payload });
+    expect(denied.statusCode).toBe(403);
+    const ok = await app.inject({ method: "POST", url, headers: auth(ICC_MEMBER, ["icc_member"]), payload });
+    expect(ok.statusCode).toBe(201);
+  });
+});

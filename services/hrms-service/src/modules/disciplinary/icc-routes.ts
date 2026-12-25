@@ -183,8 +183,11 @@ export async function iccRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  // Hearing notes/finding are in-camera (POSH s.16): icc_member-ONLY, the same
+  // confidentiality level as the detail route above (NOT hr_admin/super_admin),
+  // and every read/write is audited.
   app.post("/v1/hrms/icc/complaints/:id/hearings", async (req, reply) => {
-    const ctx = resolveContext(req); requireRole(ctx, ICC_ROLES);
+    const ctx = resolveContext(req); requireRole(ctx, IDENTITY_ROLES);
     const { id } = idParam.parse(req.params);
     z.object({
       hearingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -192,15 +195,33 @@ export async function iccRoutes(app: FastifyInstance): Promise<void> {
       finding: z.string().max(24).optional(),
     }).parse(req.body);
     const hid = randomUUID();
+    await db.transaction((tx) => auditLog(tx, {
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorId,
+      action: "record_hearing",
+      resourceType: "icc_hearing",
+      resourceId: hid,
+      correlationId: ctx.correlationId,
+      payload: { complaintId: id },
+    }));
     await publishF3Write(ctx, "disciplinary_icc_routes__1", hid, { body: (req.body as Record<string, unknown>) ?? {}, params: req.params as Record<string, unknown>, query: req.query as Record<string, unknown> })
     return reply.code(201).send({ id: hid, complaintId: id }) as any;
   });
 
   app.get("/v1/hrms/icc/complaints/:id/hearings", async (req, reply) => {
-    const ctx = resolveContext(req); requireRole(ctx, ICC_ROLES);
+    const ctx = resolveContext(req); requireRole(ctx, IDENTITY_ROLES);
     const { id } = idParam.parse(req.params);
     const rows = await scopedRead((tx) => tx.select().from(hrmsIccHearings)
       .where(and(eq(hrmsIccHearings.tenantId, ctx.tenantId), eq(hrmsIccHearings.complaintId, id))));
+    await db.transaction((tx) => auditLog(tx, {
+      tenantId: ctx.tenantId,
+      actorId: ctx.actorId,
+      action: "read_hearings",
+      resourceType: "icc_complaint",
+      resourceId: id,
+      correlationId: ctx.correlationId,
+      payload: { count: rows.length },
+    }));
     return reply.send({ data: rows });
   });
 
