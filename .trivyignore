@@ -87,8 +87,8 @@ CVE-2026-84504 exp:2027-01-31
 # (explicit Fastify bodyLimit on every service, enforced by scripts/ci/fastify-bodylimit-guard.mjs),
 # so no collection can reach a memory-exhausting size. The real fix is the zod 3->4 major upgrade
 # across ~70 packages, scheduled post-release. The dev-only zod 4.6.5 copy is already patched to 4.6.6.
-CVE-2023-54404 exp:2026-11-23
-GHSA-mrhx-c7xc-m3w5 exp:2026-11-23
+CVE-2023-54404 exp:2027-01-31
+GHSA-mrhx-c7xc-m3w5 exp:2027-01-31
 
 # 2026-10-26 (codescan/trivy-base-image): Debian 12.15 OS-layer CVEs with NO fixed
 # version. Base image is already the latest node 20.x bookworm-slim
@@ -124,3 +124,17 @@ CVE-2026-58471 exp:2026-12-31
 CVE-2026-58472 exp:2026-12-31
 # perl-base - fix_deferred
 CVE-2026-9538 exp:2026-12-31
+
+# 2026-12-25 (fix/cve-allowlist-domutils-parse5): domutils/parse5 HTML-parser DoS.
+# Real fix is parse5>=8.1.1 / domutils>=4.1.0 -- both ESM-only majors that only require()
+# cleanly on Node 22+, but the runtime is node:20.20.2 (ARG NODE_VERSION), so the bump breaks
+# mjml/jsdom/cheerio at runtime (attempted + closed as PR #2807). Owner-approved dated exception
+# 2026-12-25, aligned to the SEC-018/REL-016 cohort. Reachability limited (internal mjml templates
+# + dev-only @lhci lighthouse, not untrusted request bodies); bodyLimit<=1MiB bounds input SIZE (not parse CPU/recursion; a crafted <=1MiB doc can still stress the parser).
+# Real fix = Node 20->22 upgrade then parse5 8 / domutils 4, tracked SEC-018.
+CVE-2026-133245 exp:2027-01-31
+GHSA-wp8c-jm64-5g84 exp:2027-01-31
+CVE-2026-145165 exp:2027-01-31
+GHSA-42h4-gpjh-8xhf exp:2027-01-31
+CVE-2026-145164 exp:2027-01-31
+GHSA-67qx-9g9r-35qr exp:2027-01-31
