@@ -30,6 +30,8 @@ import {
   computeCompensation, canRelease, isTerminal, isOfferEditable, type ApprovalStage,
 } from "./offer-domain.js";
 import * as repo from "./offer-repo.js";
+import { joiningDateSchema } from "./validators.js";
+import { isTerminalApplication } from "./screening.js";
 import type { OfferRow } from "./offer-repo.js";
 
 const HR_ROLES = ["hr_admin", "hr_officer", "super_admin"];
@@ -51,7 +53,8 @@ function jsonSafe(v: unknown): unknown {
 }
 
 const compBody = {
-  basicMinor: z.coerce.number().int().min(0).default(0),
+  // A zero-CTC draft offer is meaningless: basic pay is required and must be positive (paise).
+  basicMinor: z.coerce.number().int().min(1, "basicMinor must be a positive amount in paise"),
   joiningBonusMinor: z.coerce.number().int().min(0).default(0),
   relocationMinor: z.coerce.number().int().min(0).default(0),
   variablePayMinor: z.coerce.number().int().min(0).default(0),
@@ -60,7 +63,8 @@ const compBody = {
   payLevel: z.coerce.number().int().min(1).max(18).optional(),
   payCell: z.coerce.number().int().min(1).max(40).optional(),
   templateRef: z.string().max(200).optional(),
-  joiningDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  // A real calendar date (2027-02-31 is rejected), today (IST) or later.
+  joiningDate: joiningDateSchema.optional(),
 };
 
 function comp(body: { basicMinor: number | bigint; joiningBonusMinor: number | bigint; relocationMinor: number | bigint; variablePayMinor: number | bigint }) {
@@ -80,6 +84,10 @@ export async function offerRoutes(app: FastifyInstance): Promise<void> {
       approvalChain: z.array(z.object({ stage: z.string().min(1).max(64), role: z.string().min(1).max(48) })).min(1).max(10).optional(),
     }).parse(req.body);
     const a = await mustApp(ctx.tenantId, id);
+    // A withdrawn / rejected application can no longer be offered, whatever its screening decision says.
+    if (isTerminalApplication(a)) {
+      throw new HttpError(409, "APPLICATION_NOT_ACTIVE", `an offer cannot be made on a ${a.status === "withdrawn" || a.stage === "withdrawn" ? "withdrawn" : "rejected"} application`);
+    }
     // An offer is made to a selected candidate — the application must be shortlisted.
     if (a.screeningDecision !== "shortlisted") {
       throw new HttpError(409, "NOT_SHORTLISTED", "an offer can only be made to a shortlisted candidate");

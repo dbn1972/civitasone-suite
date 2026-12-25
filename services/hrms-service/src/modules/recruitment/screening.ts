@@ -57,6 +57,14 @@ export function autoScreenDecision(eligibilityResult: { eligible?: boolean } | n
  * two columns track different things (pipeline position vs record
  * lifecycle) and only coincidentally share some of the same words.
  */
+/**
+ * A withdrawn / rejected application is out of the pipeline: it may not be shortlisted or offered.
+ * (Re-shortlisting a rejected application goes through the maker-checker override flow instead.)
+ */
+export function isTerminalApplication(a: { stage: string; status: string }): boolean {
+  return ["withdrawn", "rejected"].includes(a.status) || ["withdrawn", "rejected", "not_selected"].includes(a.stage);
+}
+
 export function stageForScreeningDecision(decision: ScreeningDecision): string | null {
   if (decision === "shortlisted") return "shortlisted";
   if (decision === "ineligible") return "rejected";

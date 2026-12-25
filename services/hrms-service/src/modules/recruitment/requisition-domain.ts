@@ -18,6 +18,14 @@ export const DEFAULT_GOVT_CHAIN: ApprovalStage[] = [
   { stage: "Competent Authority", role: "competent_authority" },
 ];
 
+/**
+ * Approver roles that are inherently tied to the requisition's own department (the hiring manager / head of the
+ * hiring department). A pending stage held by one of these does NOT grant cross-department access -- a
+ * Finance hiring manager must still not approve a PWD-department requisition (UAT D1 widens access only for
+ * the department-independent stages: finance, legal, competent authority ...).
+ */
+export const DEPARTMENT_BOUND_APPROVER_ROLES: readonly string[] = ["hiring_manager", "department_head", "manager"];
+
 /** The role permitted to act at the requisition's current stage, or null. */
 export function currentStageRole(chain: ApprovalStage[], currentStage: number): string | null {
   if (currentStage < 0 || currentStage >= chain.length) return null;

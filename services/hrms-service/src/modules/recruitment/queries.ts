@@ -17,9 +17,9 @@ import { isApplicationOpen, applicationClosedReason } from "./job-publication.js
  * See routes.ts's GET /v1/hrms/job-openings handler for the resolveDeptScope
  * call this threads through from.
  */
-export async function listJobOpenings(tenantId: string, limit: number, departmentId?: string) {
-  return cache.listOrLoad(tenantId, "job_opening", `list:${limit}:${departmentId ?? "all"}`, async () => {
-    const rows = await repo.listJobOpeningsByTenant(tenantId, limit, departmentId);
+export async function listJobOpenings(tenantId: string, limit: number, departmentId?: string, opts: repo.JobOpeningListOpts = {}) {
+  return cache.listOrLoad(tenantId, "job_opening", `list:${limit}:${departmentId ?? "all"}:${opts.status ?? "any"}:${opts.offset ?? 0}`, async () => {
+    const rows = await repo.listJobOpeningsByTenant(tenantId, limit, departmentId, opts);
     const [appCounts, rosterStatuses, deptRows] = await Promise.all([
       repo.countApplicationsByJob(tenantId, rows.map((r) => r.id)),
       // GAP-RECRUITMENT-HOME-05: ONE batched query for every row's roster status (no N+1).

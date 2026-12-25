@@ -85,10 +85,15 @@ beforeAll(async () => {
     `;
   });
 
+  // Interviews are booked against these two fixed employees on fixed dates: clear leftovers from an earlier
+  // run so the double-booking checks (UAT S2 made real interviewers mandatory) stay re-runnable.
+  await asTenant((tx) => tx`DELETE FROM recruitment.hrms_interviews WHERE panel_members ?| ${[FIN_MGR_EMP, PWD_MGR_EMP, PWD_MGR_SUB]}`);
+
   app = await buildApp();
 });
 
 afterAll(async () => {
+  await asTenant((tx) => tx`DELETE FROM recruitment.hrms_interviews WHERE panel_members ?| ${[FIN_MGR_EMP, PWD_MGR_EMP, PWD_MGR_SUB]}`);
   await asTenant((tx) => tx`DELETE FROM employee.hrms_employees WHERE id IN (${FIN_MGR_EMP}, ${PWD_MGR_EMP})`);
   await app.close();
   await db.end({ timeout: 5 });
@@ -132,12 +137,57 @@ async function screeningDecision(applicationId: string, payload: Record<string, 
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+describe("UAT S2/S3/S5 — interview scheduling rejects orphans, mismatches and past dates (real DB)", () => {
+  it("404 for an application that does not exist, 422 for an unknown interviewer, with no row written", async () => {
+    const jobId = await createJobOpening(DEPT_FIN);
+    const appId = await applyAndGetId(jobId, `${uniq("orph")}@example.gov.in`);
+    const noApp = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobId, applicationId: randomUUID(), interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-05-01T10:00:00.000Z" },
+    });
+    expect(noApp.statusCode).toBe(404);
+    const noInterviewer = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobId, applicationId: appId, interviewerIds: [randomUUID()], scheduledAt: "2027-05-01T10:00:00.000Z" },
+    });
+    expect(noInterviewer.statusCode).toBe(422);
+    expect(noInterviewer.json().code).toBe("INTERVIEWER_NOT_FOUND");
+    await drain();
+    const rows = await asTenant((tx) => tx`select count(*)::int as n from recruitment.hrms_interviews where application_id = ${appId}`);
+    expect((rows[0] as { n: number }).n).toBe(0);
+  });
+
+  it("422 when the application belongs to a different opening; 422 for a past-dated interview; the user-linked id also resolves", async () => {
+    const jobA = await createJobOpening(DEPT_FIN);
+    const jobB = await createJobOpening(DEPT_FIN);
+    const appOfA = await applyAndGetId(jobA, `${uniq("mism")}@example.gov.in`);
+    const mismatch = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobB, applicationId: appOfA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-05-02T10:00:00.000Z" },
+    });
+    expect(mismatch.statusCode).toBe(422);
+    expect(mismatch.json().code).toBe("APPLICATION_OPENING_MISMATCH");
+    const past = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobA, applicationId: appOfA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2020-01-01T10:00:00.000Z" },
+    });
+    expect(past.statusCode).toBe(422);
+    expect(past.json().code).toBe("INTERVIEW_IN_PAST");
+    // the interviewer may also be identified by the user id the employee is linked to (user_ref)
+    const viaUser = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobA, applicationId: appOfA, interviewerIds: [PWD_MGR_SUB], scheduledAt: "2027-05-03T10:00:00.000Z" },
+    });
+    expect(viaUser.statusCode).toBe(201);
+  });
+});
+
 describe("HIGH — interview double-booking", () => {
   it("rejects a second interview for the same interviewer with an overlapping time window (409)", async () => {
     const jobId = await createJobOpening(DEPT_FIN);
     const appA = await applyAndGetId(jobId, `${uniq("ivA")}@example.gov.in`);
     const appB = await applyAndGetId(jobId, `${uniq("ivB")}@example.gov.in`);
-    const interviewerId = randomUUID();
+    const interviewerId = FIN_MGR_EMP; // a real employee (UAT S2: interviewers must exist)
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
@@ -159,7 +209,7 @@ describe("HIGH — interview double-booking", () => {
     const jobId = await createJobOpening(DEPT_FIN);
     const appA = await applyAndGetId(jobId, `${uniq("ivC")}@example.gov.in`);
     const appB = await applyAndGetId(jobId, `${uniq("ivD")}@example.gov.in`);
-    const interviewerId = randomUUID();
+    const interviewerId = FIN_MGR_EMP; // a real employee (UAT S2: interviewers must exist)
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
@@ -189,14 +239,14 @@ describe("HIGH — interview double-booking", () => {
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobId, applicationId: appA, interviewerIds: [randomUUID()], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
+      payload: { jobOpeningId: jobId, applicationId: appA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
     });
     expect(first.statusCode).toBe(201);
     await drain();
 
     const second = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobId, applicationId: appB, interviewerIds: [randomUUID()], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
+      payload: { jobOpeningId: jobId, applicationId: appB, interviewerIds: [PWD_MGR_EMP], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
     });
     expect(second.statusCode).toBe(201);
   });
@@ -403,7 +453,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
     const appId = await applyAndGetId(pwdJob, `${uniq("dept-iv")}@example.gov.in`);
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [randomUUID()], scheduledAt: "2027-04-01T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-01T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(created.statusCode).toBe(201);
     await drain();
@@ -419,7 +469,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
 
     const r = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(["manager"], FIN_MGR_SUB), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [randomUUID()], scheduledAt: "2027-04-02T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-02T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(r.statusCode).toBe(404);
   });
@@ -430,7 +480,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
 
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(["manager"], FIN_MGR_SUB), ...CT },
-      payload: { jobOpeningId: finJob, applicationId: appId, interviewerIds: [randomUUID()], scheduledAt: "2027-04-03T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: finJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-03T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(created.statusCode).toBe(201);
     await drain();
@@ -445,7 +495,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
     const appId = await applyAndGetId(pwdJob, `${uniq("dept-iv4")}@example.gov.in`);
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [randomUUID()], scheduledAt: "2027-04-04T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-04T09:00:00.000Z", durationMinutes: 30 },
     });
     await drain();
 
@@ -583,5 +633,89 @@ describe("MEDIUM — JD-template linkage", () => {
     const templateId = await createTemplate();
     await createJobOpening(DEPT_FIN); // unrelated job opening, no templateId
     expect(await getTemplateUseCount(templateId)).toBe(0);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+describe("UAT S8 — list filters + paging are honoured by the real queries", () => {
+  it("applications inbox: q / stage / limit / offset, with the filtered total", async () => {
+    const jobId = await createJobOpening(DEPT_FIN);
+    const names = ["Meenakshi Iyer", "Rohit Nair", "Farida Qureshi"];
+    for (const n of names) {
+      const r = await app.inject({ method: "POST", url: "/v1/hrms/applications", headers: { ...auth(), ...CT }, payload: { jobOpeningId: jobId, applicantName: n, email: `${uniq("inb")}@example.gov.in` } });
+      expect(r.statusCode).toBe(202);
+      await drain();
+    }
+    const list = async (qs: string) => (await app.inject({ method: "GET", url: `/v1/hrms/job-openings/${jobId}/applications${qs}`, headers: auth() })).json();
+    expect((await list("")).total).toBe(3);
+    const byName = await list("?q=iyer");
+    expect(byName.total).toBe(1);
+    expect(byName.data[0].applicantName).toBe("Meenakshi Iyer");
+    const page = await list("?limit=1&offset=2");
+    expect(page.total).toBe(3);
+    expect(page.data).toHaveLength(1);
+    expect((await list("?stage=applied")).total).toBe(3);
+    expect((await list("?stage=shortlisted")).total).toBe(0);
+  });
+
+  it("job openings: status + offset + x-total-count", async () => {
+    await createJobOpening(DEPT_FIN);
+    await createJobOpening(DEPT_FIN);
+    const open = await app.inject({ method: "GET", url: "/v1/hrms/job-openings?status=open&limit=1&offset=1", headers: auth() });
+    expect(open.statusCode).toBe(200);
+    expect(open.json()).toHaveLength(1);
+    expect(Number(open.headers["x-total-count"])).toBeGreaterThanOrEqual(2);
+    const closed = await app.inject({ method: "GET", url: "/v1/hrms/job-openings?status=closed&limit=50", headers: auth() });
+    expect(closed.statusCode).toBe(200);
+    for (const row of closed.json() as Array<{ status: string }>) expect(row.status).toBe("closed");
+  });
+
+  it("interviews: status / date / offset with total", async () => {
+    const jobId = await createJobOpening(DEPT_FIN);
+    const appA = await applyAndGetId(jobId, `${uniq("ivf-a")}@example.gov.in`);
+    const appB = await applyAndGetId(jobId, `${uniq("ivf-b")}@example.gov.in`);
+    for (const [appId, at] of [[appA, "2027-06-01T10:00:00.000Z"], [appB, "2027-06-02T10:00:00.000Z"]] as const) {
+      const r = await app.inject({ method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT }, payload: { jobOpeningId: jobId, applicationId: appId, interviewerIds: [PWD_MGR_EMP], scheduledAt: at } });
+      expect(r.statusCode).toBe(201);
+      await drain();
+    }
+    const get = async (qs: string) => (await app.inject({ method: "GET", url: `/v1/hrms/interviews?jobOpeningId=${jobId}${qs}`, headers: auth() })).json();
+    expect((await get("")).total).toBe(2);
+    const paged = await get("&limit=1&offset=1");
+    expect(paged.total).toBe(2);
+    expect(paged.data).toHaveLength(1);
+    expect((await get("&date=2027-06-01")).data).toHaveLength(1);
+    expect((await get("&from=2027-06-02&to=2027-06-30")).data).toHaveLength(1);
+    expect((await get("&status=scheduled")).total).toBe(2);
+    expect((await get("&status=completed")).total).toBe(0);
+  });
+});
+
+describe("UAT D1 — a finance approver in another department can view + clear their stage (real DB)", () => {
+  const SECOND_HR = "aaaaaaaa-e2e2-4000-8000-0000000000e1";
+  it("walks the default chain; finance_officer (Finance dept) approves a PWD requisition; a stranger stays 404", async () => {
+    const created = await app.inject({ method: "POST", url: "/v1/hrms/requisitions", headers: { ...auth(["hr_admin"]), ...CT }, payload: { title: uniq("ReqD1"), departmentId: DEPT_PWD } });
+    expect(created.statusCode).toBe(201);
+    await drain();
+    const id = created.json().id as string;
+    expect((await app.inject({ method: "POST", url: `/v1/hrms/requisitions/${id}/submit`, headers: auth(["hr_admin"]) })).statusCode).toBe(200);
+    await drain();
+    const approve = async (roles: string[], sub: string) => {
+      const r = await app.inject({ method: "POST", url: `/v1/hrms/requisitions/${id}/approve`, headers: { ...auth(roles, sub), ...CT }, payload: {} });
+      await drain();
+      return r;
+    };
+    expect((await approve(["hiring_manager"], PWD_MGR_SUB)).statusCode).toBe(200); // stage 0, the PWD department's own hiring manager
+    expect((await approve(["hr_admin"], SECOND_HR)).statusCode).toBe(200);           // stage 1 (tenant-wide HR)
+
+    // stage 2 = finance_officer; this user is a FINANCE-department manager, the requisition is PWD's
+    const finOfficer = auth(["finance_officer", "manager"], FIN_MGR_SUB);
+    expect((await app.inject({ method: "GET", url: `/v1/hrms/requisitions/${id}`, headers: finOfficer })).statusCode).toBe(200);
+    const listed = await app.inject({ method: "GET", url: "/v1/hrms/requisitions?status=pending_approval&limit=200", headers: finOfficer });
+    expect((listed.json().data as Array<{ id: string }>).map((r) => r.id)).toContain(id);
+    // a department-scoped manager with no chain role cannot see it
+    expect((await app.inject({ method: "GET", url: `/v1/hrms/requisitions/${id}`, headers: auth(["manager"], UNLINKED_MGR_SUB) })).statusCode).toBe(404);
+    // the PWD hiring manager's department-bound stage was stage 0 -- their pending-stage access is not what grants this
+    expect((await approve(["finance_officer", "manager"], FIN_MGR_SUB)).statusCode).toBe(200);
   });
 });

@@ -21,6 +21,9 @@ const H = vi.hoisted(() => ({
   insertApprovalMock: vi.fn(),
   insertJobOpeningMock: vi.fn(),
   actorApprovedMock: vi.fn(),
+  listReqMock: vi.fn(),
+  countReqMock: vi.fn(),
+  deptScopeMock: vi.fn(),
 }));
 
 vi.mock("../src/shared/db.js", async (io) => {
@@ -42,7 +45,8 @@ vi.mock("../src/modules/recruitment/requisition-repo.js", async (io) => ({
   insertApproval: (...a: unknown[]) => H.insertApprovalMock(...a),
   insertJobOpening: (...a: unknown[]) => H.insertJobOpeningMock(...a),
   actorAlreadyApproved: (...a: unknown[]) => H.actorApprovedMock(...a),
-  listRequisitions: async () => [],
+  listRequisitions: (...a: unknown[]) => H.listReqMock(...a),
+  countRequisitions: (...a: unknown[]) => H.countReqMock(...a),
   listApprovals: async () => [],
 }));
 // This file is role/stage/SoD-focused; department scoping itself is covered
@@ -54,7 +58,7 @@ vi.mock("../src/modules/recruitment/requisition-repo.js", async (io) => ({
 // department-scoping on those two routes.
 vi.mock("../src/modules/recruitment/dept-scope.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
-  resolveDeptScope: async () => ({ tenantWide: true, departmentId: null }),
+  resolveDeptScope: async () => H.deptScopeMock(),
 }));
 
 import { buildApp } from "../src/app.js";
@@ -99,6 +103,9 @@ beforeEach(() => {
   H.insertApprovalMock.mockResolvedValue(undefined);
   H.insertJobOpeningMock.mockResolvedValue(undefined);
   H.actorApprovedMock.mockResolvedValue(false);
+  H.listReqMock.mockResolvedValue([]);
+  H.countReqMock.mockResolvedValue(0);
+  H.deptScopeMock.mockReturnValue({ tenantWide: true, departmentId: null });
 });
 afterAll(async () => { await sqlClient.end(); });
 
@@ -226,6 +233,122 @@ describe("recruitment requisition routes", () => {
     expect(r.json().status).toBe("published");
     expect(H.insertJobOpeningMock).toHaveBeenCalledOnce();
     expect(H.updateReqMock.mock.calls[0][3].status).toBe("published");
+    await app.close();
+  });
+
+  // UAT D3: the opening used to be created with no closesAt and refNo === the requisition number.
+  it("publishes with a real posting window and a refNo distinct from the requisition number (D3)", async () => {
+    H.findReqMock.mockResolvedValue(reqRow({ status: "approved", departmentId: DEPT }));
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/publish`, headers: auth(["hr_admin"]), payload: {} });
+    expect(r.statusCode).toBe(200);
+    const opening = H.insertJobOpeningMock.mock.calls[0][1];
+    expect(opening.refNo).toBe("JOB-ABCD1234");
+    expect(opening.refNo).not.toBe("REQ-ABCD1234");
+    expect(opening.postedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(opening.closesAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(opening.closesAt > opening.postedAt).toBe(true);
+    await app.close();
+  });
+
+  it("honours an explicit closesAt on publish and rejects a past one (D3)", async () => {
+    H.findReqMock.mockResolvedValue(reqRow({ status: "approved", departmentId: DEPT }));
+    const app = await buildApp();
+    const ok = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/publish`, headers: auth(["hr_admin"]), payload: { closesAt: "2099-12-31" } });
+    expect(ok.statusCode).toBe(200);
+    expect(H.insertJobOpeningMock.mock.calls[0][1].closesAt).toBe("2099-12-31");
+    H.insertJobOpeningMock.mockClear();
+    const past = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/publish`, headers: auth(["hr_admin"]), payload: { closesAt: "2020-01-01" } });
+    expect(past.statusCode).toBe(422);
+    expect(past.json().code).toBe("INVALID_CLOSES_AT");
+    expect(H.insertJobOpeningMock).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  // UAT D1: department scoping used to block a role-matched approver from another department, so the
+  // finance / competent-authority stages could only be cleared by super_admin or a same-department user.
+  describe("cross-department approvers (D1)", () => {
+    const OTHER_DEPT = "eeeeeeee-0000-4000-8000-0000000000ff";
+    const scoped = () => H.deptScopeMock.mockReturnValue({ tenantWide: false, departmentId: OTHER_DEPT });
+
+    it("lets the CURRENT-stage approver of another department view the requisition and its approvals", async () => {
+      scoped();
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT })); // stage 2 = finance_officer
+      const app = await buildApp();
+      const detail = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["finance_officer", "manager"], OTHER) });
+      expect(detail.statusCode).toBe(200);
+      const hist = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}/approvals`, headers: auth(["finance_officer", "manager"], OTHER) });
+      expect(hist.statusCode).toBe(200);
+      await app.close();
+    });
+
+    it("lets that approver clear the stage (approve) even though the requisition is in another department", async () => {
+      scoped();
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT }));
+      const app = await buildApp();
+      const r = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/approve`, headers: auth(["finance_officer", "manager"], OTHER), payload: { comments: "within budget" } });
+      expect(r.statusCode).toBe(200);
+      expect(r.json().currentStage).toBe(3);
+      await app.close();
+    });
+
+    it("does NOT open it to everyone: a non-chain role, a later-stage role, or a settled requisition stays 404", async () => {
+      scoped();
+      const app = await buildApp();
+      // a department-scoped manager with no role in the chain
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT }));
+      const stranger = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["manager"], OTHER) });
+      expect(stranger.statusCode).toBe(404);
+      // the department-bound stage (hiring manager) never crosses departments, even when it is their stage
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 0, departmentId: DEPT }));
+      const hm = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["hiring_manager"], OTHER) });
+      expect(hm.statusCode).toBe(404);
+      const hmApprove = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/approve`, headers: auth(["hiring_manager"], OTHER), payload: {} });
+      expect(hmApprove.statusCode).toBe(404);
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT }));
+      // the competent authority is in the chain but the requisition is not at their stage yet
+      const later = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["competent_authority"], OTHER) });
+      expect(later.statusCode).toBe(404);
+      // finance approver, but the requisition is no longer pending approval
+      H.findReqMock.mockResolvedValue(reqRow({ status: "approved", currentStage: 3, departmentId: DEPT }));
+      const settled = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["finance_officer"], OTHER) });
+      expect(settled.statusCode).toBe(404);
+      // and approver access never extends to editing / cloning another department's requisition
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT }));
+      const clone = await injectF3(app, { method: "POST", url: `/v1/hrms/requisitions/${REQ}/clone`, headers: auth(["finance_officer", "manager"], OTHER) });
+      expect(clone.statusCode).toBe(404);
+      await app.close();
+    });
+
+    it("still hides a confidential requisition from a non-privileged approver", async () => {
+      scoped();
+      H.findReqMock.mockResolvedValue(reqRow({ status: "pending_approval", currentStage: 2, departmentId: DEPT, confidential: true }));
+      const app = await buildApp();
+      const r = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["finance_officer"], OTHER) });
+      expect(r.statusCode).toBe(404);
+      await app.close();
+    });
+
+    it("list: passes the caller's roles so pending-stage approvers see cross-department requisitions", async () => {
+      scoped();
+      const app = await buildApp();
+      await injectF3(app, { method: "GET", url: "/v1/hrms/requisitions", headers: auth(["finance_officer", "manager"], OTHER) });
+      expect(H.listReqMock.mock.calls[0][1].approverRoles).toEqual(expect.arrayContaining(["finance_officer"]));
+      await app.close();
+    });
+  });
+
+  // UAT S8: limit / offset were silently ignored and no total was returned.
+  it("lists with limit/offset paging and a total (S8)", async () => {
+    H.listReqMock.mockResolvedValue([reqRow()]);
+    H.countReqMock.mockResolvedValue(41);
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "GET", url: "/v1/hrms/requisitions?status=draft&limit=10&offset=20", headers: auth(["hr_admin"]) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ total: 41, limit: 10, offset: 20 });
+    expect(H.listReqMock.mock.calls[0][1].status).toBe("draft");
+    expect(H.listReqMock.mock.calls[0][2]).toBe(10);
+    expect(H.listReqMock.mock.calls[0][3]).toBe(20);
     await app.close();
   });
 

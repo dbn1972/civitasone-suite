@@ -27,7 +27,7 @@ vi.mock("../src/modules/recruitment/repo.js", async (io) => ({
 }));
 vi.mock("../src/modules/recruitment/screening-repo.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
-  listApplicationsForVacancy: (...a: unknown[]) => H.list(...a),
+  searchApplicationsForVacancy: (...a: unknown[]) => H.list(...a),
 }));
 
 import { recruitmentRoutes } from "../src/modules/recruitment/routes.js";
@@ -56,7 +56,7 @@ describe("recruitment routes (h8 batch)", () => {
   });
 
   it("GET /v1/hrms/job-openings/:id/applications includes applicationNo", async () => {
-    H.list.mockResolvedValue([ROW]);
+    H.list.mockResolvedValue({ rows: [ROW], total: 1 });
     const app = Fastify();
     await app.register(recruitmentRoutes);
     const res = await app.inject({ method: "GET", url: "/v1/hrms/job-openings/22222222-0001-4000-8000-000000000002/applications" });

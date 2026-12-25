@@ -41,6 +41,7 @@ vi.mock("../src/modules/recruitment/screening-repo.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
   findApplication: (...a: unknown[]) => H.findApplication(...a),
   listApplicationsForVacancy: (...a: unknown[]) => H.listForVacancy(...a),
+  searchApplicationsForVacancy: (...a: unknown[]) => H.listForVacancy(...a),
 }));
 vi.mock("../src/modules/recruitment/settings-repo.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
@@ -352,7 +353,7 @@ describe("GET /v1/hrms/assessments/attempts/:id/admit-card", () => {
 
 describe("GET /v1/hrms/job-openings/:id/applications (DETAIL-08: contact masked before it leaves the service)", () => {
   it("returns masked email/mobile and never the full values", async () => {
-    H.listForVacancy.mockResolvedValue([{ ...APPLICATION, qualification: "B.Com", experienceYears: 3, skills: [], source: "public_portal", stage: "applied", appliedAt: new Date("2026-03-01T10:00:00Z"), category: "sc" }]);
+    H.listForVacancy.mockResolvedValue({ rows: [{ ...APPLICATION, qualification: "B.Com", experienceYears: 3, skills: [], source: "public_portal", stage: "applied", appliedAt: new Date("2026-03-01T10:00:00Z"), category: "sc" }], total: 1 });
     const app = await appWith(recruitmentRoutes);
     const res = await app.inject({ method: "GET", url: `/v1/hrms/job-openings/${JOB_ID}/applications` });
     expect(res.statusCode).toBe(200);

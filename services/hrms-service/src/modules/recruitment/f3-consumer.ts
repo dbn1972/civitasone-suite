@@ -34,7 +34,8 @@ import {
 } from "./requisition-domain.js";
 import { DEFAULT_OFFER_CHAIN, computeCompensation, canRelease, isTerminal, isOfferEditable } from "./offer-domain.js";
 import { normalizeEmail, mobileDedupKey } from "./candidate.js";
-import { autoScreenDecision } from "./screening.js";
+import { autoScreenDecision, isTerminalApplication } from "./screening.js";
+import { DEFAULT_APPLICATION_WINDOW_DAYS, addDaysIso, istDateOf } from "./job-publication.js";
 import { assessFee } from "./application-fee.js";
 import { commsEnabled, resolveDispatch, buildCommMessage, type InterviewCommType } from "./interview-comms.js";
 import { computeRetentionUntil, DEFAULT_RETENTION_DAYS } from "./interview-recording.js";
@@ -1576,15 +1577,19 @@ export function registerF3_recruitment_Consumers(queue: Queue): void {
             const r = await requisitionRepo.findRequisitionTx(tx, p.tenantId, id);
             if (!r) throw new HttpError(404, "NOT_FOUND", "requisition not found");
             const openingId = genId;
+            // UAT D3: a real posting window + a refNo distinct from the requisition number (the opening
+            // used to be created with no closesAt and refNo === requisitionNo).
+            const postedAt = istDateOf(Date.now());
+            const closesAt = (typeof body.closesAt === "string" && body.closesAt) ? body.closesAt : addDaysIso(postedAt, DEFAULT_APPLICATION_WINDOW_DAYS);
             await requisitionRepo.insertJobOpening(tx, {
                     id: openingId, tenantId: p.tenantId,
-                    refNo: r.requisitionNo, title: r.title,
+                    refNo: `JOB-${r.requisitionNo.replace(/^REQ-/, "")}`, title: r.title,
                     departmentId: r.departmentId!, designationId: r.designationId ?? null,
                     vacancies: r.vacancies, description: r.reason ?? null,
                     vacancyType: toVacancyType(r.recruitmentMode, r.campaignType), location: r.location ?? null,
                     qualification: r.qualification ?? null,
                     isPublished: true, status: "open",
-                    postedAt: new Date().toISOString().slice(0, 10),
+                    postedAt, closesAt,
                     createdBy: msg.actorId, updatedBy: msg.actorId,
                   } as never);
                   await requisitionRepo.updateRequisition(tx, p.tenantId, id, {
@@ -1848,6 +1853,8 @@ export function registerF3_recruitment_Consumers(queue: Queue): void {
                     // override that must go through the screening-decision endpoint (admin +
                     // reason, audited as an override).
                     if (BULK_SHORTLIST_BLOCKED.has(a.screeningDecision)) { skipped++; continue; }
+                    // A withdrawn / rejected application is out of the pipeline (mirrors the route's pre-count).
+                    if (isTerminalApplication(a)) { skipped++; continue; }
                     // GAP-RECRUITMENT-DETAIL-09: the single decision route also moves the pipeline stage
                     // (stageForScreeningDecision); bulk did not, leaving a shortlisted row at stage "applied".
                     // Only advance from "applied" so an application already further along is never dragged back.

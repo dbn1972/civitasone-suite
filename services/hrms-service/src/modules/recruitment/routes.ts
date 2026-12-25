@@ -30,7 +30,8 @@ export async function recruitmentRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/hrms/job-openings", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, ALL_ROLES);
-    const q = listQuerySchema.parse(req.query);
+    const q = listQuerySchema.extend({ status: z.string().min(1).max(24).optional() }).parse(req.query);
+    const listOpts = { ...(q.status ? { status: q.status } : {}), offset: q.offset };
     // HIGH finding: department scoping. A "manager" caller (ALL_ROLES includes
     // it, but it is not in HR_ROLES / TENANT_WIDE_ROLES) previously saw every
     // department's job openings tenant-wide -- the same resolveDeptScope
@@ -40,10 +41,15 @@ export async function recruitmentRoutes(app: FastifyInstance): Promise<void> {
     // caller, matching interview-routes.ts's own convention for that case.
     const deptScope = await resolveDeptScope(req, ctx);
     const rows = deptScope.tenantWide
-      ? await queries.listJobOpenings(ctx.tenantId, q.limit)
+      ? await queries.listJobOpenings(ctx.tenantId, q.limit, undefined, listOpts)
       : deptScope.departmentId
-        ? await queries.listJobOpenings(ctx.tenantId, q.limit, deptScope.departmentId)
+        ? await queries.listJobOpenings(ctx.tenantId, q.limit, deptScope.departmentId, listOpts)
         : [];
+    // The response contract is a bare array, so the filtered total travels in a header (UAT S8).
+    const total = deptScope.tenantWide
+      ? await repo.countJobOpeningsByTenant(ctx.tenantId, undefined, listOpts)
+      : deptScope.departmentId ? await repo.countJobOpeningsByTenant(ctx.tenantId, deptScope.departmentId, listOpts) : 0;
+    reply.header("x-total-count", String(total));
     sendValidated(reply, JobOpeningSummaryListSchema, rows);
   });
 
@@ -169,6 +175,8 @@ export async function recruitmentRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({
       id: r.id,
       jobOpeningId: r.jobOpeningId,
+      // UAT D4: the candidate profile this application is joined to (null for HR-recorded applicants with none).
+      candidateId: r.candidateId ?? null,
       applicationNo: r.applicationNo ?? null,
       applicantName: r.applicantName,
       // GAP-RECRUITMENT-DETAIL-08 (DPDP): masked here; the audited reveal-contact endpoint gives the full address.
@@ -195,7 +203,14 @@ export async function recruitmentRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, HR_ROLES);
     const { id } = idParam.parse(req.params);
-    const rows = await screeningRepo.listApplicationsForVacancy(ctx.tenantId, id);
+    // UAT S8: stage / q filters and real limit+offset paging (these were silently ignored).
+    const lq = z.object({
+      stage: z.string().min(1).max(32).optional(),
+      q: z.string().trim().min(1).max(100).optional(),
+      limit: z.coerce.number().int().min(1).max(500).default(100),
+      offset: z.coerce.number().int().min(0).default(0),
+    }).parse(req.query ?? {});
+    const { rows, total } = await screeningRepo.searchApplicationsForVacancy(ctx.tenantId, id, lq);
     return reply.send({
       data: rows.map((r) => ({
         id: r.id,
@@ -224,8 +239,11 @@ export async function recruitmentRoutes(app: FastifyInstance): Promise<void> {
         // and is already selected (screeningRepo does a plain `.select()`);
         // it just wasn't in this response's field whitelist.
         category: r.category,
+        candidateId: r.candidateId ?? null,
       })),
-      total: rows.length,
+      total,
+      limit: lq.limit,
+      offset: lq.offset,
     });
   });
 

@@ -4,7 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { queue } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
-import { createJdTemplateBody, updateJdTemplateBody, idParam } from "./validators.js";
+import { createJdTemplateBody, updateJdTemplateBody, idParam, postingWindowError } from "./validators.js";
 import * as templateRepo from "./jd-template-repo.js";
 import * as editionPolicyRepo from "./edition-policy-repo.js";
 import { REQUISITION_REQUIRED_MESSAGE } from "./edition-policy.js";
@@ -126,6 +126,10 @@ export async function jdTemplateRoutes(app: FastifyInstance): Promise<void> {
     };
 
     if (!payload.departmentId) throw new HttpError(400, "MISSING_FIELD", "departmentId is required");
+    if (payload.closesAt !== undefined) {
+      const windowErr = postingWindowError(undefined, payload.closesAt);
+      if (windowErr) throw new HttpError(422, "INVALID_CLOSES_AT", windowErr.message);
+    }
 
     await queue.publish(COMMANDS.jobCreate, {
       messageId: jobId, type: COMMANDS.jobCreate,

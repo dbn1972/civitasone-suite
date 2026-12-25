@@ -55,6 +55,8 @@ export const hrmsApplications = recruitmentSchema.table("hrms_applications", {
   id:            uuid("id").primaryKey().defaultRandom(),
   tenantId:      uuid("tenant_id").notNull(),
   jobOpeningId:  uuid("job_opening_id").notNull(),
+  // UAT D4 (migration 0274): the candidate profile this application belongs to (matched on email at insert).
+  candidateId:   uuid("candidate_id"),
   applicantName: text("applicant_name").notNull(),
   email:         text("email"),
   mobile:        encryptedText("mobile"),

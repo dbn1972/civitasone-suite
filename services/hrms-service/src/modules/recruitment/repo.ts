@@ -1,6 +1,9 @@
-import { eq, and, inArray, notInArray, sql, desc, ne, gt, gte } from "drizzle-orm";
+import { eq, and, or, inArray, notInArray, sql, desc, ne, gt, gte, lte } from "drizzle-orm";
 import { db, scopedRead} from "../../shared/db.js";
 import { hrmsJobOpenings, hrmsApplications, hrmsOffers, hrmsInterviews, type ApplicationRow, type JobOpeningRow, type InterviewRow } from "./schema.js";
+import { hrmsCandidates } from "./candidate-schema.js";
+import { hrmsEmployees } from "../employee/schema.js";
+import { normalizeEmail } from "./candidate.js";
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select">;
 
@@ -35,8 +38,34 @@ export async function insertJobOpening(tx: Writer, row: typeof hrmsJobOpenings.$
   await tx.insert(hrmsJobOpenings).values(row);
 }
 
+/**
+ * UAT D4: the candidate profile (candidate.hrms_candidates) an application belongs to, matched on the
+ * normalised email within the tenant. Null when the applicant has no candidate profile (HR-recorded
+ * walk-ins etc.). Skips withdrawn profiles, mirroring findDuplicateCandidates.
+ */
+export async function findCandidateIdByEmailTx(tx: Writer, tenantId: string, email: string | null | undefined): Promise<string | null> {
+  if (!email) return null;
+  const rows = await (tx as typeof db).select({ id: hrmsCandidates.id }).from(hrmsCandidates)
+    .where(and(eq(hrmsCandidates.tenantId, tenantId), eq(hrmsCandidates.normalizedEmail, normalizeEmail(email)), ne(hrmsCandidates.status, "withdrawn")))
+    .orderBy(desc(hrmsCandidates.createdAt))
+    .limit(1);
+  return rows[0]?.id ?? null;
+}
+
 export async function insertApplication(tx: Writer, row: typeof hrmsApplications.$inferInsert): Promise<void> {
-  await tx.insert(hrmsApplications).values(row);
+  // UAT D4: persist the candidate link so candidate and application are joined by id, not just by email.
+  const candidateId = row.candidateId ?? await findCandidateIdByEmailTx(tx, row.tenantId, row.email);
+  await tx.insert(hrmsApplications).values(candidateId ? { ...row, candidateId } : row);
+}
+
+/** UAT S2: which of `ids` are real people in this tenant (an employee id, or the user the employee is linked to). */
+export async function findKnownInterviewerIds(tenantId: string, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await scopedRead((tx) => tx.select({ id: hrmsEmployees.id, userRef: hrmsEmployees.userRef }).from(hrmsEmployees)
+    .where(and(eq(hrmsEmployees.tenantId, tenantId), or(inArray(hrmsEmployees.id, ids), inArray(hrmsEmployees.userRef, ids))!)));
+  const known = new Set<string>();
+  for (const r of rows) { known.add(r.id); if (r.userRef) known.add(r.userRef); }
+  return known;
 }
 
 /**
@@ -166,12 +195,34 @@ export async function insertOffer(tx: Writer, row: typeof hrmsOffers.$inferInser
  * applied to requisitions/interviews (dept-scope.ts) -- see routes.ts's
  * GET /v1/hrms/job-openings handler.
  */
-export async function listJobOpeningsByTenant(tenantId: string, limit = 100, departmentId?: string): Promise<JobOpeningRow[]> {
+/**
+ * UAT S8: `status` accepts the list's UI vocabulary (open / on_hold / closed -- closed meaning every
+ * other real status) or any raw status; `offset` pages through the list.
+ */
+export interface JobOpeningListOpts { status?: string; offset?: number }
+
+function jobOpeningListConds(tenantId: string, departmentId: string | undefined, opts: JobOpeningListOpts) {
+  const conds = [eq(hrmsJobOpenings.tenantId, tenantId)];
+  if (departmentId) conds.push(eq(hrmsJobOpenings.departmentId, departmentId));
+  if (opts.status) {
+    conds.push(opts.status === "closed"
+      ? notInArray(hrmsJobOpenings.status, ["open", "on_hold"])
+      : eq(hrmsJobOpenings.status, opts.status));
+  }
+  return conds;
+}
+
+export async function countJobOpeningsByTenant(tenantId: string, departmentId?: string, opts: JobOpeningListOpts = {}): Promise<number> {
+  const rows = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(hrmsJobOpenings)
+    .where(and(...jobOpeningListConds(tenantId, departmentId, opts))));
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function listJobOpeningsByTenant(tenantId: string, limit = 100, departmentId?: string, opts: JobOpeningListOpts = {}): Promise<JobOpeningRow[]> {
   return scopedRead((tx) => tx.select().from(hrmsJobOpenings)
-    .where(departmentId
-      ? and(eq(hrmsJobOpenings.tenantId, tenantId), eq(hrmsJobOpenings.departmentId, departmentId))
-      : eq(hrmsJobOpenings.tenantId, tenantId))
-    .limit(limit));
+    .where(and(...jobOpeningListConds(tenantId, departmentId, opts)))
+    .orderBy(desc(hrmsJobOpenings.createdAt), hrmsJobOpenings.id)
+    .limit(limit).offset(opts.offset ?? 0));
 }
 
 export async function countApplicationsByJob(tenantId: string, jobIds: string[]): Promise<Map<string, number>> {
@@ -234,14 +285,41 @@ export async function findInterviewByIdTx(tx: Writer, id: string, tenantId: stri
   return rows[0] ?? null;
 }
 
-export async function listInterviews(
-  tenantId: string,
-  filters: { jobOpeningId?: string; applicationId?: string; jobOpeningIdIn?: string[] },
-  limit = 50,
-): Promise<InterviewRow[]> {
+export interface InterviewFilters {
+  jobOpeningId?: string; applicationId?: string; jobOpeningIdIn?: string[];
+  /** UAT S8: exact interview status. */
+  status?: string;
+  /** UAT S8: scheduled date filters (YYYY-MM-DD): `date` is exact, `from`/`to` an inclusive range. */
+  date?: string; from?: string; to?: string;
+}
+
+function interviewConds(tenantId: string, filters: InterviewFilters) {
   const conds = [eq(hrmsInterviews.tenantId, tenantId)];
   if (filters.jobOpeningId) conds.push(eq(hrmsInterviews.jobOpeningId, filters.jobOpeningId));
   if (filters.applicationId) conds.push(eq(hrmsInterviews.applicationId, filters.applicationId));
+  if (filters.status) conds.push(eq(hrmsInterviews.status, filters.status));
+  if (filters.date) conds.push(eq(hrmsInterviews.scheduledDate, filters.date));
+  if (filters.from) conds.push(gte(hrmsInterviews.scheduledDate, filters.from));
+  if (filters.to) conds.push(lte(hrmsInterviews.scheduledDate, filters.to));
+  return conds;
+}
+
+/** Total interviews matching the filters (ignores limit/offset) -- the list's `total`. */
+export async function countInterviews(tenantId: string, filters: InterviewFilters): Promise<number> {
+  if (filters.jobOpeningIdIn && filters.jobOpeningIdIn.length === 0) return 0;
+  const conds = interviewConds(tenantId, filters);
+  if (filters.jobOpeningIdIn) conds.push(inArray(hrmsInterviews.jobOpeningId, filters.jobOpeningIdIn));
+  const rows = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(hrmsInterviews).where(and(...conds)));
+  return Number(rows[0]?.n ?? 0);
+}
+
+export async function listInterviews(
+  tenantId: string,
+  filters: InterviewFilters,
+  limit = 50,
+  offset = 0,
+): Promise<InterviewRow[]> {
+  const conds = interviewConds(tenantId, filters);
   // Department scoping (HIGH finding): restrict to interviews whose job
   // opening belongs to one of the caller's department's job openings --
   // see dept-scope.ts. Only set for a department-scoped (non-tenant-wide)
@@ -252,8 +330,8 @@ export async function listInterviews(
   }
   return scopedRead((tx) => tx.select().from(hrmsInterviews)
     .where(and(...conds))
-    .orderBy(desc(hrmsInterviews.scheduledDate))
-    .limit(limit));
+    .orderBy(desc(hrmsInterviews.scheduledDate), desc(hrmsInterviews.scheduledTime), hrmsInterviews.id)
+    .limit(limit).offset(offset));
 }
 
 /**

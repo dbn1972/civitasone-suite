@@ -47,6 +47,12 @@ const querySchema = z.object({
   jobOpeningId: z.string().uuid().optional(),
   applicationId: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  // UAT S8: these were silently ignored.
+  offset: z.coerce.number().int().min(0).default(0),
+  status: z.string().min(1).max(24).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export async function interviewRoutes(app: FastifyInstance): Promise<void> {
@@ -69,6 +75,23 @@ export async function interviewRoutes(app: FastifyInstance): Promise<void> {
 
     const when = new Date(body.scheduledAt);
     if (Number.isNaN(when.getTime())) throw new HttpError(400, "VALIDATION_FAILED", "scheduledAt must be an ISO date-time");
+    // UAT S5: an interview cannot be scheduled in the past (one minute of clock skew tolerated).
+    if (when.getTime() < Date.now() - 60_000) throw new HttpError(422, "INTERVIEW_IN_PAST", "scheduledAt must not be in the past");
+
+    // UAT S2/S3: the opening, the application and every interviewer must exist in this tenant, and the
+    // application must belong to the opening -- otherwise an orphan interview row was created (201).
+    const openingRow = await repo.findJobOpeningByTenant(body.jobOpeningId, ctx.tenantId);
+    if (!openingRow) throw new HttpError(404, "JOB_OPENING_NOT_FOUND", "job opening not found");
+    const applicationRow = await repo.findApplicationById(body.applicationId, ctx.tenantId);
+    if (!applicationRow) throw new HttpError(404, "APPLICATION_NOT_FOUND", "application not found");
+    if (applicationRow.jobOpeningId !== body.jobOpeningId) {
+      throw new HttpError(422, "APPLICATION_OPENING_MISMATCH", "the application belongs to a different job opening");
+    }
+    const knownInterviewers = await repo.findKnownInterviewerIds(ctx.tenantId, body.interviewerIds);
+    const unknownInterviewers = body.interviewerIds.filter((i) => !knownInterviewers.has(i));
+    if (unknownInterviewers.length > 0) {
+      throw new HttpError(422, "INTERVIEWER_NOT_FOUND", `unknown interviewer(s): ${unknownInterviewers.join(", ")}`);
+    }
     const scheduledDate = when.toISOString().slice(0, 10); // YYYY-MM-DD
     const scheduledTime = when.toISOString().slice(11, 16); // HH:MM
 
@@ -96,9 +119,13 @@ export async function interviewRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, ALL_ROLES);
     const q = querySchema.parse(req.query);
 
-    const filters: { jobOpeningId?: string; applicationId?: string; jobOpeningIdIn?: string[] } = {};
+    const filters: repo.InterviewFilters = {};
     if (q.jobOpeningId) filters.jobOpeningId = q.jobOpeningId;
     if (q.applicationId) filters.applicationId = q.applicationId;
+    if (q.status) filters.status = q.status;
+    if (q.date) filters.date = q.date;
+    if (q.from) filters.from = q.from;
+    if (q.to) filters.to = q.to;
 
     // HIGH finding: department scoping. A department-scoped caller only ever
     // sees interviews for job openings in their own department -- previously
@@ -109,21 +136,21 @@ export async function interviewRoutes(app: FastifyInstance): Promise<void> {
       if (q.jobOpeningId) {
         const opening = await repo.findJobOpeningByTenant(q.jobOpeningId, ctx.tenantId);
         if (!opening || !deptScope.departmentId || opening.departmentId !== deptScope.departmentId) {
-          return reply.send({ data: [] }); // scoped list: empty, not an error -- mirrors manager-employee-read-scope's "sees NOTHING" convention
+          return reply.send({ data: [], total: 0, limit: q.limit, offset: q.offset }); // scoped list: empty, not an error -- mirrors manager-employee-read-scope's "sees NOTHING" convention
         }
       } else if (q.applicationId) {
         const application = await repo.findApplicationById(q.applicationId, ctx.tenantId);
         const opening = application ? await repo.findJobOpeningByTenant(application.jobOpeningId, ctx.tenantId) : null;
         if (!opening || !deptScope.departmentId || opening.departmentId !== deptScope.departmentId) {
-          return reply.send({ data: [] });
+          return reply.send({ data: [], total: 0, limit: q.limit, offset: q.offset });
         }
       } else {
         filters.jobOpeningIdIn = deptScope.departmentId ? await repo.listJobOpeningIdsByDepartment(ctx.tenantId, deptScope.departmentId) : [];
       }
     }
 
-    const results = await repo.listInterviews(ctx.tenantId, filters, q.limit);
-    return reply.send({ data: results });
+    const [results, total] = await Promise.all([repo.listInterviews(ctx.tenantId, filters, q.limit, q.offset), repo.countInterviews(ctx.tenantId, filters)]);
+    return reply.send({ data: results, total, limit: q.limit, offset: q.offset });
   });
 
   // Submit scorecard
