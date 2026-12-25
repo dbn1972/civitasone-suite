@@ -8,7 +8,7 @@ import { ZodError } from "zod";
  * strict superset of the instanceof check, so it can only ever catch MORE
  * genuine ZodErrors, never fewer.
  */
-function isZodError(err: unknown): err is { issues: ZodIssueLike[] } {
+export function isZodError(err: unknown): err is { issues: ZodIssueLike[] } {
   if (err instanceof ZodError) return true;
   return (
     typeof err === "object" && err !== null &&

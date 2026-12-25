@@ -1,4 +1,4 @@
-import { createFastifyErrorHandler, isHttpError } from "./http.js";
+import { createFastifyErrorHandler, isHttpError, isZodError } from "./http.js";
 
 type HttpErrorCtor = new (status: number, code: string, message: string) => { status: number; code: string; message: string };
 type AppLike = { setErrorHandler: (handler: ReturnType<typeof createFastifyErrorHandler>) => void };
@@ -13,6 +13,12 @@ export type SchemaErrorHandlerOptions = {
    * Must be called BEFORE the route plugins are registered.
    */
   delegateFrameworkClientErrors?: boolean;
+  /**
+   * When set, Zod validation errors reaching a module-local handler are delegated to the shared handler so
+   * they get the uniform humanized envelope (plain-language fieldErrors) instead of raw Zod phrasings.
+   * Independent of delegateFrameworkClientErrors; must be called BEFORE the route plugins are registered.
+   */
+  delegateValidationErrors?: boolean;
 };
 
 const WRAPPED = Symbol.for("civitasone.schemas.setErrorHandler.wrapped");
@@ -40,14 +46,14 @@ export function registerSchemaErrorHandler(app: AppLike, HttpErrorClass?: HttpEr
   });
   app.setErrorHandler(shared);
 
-  if (!opts.delegateFrameworkClientErrors) return;
+  if (!opts.delegateFrameworkClientErrors && !opts.delegateValidationErrors) return;
   const hooked = app as unknown as { addHook: (name: "onRegister", fn: (instance: Record<string, unknown>) => void) => void };
   hooked.addHook("onRegister", (instance) => {
     const current = instance.setErrorHandler as ((h: unknown) => unknown) & { [WRAPPED]?: (h: unknown) => unknown };
     const real = current[WRAPPED] ?? current;
     const wrapper = function (this: unknown, handler: (...a: unknown[]) => unknown) {
       return real.call(instance, function (this: unknown, err: unknown, req: unknown, reply: unknown) {
-        if (isFrameworkClientError(err)) return (shared as unknown as (...a: unknown[]) => unknown)(err, req, reply);
+        if (isFrameworkClientError(err) || (opts.delegateValidationErrors && isZodError(err))) return (shared as unknown as (...a: unknown[]) => unknown)(err, req, reply);
         return handler.call(this, err, req, reply);
       });
     } as unknown as ((h: unknown) => unknown) & { [WRAPPED]?: (h: unknown) => unknown };
