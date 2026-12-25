@@ -22,6 +22,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import {
   DEFAULT_GOVT_CHAIN,
   currentStageRole,
+  DEPARTMENT_BOUND_APPROVER_ROLES,
   isFinalStage,
   canPublish,
   isEditable,
@@ -31,6 +32,7 @@ import {
 import * as repo from "./requisition-repo.js";
 import type { RequisitionRow } from "./requisition-schema.js";
 import { resolveDeptScope, type DeptScope } from "./dept-scope.js";
+import { postingWindowError } from "./validators.js";
 
 const HR_ROLES = ["hr_admin", "hr_officer", "super_admin"];
 const ADMIN_ROLES = ["hr_admin", "super_admin"];
@@ -42,6 +44,11 @@ const KNOWN_APPROVER_ROLES = new Set([
   "hiring_manager", "hr_admin", "hr_officer", "finance_officer",
   "competent_authority", "department_head", "super_admin",
 ]);
+
+// Read access (list / detail / approval history). Chain approver roles (finance_officer, competent_authority, ...)
+// may call these, but WHAT they can see is still narrowed by assertCanView / listRequisitions to their own
+// department, their own creations and requisitions pending at THEIR stage (UAT D1).
+const VIEW_ROLES = [...CREATE_ROLES, ...KNOWN_APPROVER_ROLES];
 
 function validateChain(chain: ApprovalStage[]): void {
   if (!Array.isArray(chain) || chain.length === 0) {
@@ -125,28 +132,35 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/v1/hrms/requisitions", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, CREATE_ROLES);
-    const q = z.object({ status: z.string().max(20).optional() }).parse(req.query);
+    requireRole(ctx, VIEW_ROLES);
+    // UAT S8: limit / offset were silently ignored (hard cap of 200, no paging, no total).
+    const q = z.object({
+      status: z.string().max(20).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      offset: z.coerce.number().int().min(0).default(0),
+    }).parse(req.query);
     const privileged = ctx.roles.some((r: string) => ADMIN_ROLES.includes(r));
     const deptScope = await resolveDeptScope(req, ctx);
-    return reply.send(jsonSafe({ data: await repo.listRequisitions(ctx.tenantId, { ...(q.status ? { status: q.status } : {}), privileged, viewerId: ctx.actorId, deptScope }) }));
+    const listOpts = { ...(q.status ? { status: q.status } : {}), privileged, viewerId: ctx.actorId, deptScope, approverRoles: (ctx.roles as string[]).filter((r) => !DEPARTMENT_BOUND_APPROVER_ROLES.includes(r)) };
+    const [data, total] = await Promise.all([repo.listRequisitions(ctx.tenantId, listOpts, q.limit, q.offset), repo.countRequisitions(ctx.tenantId, listOpts)]);
+    return reply.send(jsonSafe({ data, total, limit: q.limit, offset: q.offset }));
   });
 
   app.get("/v1/hrms/requisitions/:id", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, CREATE_ROLES);
+    requireRole(ctx, VIEW_ROLES);
     const { id } = idParam.parse(req.params);
     const r = await mustReq(ctx.tenantId, id);
-    assertCanView(ctx, r, await resolveDeptScope(req, ctx));
+    assertCanView(ctx, r, await resolveDeptScope(req, ctx), { approverAccess: true });
     return reply.send(jsonSafe(r));
   });
 
   app.get("/v1/hrms/requisitions/:id/approvals", async (req, reply) => {
     const ctx = resolveContext(req);
-    requireRole(ctx, CREATE_ROLES);
+    requireRole(ctx, VIEW_ROLES);
     const { id } = idParam.parse(req.params);
     const r = await mustReq(ctx.tenantId, id);
-    assertCanView(ctx, r, await resolveDeptScope(req, ctx));
+    assertCanView(ctx, r, await resolveDeptScope(req, ctx), { approverAccess: true });
     return reply.send(jsonSafe({ data: await repo.listApprovals(ctx.tenantId, id) }));
   });
 
@@ -203,7 +217,7 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
     // stage role (below) AND (for non-HR/non-admin roles) to be scoped to
     // this requisition's department — mirrors how /submit and /clone above
     // already combine assertCanView with their own state/role checks.
-    assertCanView(ctx, r, await resolveDeptScope(req, ctx));
+    assertCanView(ctx, r, await resolveDeptScope(req, ctx), { approverAccess: true });
     if (r.status !== "pending_approval") throw new HttpError(409, "WRONG_STATE", `requisition is '${r.status}', not pending approval`);
     const chain = r.approvalChain as ApprovalStage[];
     const role = currentStageRole(chain, r.currentStage);
@@ -230,7 +244,7 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
     z.object({ comments: z.string().min(1).max(2000) }).parse(req.body ?? {}); // mandatory (R-RA-0054)
     const r = await mustReq(ctx.tenantId, id);
     // HIGH finding: department scoping, same gap and same fix as /approve above.
-    assertCanView(ctx, r, await resolveDeptScope(req, ctx));
+    assertCanView(ctx, r, await resolveDeptScope(req, ctx), { approverAccess: true });
     if (r.status !== "pending_approval") throw new HttpError(409, "WRONG_STATE", `requisition is '${r.status}', not pending approval`);
     const chain = r.approvalChain as ApprovalStage[];
     const role = currentStageRole(chain, r.currentStage);
@@ -309,6 +323,10 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
     // R-RA-0056: publication is blocked until the requisition is fully approved.
     if (!canPublish(r.status)) throw new HttpError(409, "NOT_APPROVED", `requisition is '${r.status}', not fully approved — cannot publish`);
     if (!r.departmentId) throw new HttpError(400, "MISSING_DEPARTMENT", "a department is required to publish a job opening");
+    // UAT D3: optional explicit application deadline (defaults to 30 days from today in the consumer).
+    const pub = z.object({ closesAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body ?? {});
+    const windowErr = postingWindowError(undefined, pub.closesAt);
+    if (windowErr) throw new HttpError(422, "INVALID_CLOSES_AT", windowErr.message);
     const openingId = randomUUID();
     await publishF3Write(ctx, "recruitment_requisition_routes__10", openingId, { body: (req.body as Record<string, unknown>) ?? {}, params: req.params as Record<string, unknown>, query: req.query as Record<string, unknown> })
     return reply.send(jsonSafe({ id, status: "published", publishedOpeningId: openingId })) as any;
@@ -332,7 +350,18 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
     if (!r) throw new HttpError(404, "NOT_FOUND", "requisition not found");
     return r;
   }
-  function assertCanView(ctx: { roles: string[]; actorId: string }, r: RequisitionRow, deptScope: DeptScope): void {
+  /**
+   * UAT D1: is the caller the pending approver of this requisition -- i.e. does it hold the role of the
+   * CURRENT stage of its approval chain while it is pending approval? Offer approvals have no department
+   * scoping, so cross-department stages (finance, legal, competent authority) could never be cleared here.
+   * Deliberately narrow: only the current stage's role, only while pending_approval.
+   */
+  function isPendingApprover(ctx: { roles: string[] }, r: RequisitionRow): boolean {
+    if (r.status !== "pending_approval") return false;
+    const role = currentStageRole((r.approvalChain ?? []) as ApprovalStage[], r.currentStage);
+    return role !== null && !DEPARTMENT_BOUND_APPROVER_ROLES.includes(role) && ctx.roles.includes(role);
+  }
+  function assertCanView(ctx: { roles: string[]; actorId: string }, r: RequisitionRow, deptScope: DeptScope, opts: { approverAccess?: boolean } = {}): void {
     if (r.confidential) {
       const privileged = ctx.roles.some((role) => ADMIN_ROLES.includes(role));
       if (!privileged && r.createdBy !== ctx.actorId) {
@@ -348,7 +377,7 @@ export async function requisitionRoutes(app: FastifyInstance): Promise<void> {
     // all) is exactly the kind of thing confidentiality already treats as
     // sensitive here, so department-scope denial gets the same treatment
     // rather than a 403 that would confirm the row exists.
-    if (!deptScope.tenantWide && r.createdBy !== ctx.actorId) {
+    if (!deptScope.tenantWide && r.createdBy !== ctx.actorId && !(opts.approverAccess && isPendingApprover(ctx, r))) {
       if (!r.departmentId || r.departmentId !== deptScope.departmentId) {
         throw new HttpError(404, "NOT_FOUND", "requisition not found");
       }

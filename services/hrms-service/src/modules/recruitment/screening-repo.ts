@@ -1,4 +1,4 @@
-import { eq, and, inArray, desc, sql } from "drizzle-orm";
+import { eq, and, or, ilike, inArray, desc, sql } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { hrmsApplications, hrmsScreeningEvents, type ScreeningEventRow } from "./schema.js";
 import { findJobOpeningByTenant } from "./repo.js";
@@ -26,6 +26,28 @@ export async function listApplicationsForVacancyTx(tx: Writer, tenantId: string,
   return (tx as typeof db).select().from(hrmsApplications)
     .where(and(eq(hrmsApplications.tenantId, tenantId), eq(hrmsApplications.jobOpeningId, jobOpeningId)))
     .orderBy(desc(hrmsApplications.appliedAt)).limit(limit);
+}
+
+/**
+ * UAT S8: the HR inbox for one vacancy with the filters the UI sends. `stage` is an exact stage,
+ * `q` a case-insensitive substring of the applicant name / application number; `total` ignores paging.
+ */
+export async function searchApplicationsForVacancy(
+  tenantId: string, jobOpeningId: string,
+  opts: { stage?: string | undefined; q?: string | undefined; limit: number; offset: number },
+): Promise<{ rows: ApplicationRow[]; total: number }> {
+  const conds = [eq(hrmsApplications.tenantId, tenantId), eq(hrmsApplications.jobOpeningId, jobOpeningId)];
+  if (opts.stage) conds.push(eq(hrmsApplications.stage, opts.stage));
+  if (opts.q) {
+    const like = `%${opts.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    conds.push(or(ilike(hrmsApplications.applicantName, like), ilike(hrmsApplications.applicationNo, like))!);
+  }
+  return scopedRead(async (tx) => {
+    const rows = await tx.select().from(hrmsApplications).where(and(...conds))
+      .orderBy(desc(hrmsApplications.appliedAt), hrmsApplications.id).limit(opts.limit).offset(opts.offset);
+    const [{ n } = { n: 0 }] = await tx.select({ n: sql<number>`count(*)::int` }).from(hrmsApplications).where(and(...conds));
+    return { rows, total: Number(n) };
+  });
 }
 
 /** Applications for a vacancy filtered to a set of ids (for bulk shortlist). */

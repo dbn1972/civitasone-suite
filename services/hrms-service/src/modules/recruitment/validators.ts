@@ -1,5 +1,34 @@
 import { CAREERS_CONSENT_ACCEPTED_VERSIONS } from "@civitasone/schemas";
 import { z } from "zod";
+import { istDateOf } from "./job-publication.js";
+
+/** True when `v` (YYYY-MM-DD) is a real calendar date (rejects 2027-02-31). */
+export function isRealIsoDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+/** Today's calendar date in IST (YYYY-MM-DD). */
+export function todayIst(nowMs: number = Date.now()): string {
+  return istDateOf(nowMs);
+}
+
+/**
+ * Cross-field rules for a job opening's posting window: both dates must be real, closesAt may not be
+ * in the past (IST) and may not precede postedAt. Returns an error message + path, or null.
+ */
+export function postingWindowError(
+  postedAt: string | undefined, closesAt: string | undefined, nowMs: number = Date.now(),
+): { message: string; path: "postedAt" | "closesAt" } | null {
+  if (postedAt !== undefined && !isRealIsoDate(postedAt)) return { message: "postedAt must be a real calendar date", path: "postedAt" };
+  if (closesAt !== undefined) {
+    if (!isRealIsoDate(closesAt)) return { message: "closesAt must be a real calendar date", path: "closesAt" };
+    if (closesAt < todayIst(nowMs)) return { message: "closesAt cannot be in the past", path: "closesAt" };
+    if (postedAt !== undefined && closesAt < postedAt) return { message: "closesAt cannot be before postedAt", path: "closesAt" };
+  }
+  return null;
+}
 
 export const VACANCY_TYPES = ["regular", "internship", "apprenticeship", "volunteership", "contractual", "deputation"] as const;
 export type VacancyType = typeof VACANCY_TYPES[number];
@@ -36,7 +65,10 @@ export const createJobOpeningBody = z.object({
 }).refine(
   (b) => b.payMinMinor === undefined || b.payMaxMinor === undefined || BigInt(b.payMinMinor) <= BigInt(b.payMaxMinor),
   { message: "payMinMinor must not exceed payMaxMinor", path: ["payMinMinor"] },
-);
+).superRefine((b, ctx) => {
+  const e = postingWindowError(b.postedAt, b.closesAt);
+  if (e) ctx.addIssue({ code: z.ZodIssueCode.custom, message: e.message, path: [e.path] });
+});
 export type CreateJobOpeningBody = z.infer<typeof createJobOpeningBody>;
 
 export const createApplicationBody = z.object({
@@ -118,10 +150,15 @@ export type CreateJdTemplateBody = z.infer<typeof createJdTemplateBody>;
 export const updateJdTemplateBody = createJdTemplateBody.partial();
 export type UpdateJdTemplateBody = z.infer<typeof updateJdTemplateBody>;
 
+/** A joining date: a real calendar date, today (IST) or later. */
+export const joiningDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the format YYYY-MM-DD")
+  .refine(isRealIsoDate, "Joining date must be a real calendar date")
+  .refine((v) => v >= todayIst(), "Joining date cannot be in the past");
+
 export const offerApplicationBody = z.object({
   ctcMinor:    z.number().int().positive(),
   currency:    z.string().length(3).default("INR"),
-  joiningDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  joiningDate: joiningDateSchema.optional(),
 });
 export type OfferApplicationBody = z.infer<typeof offerApplicationBody>;
 

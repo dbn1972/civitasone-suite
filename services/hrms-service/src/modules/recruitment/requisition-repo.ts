@@ -1,4 +1,4 @@
-import { eq, and, desc, or, gte, sql } from "drizzle-orm";
+import { eq, and, desc, or, gte, sql, inArray } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { HttpError } from "../../shared/context.js";
 import { hrmsJobOpenings } from "./schema.js";
@@ -46,22 +46,45 @@ export async function findRequisitionTx(tx: Writer, tenantId: string, id: string
  */
 export async function listRequisitions(
   tenantId: string,
-  opts: { status?: string; privileged: boolean; viewerId: string; deptScope: { tenantWide: boolean; departmentId: string | null } },
+  opts: { status?: string; privileged: boolean; viewerId: string; deptScope: { tenantWide: boolean; departmentId: string | null }; approverRoles?: string[] },
   limit = 200,
+  offset = 0,
 ): Promise<RequisitionRow[]> {
+  const conds = listRequisitionConds(tenantId, opts);
+  return scopedRead((tx) => tx.select().from(hrmsRequisitions)
+    .where(and(...conds)).orderBy(desc(hrmsRequisitions.createdAt), hrmsRequisitions.id).limit(limit).offset(offset));
+}
+
+/** Total requisitions the caller may see for the filters (ignores limit/offset) -- the list's `total`. */
+export async function countRequisitions(
+  tenantId: string,
+  opts: Parameters<typeof listRequisitions>[1],
+): Promise<number> {
+  const rows = await scopedRead((tx) => tx.select({ n: sql<number>`count(*)::int` }).from(hrmsRequisitions)
+    .where(and(...listRequisitionConds(tenantId, opts))));
+  return Number(rows[0]?.n ?? 0);
+}
+
+function listRequisitionConds(tenantId: string, opts: Parameters<typeof listRequisitions>[1]) {
   const conds = [eq(hrmsRequisitions.tenantId, tenantId)];
   if (opts.status) conds.push(eq(hrmsRequisitions.status, opts.status));
   if (!opts.privileged) {
     conds.push(or(eq(hrmsRequisitions.confidential, false), eq(hrmsRequisitions.createdBy, opts.viewerId))!);
   }
   if (!opts.deptScope.tenantWide) {
+    // UAT D1: a user whose role is the CURRENT pending stage of the requisition's approval chain sees it
+    // whatever its department (finance / competent authority approve across departments). Only the
+    // current stage of a requisition that is actually pending approval -- nothing else widens.
+    const approverRoles = opts.approverRoles ?? [];
     conds.push(or(
       opts.deptScope.departmentId ? eq(hrmsRequisitions.departmentId, opts.deptScope.departmentId) : sql`false`,
       eq(hrmsRequisitions.createdBy, opts.viewerId),
+      approverRoles.length > 0
+        ? and(eq(hrmsRequisitions.status, "pending_approval"), inArray(sql<string>`((${hrmsRequisitions.approvalChain} -> ${hrmsRequisitions.currentStage}) ->> 'role')`, approverRoles))
+        : sql`false`,
     )!);
   }
-  return scopedRead((tx) => tx.select().from(hrmsRequisitions)
-    .where(and(...conds)).orderBy(desc(hrmsRequisitions.createdAt)).limit(limit));
+  return conds;
 }
 
 export async function updateRequisition(

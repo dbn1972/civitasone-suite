@@ -20,7 +20,7 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { db } from "../../shared/db.js";
 import {
   SCREENING_DECISIONS, REJECTION_REASON_CODES, requiresRejectionReason,
-  autoScreenDecision, redactApplicant, stageForScreeningDecision, type ScreeningDecision,
+  autoScreenDecision, redactApplicant, stageForScreeningDecision, isTerminalApplication, type ScreeningDecision,
 } from "./screening.js";
 import * as repo from "./screening-repo.js";
 
@@ -160,6 +160,11 @@ export async function screeningRoutes(app: FastifyInstance): Promise<void> {
     // accidental F3 leftover. Do not "fix" it back to an async
     // publishF3Write; that would reopen the exact race
     // screening-decision-race.test.ts proves closed.
+    // A withdrawn / rejected application cannot be shortlisted by a plain decision; reversing a
+    // rejection is the maker-checker override flow (screening-overrides), which is left untouched.
+    if (body.decision === "shortlisted" && isTerminalApplication(a)) {
+      throw new HttpError(409, "APPLICATION_NOT_ACTIVE", `a ${a.status === "withdrawn" || a.stage === "withdrawn" ? "withdrawn" : "rejected"} application cannot be shortlisted`);
+    }
     const stagePatch = stageForScreeningDecision(body.decision as ScreeningDecision);
     const patch = {
       screeningDecision: body.decision,
@@ -225,6 +230,7 @@ export async function screeningRoutes(app: FastifyInstance): Promise<void> {
     for (const a of apps) {
       if (a.shortlistFrozen) { skipped++; continue; }
       if (BULK_SHORTLIST_BLOCKED.has(a.screeningDecision)) { skipped++; continue; }
+      if (isTerminalApplication(a)) { skipped++; continue; }
       shortlisted++;
     }
     await publishF3Write(ctx, "recruitment_screening_routes__2", randomUUID(), { body: (req.body as Record<string, unknown>) ?? {}, params: req.params as Record<string, unknown>, query: req.query as Record<string, unknown> });

@@ -2,6 +2,7 @@ import { eq, and, sql } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { HttpError } from "../../shared/context.js";
 import { hrmsJobOpenings, hrmsApplications } from "./schema.js";
+import { findCandidateIdByEmailTx as candidateLink } from "./repo.js";
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select">;
 type JobOpeningRow = typeof hrmsJobOpenings.$inferSelect;
@@ -46,7 +47,9 @@ export async function countApplicationsForEmail(tenantId: string, jobOpeningId: 
 }
 
 export async function insertApplication(tx: Writer, row: ApplicationInsert): Promise<void> {
-  await tx.insert(hrmsApplications).values(row);
+  // UAT D4: persist the candidate link (matched on email) -- same rule as repo.insertApplication.
+  const candidateId = row.candidateId ?? await candidateLink(tx, row.tenantId, row.email);
+  await tx.insert(hrmsApplications).values(candidateId ? { ...row, candidateId } : row);
 }
 
 export async function findApplication(tenantId: string, id: string): Promise<ApplicationRow | null> {
