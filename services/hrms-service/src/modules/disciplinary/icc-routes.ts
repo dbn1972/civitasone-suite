@@ -57,6 +57,14 @@ const listQuery = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
 });
 
+/** 404 COMPLAINT_NOT_FOUND unless the complaint exists in the caller's tenant. */
+async function assertComplaintExists(tenantId: string, id: string): Promise<void> {
+  const rows = await scopedRead((tx) => tx.select({ id: hrmsIccComplaints.id }).from(hrmsIccComplaints)
+    .where(and(eq(hrmsIccComplaints.id, id), eq(hrmsIccComplaints.tenantId, tenantId)))
+    .limit(1));
+  if (!rows[0]) throw new HttpError(404, "COMPLAINT_NOT_FOUND", "ICC complaint not found");
+}
+
 export async function iccRoutes(app: FastifyInstance): Promise<void> {
   app.post("/v1/hrms/icc/complaints", async (req, reply) => {
     const ctx = resolveContext(req); requireRole(ctx, ICC_ROLES);
@@ -194,6 +202,7 @@ export async function iccRoutes(app: FastifyInstance): Promise<void> {
       notes: z.string().max(5000).optional(),
       finding: z.string().max(24).optional(),
     }).parse(req.body);
+    await assertComplaintExists(ctx.tenantId, id);
     const hid = randomUUID();
     await db.transaction((tx) => auditLog(tx, {
       tenantId: ctx.tenantId,
@@ -211,6 +220,7 @@ export async function iccRoutes(app: FastifyInstance): Promise<void> {
   app.get("/v1/hrms/icc/complaints/:id/hearings", async (req, reply) => {
     const ctx = resolveContext(req); requireRole(ctx, IDENTITY_ROLES);
     const { id } = idParam.parse(req.params);
+    await assertComplaintExists(ctx.tenantId, id);
     const rows = await scopedRead((tx) => tx.select().from(hrmsIccHearings)
       .where(and(eq(hrmsIccHearings.tenantId, ctx.tenantId), eq(hrmsIccHearings.complaintId, id))));
     await db.transaction((tx) => auditLog(tx, {
