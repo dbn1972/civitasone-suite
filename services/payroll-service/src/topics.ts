@@ -134,6 +134,7 @@ export const COMMANDS = {
 export const EVENTS = {
   runApproved:            "payroll.run.approved",
   runDisbursed:           "payroll.run.disbursed",
+  settlementReversed:     "payroll.settlement.reversed",
   loanDisbursed:          "payroll.loan.disbursed",
   nachReturnProcessed:    "payroll.nach_return.processed",
   fnfComputed:            "payroll.fnf.computed",

@@ -471,6 +471,42 @@ describe("NACH files and return ingestion", () => {
     expect(unknown.json().code).toBe("UNKNOWN_FILE_REFERENCE");
   });
 
+  it("UAT: a returned payment reverses the settlement (finance event / export journal) and moves its slip out of paid", async () => {
+    for (const mode of ["finance", "export"] as const) {
+      const runId = await seedRun(TENANT, { status: "disbursed" });
+      await scoped(TENANT, (tx) => tx.execute(sql`UPDATE payroll.payroll_slips SET status = 'paid' WHERE run_id = ${runId}::uuid AND status = 'computed'`));
+      if (mode === "export") await scoped(TENANT, (tx) => tx.execute(sql`UPDATE payroll.payroll_runs SET ledger_mode = 'export' WHERE id = ${runId}::uuid`));
+      expect((await bankFile(runId, "nach")).statusCode).toBe(200);
+      const up = await nachReturn(runId, returnFile([
+        { reference: "DT-EMP-001", amountMinor: EMPLOYEES[0]!.netPayMinor, statusCode: "0" },
+        { reference: "DT-EMP-002", amountMinor: EMPLOYEES[1]!.netPayMinor, statusCode: "1", reasonCode: "01" },
+      ]));
+      expect(up.statusCode).toBe(202);
+      const slips = await scoped(TENANT, async (tx) => rowsOf(await tx.execute(sql`
+        SELECT employee_no, status FROM payroll.payroll_slips WHERE run_id = ${runId}::uuid ORDER BY employee_no`)));
+      const byNo = Object.fromEntries(slips.map((r) => [r.employee_no as string, r.status as string]));
+      expect(byNo["DT-EMP-001"]).toBe("paid");
+      expect(byNo["DT-EMP-002"]).toBe("approved"); // out of fully-paid until a re-issue is credited
+      const audited = await auditRows(TENANT, "settlement_reversed_for_returned_payments", runId);
+      expect(detailOf(audited[0]!)).toMatchObject({ returnedMinor: EMPLOYEES[1]!.netPayMinor.toString(), returnedLines: 1, slipsMovedOutOfPaid: 1 });
+      if (mode === "export") {
+        const j = await scoped(TENANT, async (tx) => rowsOf(await tx.execute(sql`
+          SELECT stage, voucher_no, lines FROM payroll.payroll_journal_exports WHERE run_id = ${runId}::uuid`)));
+        expect(j).toHaveLength(1);
+        expect(j[0]!.stage).toBe("reversal");
+        const lines = j[0]!.lines as Array<{ accountCode: string; debitMinor: string; creditMinor: string }>;
+        expect(lines.reduce((a, l) => a + BigInt(l.debitMinor) - BigInt(l.creditMinor), 0n)).toBe(0n);
+        expect(lines.find((l) => l.accountCode === "1101")!.debitMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString()); // Dr bank
+        expect(lines.find((l) => l.accountCode === "2101")!.creditMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString()); // Cr net payable
+      } else {
+        const ev = await scoped(TENANT, async (tx) => rowsOf(await tx.execute(sql`
+          SELECT payload FROM _outbox.messages WHERE tenant_id = ${TENANT}::uuid AND topic = 'payroll.settlement.reversed' AND payload->>'runId' = ${runId}`)));
+        expect(ev).toHaveLength(1);
+        expect((ev[0]!.payload as { returnedMinor: string }).returnedMinor).toBe(EMPLOYEES[1]!.netPayMinor.toString());
+      }
+    }
+  });
+
   it("D4: a stale return for the FIRST file cannot fail the retry that is in flight in the second file", async () => {
     const runId = await seedRun(TENANT);
     expect((await bankFile(runId, "nach")).statusCode).toBe(200);

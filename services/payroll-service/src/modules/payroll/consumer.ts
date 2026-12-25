@@ -3780,12 +3780,12 @@ async function recordDuplicateRunNo(
 // the same "create" audit event synchronously, from its own transaction,
 // for a regular run — see that function's doc comment.
 /** M9: store one stage of the run's export journal and audit it (the audit row is only written when a journal was actually added). */
-async function storeAndAuditJournal(
+export async function storeAndAuditJournal(
   tx: Parameters<typeof enqueue>[0],
   msg: { tenantId: string; actorId: string; correlationId: string },
-  j: { runId: string; month: string; stage: "accrual" | "disbursement"; postingDate: string; lines: JournalLine[] },
+  j: { runId: string; month: string; stage: "accrual" | "disbursement" | "reversal"; postingDate: string; lines: JournalLine[]; voucherSuffix?: string },
 ): Promise<void> {
-  const voucherNo = journalVoucherNo(j.stage, { id: j.runId, month: j.month });
+  const voucherNo = journalVoucherNo(j.stage, { id: j.runId, month: j.month }, j.voucherSuffix);
   const stored = await storeJournalTx(tx as never, {
     tenantId: msg.tenantId, actorId: msg.actorId, runId: j.runId, stage: j.stage, voucherNo, postingDate: j.postingDate, month: j.month, lines: j.lines,
   });

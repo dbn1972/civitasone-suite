@@ -274,6 +274,11 @@ export async function getRunDetail(id: string, tenantId: string) {
       issues: readiness.get(s.employeeId) ?? [],
     })),
     suspendedEmployees,
+    // UAT: a disbursed run is shown "paid", but a NACH-returned payment moves its slip back out of 'paid'.
+    // paymentOutstandingCount = slips of the disbursed run still awaiting (or returned from) payment, so the
+    // run is only fully paid when it reaches 0. Additive.
+    paymentOutstandingCount: run.status === "disbursed" ? runSlips.filter((s) => s.status !== "paid" && s.status !== "exception" && s.status !== "excluded").length : 0,
+    fullyPaid: run.status === "disbursed" && runSlips.every((s) => s.status === "paid" || s.status === "exception" || s.status === "excluded"),
   };
 }
 
