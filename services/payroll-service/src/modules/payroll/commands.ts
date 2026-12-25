@@ -13,6 +13,8 @@ import { headObject } from "@civitasone/storage";
 import { describeReceiptRule, effectiveReceiptRule, evaluateReceiptRule, type ReceiptBasis } from "@civitasone/types";
 import { loadReceiptPolicy } from "../reimbursement-receipt-policy/repo.js";
 import { receiptRuleViolation, REIMBURSEMENT_ATTACHMENT_MAX_BYTES, REIMBURSEMENT_ATTACHMENT_TYPES } from "./fin03-domain.js";
+import { hasUsableBankDetails, loadBeneficiaryMaster } from "../bank-transfer/beneficiaries.js";
+import { PAYABLE_SLIP_STATUSES } from "../bank-transfer/issuance.js";
 import * as repo from "./repo.js";
 import { audit, resolveArrearsReviewThresholdBps, resolveEpsUnrecordedPolicy } from "./consumer.js";
 import { epsUnrecordedEmployeeIdsByRun } from "../statutory/repo.js";
@@ -379,9 +381,31 @@ export async function approveRun(ctx: RequestContext, id: string, reason?: strin
   return { id, status: "accepted", correlationId: ctx.correlationId };
 }
 
+/**
+ * Fail-closed disburse pre-flight (UAT cluster 09): a run may not go to "disbursed" while any slip the
+ * bank file would pay lacks a usable account number / IFSC -- bank-file generation would later 422
+ * BANK_DETAILS_MISSING, leaving a run reported paid with no transfer. Same payable-slip allow-list and
+ * same account/IFSC rule as the bank-file renderer (bank-transfer/{issuance,beneficiaries}.ts); held /
+ * exception / excluded slips are never paid so they never block. If the beneficiary master cannot be
+ * read the error propagates (no disburse) rather than failing open.
+ */
+async function assertBankDetailsUsable(ctx: RequestContext, id: string): Promise<void> {
+  const run = await scopedRead((tx) => repo.findRunByIdTx(tx, id));
+  if (!run) return; // unknown run: the route 404s / the consumer rejects, as for the other pre-flights
+  const slips = (await scopedRead((tx) => repo.listSlipsByRunTx(tx, id, ctx.tenantId)))
+    .filter((s) => PAYABLE_SLIP_STATUSES.includes(s.status));
+  const master = await loadBeneficiaryMaster(ctx.tenantId, run, scopedRead);
+  const bad = slips.filter((s) => !hasUsableBankDetails(master.get(s.employeeId))).map((s) => s.employeeNo);
+  if (bad.length > 0) {
+    throw new HttpError(422, "BANK_DETAILS_MISSING",
+      `cannot disburse: ${bad.length} employee(s) have a missing or invalid bank account/IFSC: ${bad.slice(0, 50).join(", ")}${bad.length > 50 ? ", ..." : ""}. Fix the details in HRMS (or hold those slips) and retry.`);
+  }
+}
+
 export async function disburseRun(ctx: RequestContext, id: string, reason?: string): Promise<Accepted> {
   await assertRunMakerChecker(ctx, "disburse", id, reason);
   await assertRunActionAllowed(ctx, "disburse", id);
+  await assertBankDetailsUsable(ctx, id);
   await queue.publish(COMMANDS.runDisburse, {
     messageId: runCommandMessageId(ctx, "disburse", id),
     type: COMMANDS.runDisburse,

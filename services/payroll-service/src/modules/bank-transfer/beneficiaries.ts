@@ -31,3 +31,11 @@ export async function loadBeneficiaryMaster(
   }
   return master;
 }
+
+/** RBI IFSC format. Single source for the bank-file CSV renderer AND the disburse pre-flight so the two always agree. */
+export const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+/** True when a beneficiary row can be written to a bank file (same normalisation issuance.ts applies to a planned line). */
+export function hasUsableBankDetails(b: Beneficiary | undefined): boolean {
+  return (b?.bankAccountNo ?? "").trim() !== "" && IFSC_RE.test((b?.bankIfsc ?? "").trim().toUpperCase());
+}
