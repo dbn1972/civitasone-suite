@@ -204,7 +204,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
   // contexts copy the parent error handler when they are created, so a handler set after the
   // routes only covers the root context and every ZodError / HttpError thrown inside a route
   // module without its own handler fell through to the default 500 (UAT API sweep 2026-10-28).
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true, delegateValidationErrors: true });
 
   registerOpsRoutes(app, { service: "hrms-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 
