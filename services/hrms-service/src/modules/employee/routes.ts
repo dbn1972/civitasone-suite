@@ -344,6 +344,16 @@ export async function employeeRoutes(app: FastifyInstance): Promise<void> {
         `effectiveDate ${body.effectiveDate} is in the future; a separation can only be recorded on or after its effective date (today is ${todayIST()}). The employee remains in service until then.`,
       );
     }
+    // N1: lastWorkingDate was never gated, so an effectiveDate of today with a
+    // future lastWorkingDate slipped through and still flipped the employee to
+    // separated immediately. Same not-in-the-future rule and 422 shape.
+    if (body.lastWorkingDate && body.lastWorkingDate > todayIST()) {
+      throw new HttpError(
+        422,
+        "SEPARATION_DATE_IN_FUTURE",
+        `lastWorkingDate ${body.lastWorkingDate} is in the future; a separation can only be recorded on or after the last working day (today is ${todayIST()}). The employee remains in service until then.`,
+      );
+    }
     return sendAccepted(reply, acceptedResponseSchema, await commands.separateEmployee(ctx, id, body));
   });
 

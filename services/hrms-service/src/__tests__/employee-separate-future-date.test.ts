@@ -55,3 +55,22 @@ describe("PATCH /v1/hrms/employees/:id/separate effective-date gate", () => {
     expect((await sep(today)).statusCode).toBe(202);
   });
 });
+
+describe("PATCH /v1/hrms/employees/:id/separate lastWorkingDate gate (N1)", () => {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const sepLwd = (effectiveDate: string, lastWorkingDate: string) =>
+    app.inject({ method: "PATCH", url: `/v1/hrms/employees/${EMP}/separate`, headers: hr,
+      payload: { separationType: "resignation", effectiveDate, lastWorkingDate } });
+
+  it("rejects effectiveDate today with a FUTURE lastWorkingDate (422, same code) and publishes nothing", async () => {
+    const res = await sepLwd(today, iso(30));
+    expect(res.statusCode).toBe(422);
+    expect(JSON.stringify(res.json())).toContain("SEPARATION_DATE_IN_FUTURE");
+    expect(commands.separateEmployee).not.toHaveBeenCalled();
+  });
+
+  it("accepts a past or today lastWorkingDate (202)", async () => {
+    expect((await sepLwd(iso(-1), iso(-3))).statusCode).toBe(202);
+    expect((await sepLwd(today, today)).statusCode).toBe(202);
+  });
+});

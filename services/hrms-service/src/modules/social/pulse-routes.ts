@@ -6,6 +6,7 @@ import { STAFF_ROLES } from "../../shared/roles.js";
 import { sqlPool as sqlClient, sqlClient as rawSqlClient } from "../../shared/db.js";
 import { withRawTenantGuc } from "@civitasone/db";
 import { goalHealth, statusAfterCheckin } from "./goal-health.js";
+import { resolveEmployeeForActor } from "../employee/actor-link.js";
 
 /**
  * Pulse Surveys — quick anonymous engagement check-ins.
@@ -110,6 +111,19 @@ const goalCreateSchema = z.object({
 const GOAL_HR_ROLES = ["hr_admin", "super_admin", "hr_officer"];
 const GOAL_MGR_ROLES = [...GOAL_HR_ROLES, "manager", "dept_head"];
 const hasRole = (ctx: { roles: string[] }, allowed: string[]): boolean => ctx.roles.some((r) => allowed.includes(r));
+
+/**
+ * Goals are keyed by hrms_employees.id (HR assigns by employee id). Resolve the
+ * caller to their employee id via the shared actor->employee lookup. `ids` also
+ * carries the raw actorId so legacy self-created rows (stored under the
+ * Keycloak sub before this fix) stay visible to their creator. An actor with no
+ * employee record falls back to actorId alone.
+ */
+async function resolveGoalOwner(ctx: { tenantId: string; actorId: string }): Promise<{ primary: string; ids: string[] }> {
+  const emp = await resolveEmployeeForActor(ctx.tenantId, ctx.actorId);
+  const primary = emp?.id ?? ctx.actorId;
+  return { primary, ids: primary === ctx.actorId ? [primary] : [primary, ctx.actorId] };
+}
 
 const goalCheckinSchema = z.object({
   progress: z.number().int().min(0).max(100),
@@ -235,8 +249,9 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
     const body = goalCreateSchema.parse(req.body);
     const id = randomUUID();
     const now = new Date().toISOString();
-    const ownerId = body.employeeId ?? ctx.actorId;
-    if (ownerId !== ctx.actorId) {
+    const self = await resolveGoalOwner(ctx);
+    const ownerId = body.employeeId ?? self.primary;
+    if (!self.ids.includes(ownerId)) {
       if (!hasRole(ctx, GOAL_MGR_ROLES)) throw new HttpError(403, "FORBIDDEN", "Only HR or a manager can assign a goal to another employee");
       const emp = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
         "SELECT 1 FROM employee.hrms_employees WHERE id = $1 AND tenant_id = $2", [ownerId, ctx.tenantId]));
@@ -259,16 +274,17 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, STAFF_ROLES);
     const status = (req.query as any)?.status ?? "active";
     const { employeeId } = z.object({ employeeId: z.string().uuid().optional() }).parse(req.query ?? {});
-    const targetId = employeeId ?? ctx.actorId;
-    if (targetId !== ctx.actorId && !hasRole(ctx, GOAL_HR_ROLES))
+    const self = await resolveGoalOwner(ctx);
+    const targetIds = employeeId && !self.ids.includes(employeeId) ? [employeeId] : self.ids;
+    if (employeeId && !self.ids.includes(employeeId) && !hasRole(ctx, GOAL_HR_ROLES))
       throw new HttpError(403, "FORBIDDEN", "Cannot view another employee's goals");
 
     const rows = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
       `SELECT id, title, description, category, key_results, progress, status, due_date, period, created_at, updated_at
        FROM hrms.goals
-       WHERE tenant_id = $1 AND employee_id = $2 AND ($3 = 'all' OR status = $3)
+       WHERE tenant_id = $1 AND employee_id = ANY($2::uuid[]) AND ($3 = 'all' OR status = $3)
        ORDER BY created_at DESC`,
-      [ctx.tenantId, targetId, status],
+      [ctx.tenantId, targetIds, status],
     ));
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -290,10 +306,11 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const body = goalCheckinSchema.parse(req.body);
 
-    // Verify ownership
+    // Verify ownership (employee id, or legacy actorId-keyed rows)
+    const self = await resolveGoalOwner(ctx);
     const goal = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
-      `SELECT id, status, created_at, due_date FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND employee_id = $3`,
-      [id, ctx.tenantId, ctx.actorId],
+      `SELECT id, status, created_at, due_date FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND employee_id = ANY($3::uuid[])`,
+      [id, ctx.tenantId, self.ids],
     ));
     if (goal.rowCount === 0) throw new HttpError(404, "NOT_FOUND", "Goal not found");
 
@@ -301,7 +318,7 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
     await withTenantGuc(ctx.tenantId, (pool) => pool.query(
       `INSERT INTO hrms.goal_checkins (goal_id, tenant_id, employee_id, progress, note, created_at)
        VALUES ($1, $2, $3, $4, $5, NOW())`,
-      [id, ctx.tenantId, ctx.actorId, body.progress, body.note ?? ""],
+      [id, ctx.tenantId, self.primary, body.progress, body.note ?? ""],
     ));
 
     // Update goal progress
@@ -340,25 +357,20 @@ export async function pulseGoalsRoutes(app: FastifyInstance): Promise<void> {
    * GET /v1/hrms/goals/:id/checkins — list check-in history.
    * Audit: no requireRole call at all, and no ownership filter beyond
    * WHERE goal_id/tenant_id -- any authenticated tenant user could read any
-   * employee's goal check-in notes/progress by UUID. hrms.goals.employee_id
-   * (and goal_checkins.employee_id) is keyed on ctx.actorId directly, NOT
-   * hrms_employees.id -- verified via the real INSERT paths above (POST
-   * /v1/hrms/goals writes ctx.actorId as employee_id; migrations/
-   * 0116_pulse_goals_leaderboard.sql carries no FK to hrms_employees on
-   * either column) -- so this mirrors the POST .../checkin ownership check
-   * immediately above with the SAME raw ctx.actorId comparison, not
-   * resolveEmployeeForActor (that resolution is for tables keyed on
-   * hrms_employees.id, a different id space -- see employee/actor-link.ts;
-   * this table simply isn't one of them).
+   * employee's goal check-in notes/progress by UUID. Goals are keyed by
+   * hrms_employees.id (HR-assigned) with legacy self-created rows under the
+   * actorId, so ownership matches either via resolveGoalOwner (same as the
+   * POST .../checkin check above).
    */
   app.get("/v1/hrms/goals/:id/checkins", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, ALL_ROLES);
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
 
+    const self = await resolveGoalOwner(ctx);
     const goal = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
-      `SELECT id FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND employee_id = $3`,
-      [id, ctx.tenantId, ctx.actorId],
+      `SELECT id FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND employee_id = ANY($3::uuid[])`,
+      [id, ctx.tenantId, self.ids],
     ));
     if (goal.rowCount === 0) throw new HttpError(404, "NOT_FOUND", "Goal not found");
 
