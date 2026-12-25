@@ -47,6 +47,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (tid) tenantStorage.enterWith({ tenantId: tid });
   });
 
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
+
   registerOpsRoutes(app, { service: "policy-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 
   await app.register(roleRoutes);
@@ -55,7 +57,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(abacRoutes);
   await app.register(roleFeatureRoutes);
   await app.register(policyDocRoutes);
-  registerSchemaErrorHandler(app, HttpError);
 
   return app;
 }

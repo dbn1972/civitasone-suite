@@ -126,7 +126,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.addHook("onRequest", createTenantTxHook(db));
 
   registerOpsRoutes(app, { service: "crm-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   await app.register(contactRoutes);
   await app.register(dealRoutes);

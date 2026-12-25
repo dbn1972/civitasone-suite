@@ -67,7 +67,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // leaked as a raw 500 instead of this envelope's structured 400 -- confirmed
   // for POST perquisite-components/challans, and verified to generalize to every
   // other unprotected route module in this file (see PR description for detail).
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   // M2: per-user rate limiting -- 300 req/min keyed by actorId, ops paths excluded.
   await registerRateLimit(app, {

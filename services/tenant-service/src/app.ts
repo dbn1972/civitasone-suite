@@ -52,7 +52,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // MUST be registered BEFORE any app.register(<routes>): encapsulated child contexts copy the parent error handler
   // at creation, so a handler set after the routes left ZodError/HttpError as Fastify default 500 (UAT API sweep 2026-10-29).
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   registerOpsRoutes(app, {
     service: "tenant-service",

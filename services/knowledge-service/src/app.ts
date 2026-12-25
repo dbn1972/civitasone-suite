@@ -51,7 +51,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // MUST be registered BEFORE any app.register(<routes>): Fastify encapsulated route contexts copy the
   // parent error handler at creation, so a handler set afterwards only covered the root context and
   // every ZodError / FastifyError thrown inside a route module became a 500 (UAT API sweep 2026-10-28).
-  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true });
+  registerSchemaErrorHandler(app, HttpError, { delegateFrameworkClientErrors: true, delegateValidationErrors: true });
 
   registerOpsRoutes(app, { service: "knowledge-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
 

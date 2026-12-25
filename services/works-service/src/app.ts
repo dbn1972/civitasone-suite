@@ -54,7 +54,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   registerOpsRoutes(app, { service: "works-service", checks: { db: { ping: () => dbPing(sqlClient) }, cache, queue } });
-  registerSchemaErrorHandler(app, HttpError);
+  registerSchemaErrorHandler(app, HttpError, { delegateValidationErrors: true });
 
   // Module routes
   await app.register(mastersRoutes);
