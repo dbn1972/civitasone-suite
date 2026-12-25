@@ -3,8 +3,11 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import enMessages from "@/messages/en.json";
 
+const pushMock = vi.fn();
+const refreshMock = vi.fn();
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({ get: () => null }),
+  useRouter: () => ({ push: pushMock, refresh: refreshMock }),
 }));
 
 import { NewJobOpeningForm } from "./NewJobOpeningForm";
@@ -15,6 +18,8 @@ const DEPT_URL = "/api/proxy/v1/hrms/departments?limit=200";
 const DESIG_URL = "/api/proxy/v1/hrms/designations?limit=200";
 const PAY_URL = "/api/proxy/v1/hrms/pay-matrix";
 const POST_URL = "/api/proxy/v1/hrms/job-openings";
+const POLL_URL = "/api/proxy/v1/hrms/job-openings?limit=200";
+const OPENING_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -24,7 +29,8 @@ function stubFetch(overrides: Routes = {}) {
     [DEPT_URL]: () => json({ data: [{ id: DEPT_ID, name: "Finance" }] }),
     [DESIG_URL]: () => json({ data: [{ id: DESIG_ID, name: "Assistant Engineer" }] }),
     [PAY_URL]: () => json({ data: [{ level: 10 }, { level: 11 }] }),
-    [POST_URL]: () => new Response("{}", { status: 202 }),
+    [POST_URL]: () => json({ id: OPENING_ID }, 202),
+    [POLL_URL]: () => json({ data: [] }),
     ...overrides,
   };
   const fn = vi.fn(async (url: string, init?: RequestInit) => {
@@ -63,6 +69,8 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: /create 
 
 describe("NewJobOpeningForm", () => {
   beforeEach(() => {
+    pushMock.mockReset();
+    refreshMock.mockReset();
     stubFetch();
   });
   afterEach(() => {
@@ -79,14 +87,18 @@ describe("NewJobOpeningForm", () => {
     expect(screen.queryByText(/created successfully/i)).not.toBeInTheDocument();
   });
 
-  it("stays on the page after success so the confirmation is actually visible, and offers a way back", async () => {
+  it("polls the openings list and moves to the new opening once it is readable (read-after-write lag)", async () => {
+    let polls = 0;
+    const fn = stubFetch({ [POLL_URL]: () => json({ data: ++polls < 2 ? [] : [{ id: OPENING_ID }] }) });
     renderForm();
     await fillRequiredFields();
     submit();
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: /back to recruitment/i })).toHaveAttribute("href", "/hr/recruitment");
-    });
-    expect(screen.getByDisplayValue("JOB-2026-0001")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/submitted/i));
+    expect(pushMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith(`/hr/recruitment/${OPENING_ID}`), { timeout: 4000 });
+    expect(refreshMock).toHaveBeenCalled();
+    expect(fn.mock.calls.filter((c) => c[0] === POLL_URL).length).toBeGreaterThanOrEqual(2);
+    expect(fn.mock.calls.filter((c) => c[0] === POST_URL)).toHaveLength(1);
   });
 
   it("disables the submit button after success to prevent a duplicate double-submit", async () => {

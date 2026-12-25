@@ -7,10 +7,12 @@ import {
   type JobOpeningField, type JobOpeningFieldError,
 } from "@/lib/recruitment";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useFormError } from "@/lib/useFormError";
 import { formatMoney, todayIST } from "@/lib/formatters";
-import { Button } from "@/app/_components/ds";
+import { useAcceptedWrite } from "@/lib/useAcceptedWrite";
+import { listContainsId } from "@/lib/listContainsId";
+import { AcceptedNotice, Button } from "@/app/_components/ds";
 import { RequisitionRequiredNotice } from "./RequisitionRequiredNotice";
 import { useRequisitionPolicy, isRequisitionRequiredResponse } from "./requisitionPolicy";
 
@@ -172,7 +174,25 @@ export function NewJobOpeningForm() {
     setPayRange(composePayRange(payLevel, payMinorFromRupees(payMinRupees), payMinorFromRupees(payMaxRupees)));
   }, [payLevel, payMinRupees, payMaxRupees, payRangeTouched]);
 
-  const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
+  const router = useRouter();
+  const [status, setStatus] = useState<"idle" | "submitting" | "error">("idle");
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  // POST /v1/hrms/job-openings only queues a command (202); the read model catches up moments later. Poll the
+  // openings list until the new id is visible, then move to the opening (SF-15, same as NewTrainingForm).
+  const accepted = useAcceptedWrite<{ id: string | null }, unknown>({
+    poll: async () => {
+      const res = await fetch("/api/proxy/v1/hrms/job-openings?limit=200", { cache: "no-store" });
+      if (!res.ok) throw new Error("openings not readable yet");
+      return res.json() as Promise<unknown>;
+    },
+    isDone: (polled, created) => created.id !== null && listContainsId(polled, created.id),
+    onConfirmed: (_p, created) => {
+      if (created.id) router.push(`/hr/recruitment/${created.id}`);
+    },
+    maxAttempts: 6,
+    initialDelayMs: 500,
+  });
+  const submitted = accepted.phase !== "idle";
   const [message, setMessage] = useState("");
   const [clientErrors, setClientErrors] = useState<Partial<Record<JobOpeningField, JobOpeningFieldError>>>({});
   const [serverErrors, setServerErrors] = useState<Partial<Record<JobOpeningField, string>>>({});
@@ -323,12 +343,14 @@ export function NewJobOpeningForm() {
         return;
       }
 
-      // The API returns 202 Accepted (CQRS command queued), not a completed
-      // creation — say so honestly rather than claiming it's done. Stay on
-      // this page so the confirmation is actually seen (a redirect would
-      // race it off-screen).
-      setStatus("success");
-      setMessage(t("submitSuccessMessage"));
+      // 202 Accepted: the vacancy is queued, not yet readable. Hand over to the accepted -> poll -> confirmed
+      // machine instead of claiming it is created.
+      const body = (await res.json().catch(() => null)) as { id?: unknown } | null;
+      const id = typeof body?.id === "string" && body.id ? body.id : null;
+      setCreatedId(id);
+      setStatus("idle");
+      router.refresh();
+      void accepted.accept({ id });
     } catch (caught) {
       setStatus("error");
       setMessage(formError.fromException("save", caught).message);
@@ -672,19 +694,24 @@ export function NewJobOpeningForm() {
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <Button
           type="submit"
-          disabled={status === "submitting" || status === "success" || deptState === "error" || requisitionRequired}
+          disabled={status === "submitting" || submitted || deptState === "error" || requisitionRequired}
           variant="primary"
           className="btn-tall"
           style={{ alignSelf: "flex-start" }}
         >
-          {status === "submitting" ? t("creating") : status === "success" ? t("submitted") : t("createJobOpening")}
+          {status === "submitting" ? t("creating") : submitted ? t("submitted") : t("createJobOpening")}
         </Button>
-        {status === "success" && (
-          <Link href="/hr/recruitment" className="btn ghost btn-tall">
-            {t("backToRecruitment")}
-          </Link>
-        )}
       </div>
+      {submitted && (
+        <div role="status">
+          <AcceptedNotice phase={accepted.phase} error={accepted.error} message={t("submitSuccessMessage")} />
+          {accepted.phase === "timed_out" && (
+            <Link href={createdId ? `/hr/recruitment/${createdId}` : "/hr/recruitment"} className="btn ghost btn-tall">
+              {t("backToRecruitment")}
+            </Link>
+          )}
+        </div>
+      )}
     </form>
   );
 }
