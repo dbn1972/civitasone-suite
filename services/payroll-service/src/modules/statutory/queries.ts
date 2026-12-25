@@ -1,6 +1,7 @@
 import { minorToWireNumber } from "../../shared/money.js";
 import * as repo from "./repo.js";
 import { scopedRead } from "../../shared/db.js";
+import { sql } from "drizzle-orm";
 
 import { epfAdminChargeForPeriod } from "../payroll/domain.js";
 import { fetchEmployeeSummaries, fetchNpsPranLast4 } from "../../shared/hrms-client.js";
@@ -15,12 +16,20 @@ export async function listPfReport(tenantId: string, limit: number, period?: str
   // falls back to the employeeId it already shows.
   const rows = await repo.listPfByTenant(tenantId, limit, period);
   const empMap = await fetchEmployeeSummaries(tenantId, rows.map((r) => r.employeeId));
+  // UAT: some PF rows carry basic 0 although the slip they belong to has a basic; show the slip's basic then.
+  const slipBasic = new Map<string, bigint>();
+  const needSlip = rows.filter((r) => r.basicMinor === 0n).map((r) => r.slipId);
+  if (needSlip.length > 0) {
+    const found = (await scopedRead((tx) => tx.execute(sql`
+      SELECT id, basic_minor FROM payroll.payroll_slips WHERE tenant_id = ${tenantId}::uuid AND id = ANY(${needSlip}::uuid[])`))) as unknown as Array<{ id: string; basic_minor: string | number | bigint }>;
+    for (const f of found) slipBasic.set(f.id, BigInt(f.basic_minor));
+  }
   return rows.map((r) => ({
     id: r.id,
     employeeId: r.employeeId,
     employeeName: empMap.get(r.employeeId)?.fullName ?? null,
     period: r.period,
-    basicMinor: minorToWireNumber(r.basicMinor),
+    basicMinor: minorToWireNumber(r.basicMinor === 0n ? (slipBasic.get(r.slipId) ?? 0n) : r.basicMinor),
     empContribMinor: minorToWireNumber(r.empContribMinor),
     erContribMinor: minorToWireNumber(r.erContribMinor),
   }));
