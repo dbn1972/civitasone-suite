@@ -58,14 +58,17 @@ export async function insertApplication(tx: Writer, row: typeof hrmsApplications
   await tx.insert(hrmsApplications).values(candidateId ? { ...row, candidateId } : row);
 }
 
-/** UAT S2: which of `ids` are real people in this tenant (an employee id, or the user the employee is linked to). */
+/**
+ * UAT S2: which of `ids` are interviewer ids that exist in this tenant. Interviewer ids are USER ids -- the
+ * value scorecards / panel checks compare with ctx.actorId (employees.user_ref) -- so only a linked user
+ * counts; an employee id would create a panel member who can never submit a scorecard and would dodge the
+ * double-booking check (which compares the raw id strings).
+ */
 export async function findKnownInterviewerIds(tenantId: string, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
-  const rows = await scopedRead((tx) => tx.select({ id: hrmsEmployees.id, userRef: hrmsEmployees.userRef }).from(hrmsEmployees)
-    .where(and(eq(hrmsEmployees.tenantId, tenantId), or(inArray(hrmsEmployees.id, ids), inArray(hrmsEmployees.userRef, ids))!)));
-  const known = new Set<string>();
-  for (const r of rows) { known.add(r.id); if (r.userRef) known.add(r.userRef); }
-  return known;
+  const rows = await scopedRead((tx) => tx.select({ userRef: hrmsEmployees.userRef }).from(hrmsEmployees)
+    .where(and(eq(hrmsEmployees.tenantId, tenantId), inArray(hrmsEmployees.userRef, ids))));
+  return new Set(rows.map((r) => r.userRef).filter((u): u is string => !!u));
 }
 
 /**

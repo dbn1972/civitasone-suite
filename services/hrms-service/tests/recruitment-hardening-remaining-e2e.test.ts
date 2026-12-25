@@ -143,7 +143,7 @@ describe("UAT S2/S3/S5 — interview scheduling rejects orphans, mismatches and 
     const appId = await applyAndGetId(jobId, `${uniq("orph")}@example.gov.in`);
     const noApp = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobId, applicationId: randomUUID(), interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-05-01T10:00:00.000Z" },
+      payload: { jobOpeningId: jobId, applicationId: randomUUID(), interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-05-01T10:00:00.000Z" },
     });
     expect(noApp.statusCode).toBe(404);
     const noInterviewer = await app.inject({
@@ -152,24 +152,30 @@ describe("UAT S2/S3/S5 — interview scheduling rejects orphans, mismatches and 
     });
     expect(noInterviewer.statusCode).toBe(422);
     expect(noInterviewer.json().code).toBe("INTERVIEWER_NOT_FOUND");
+    // an EMPLOYEE id is not an interviewer id: scorecards/panel checks compare the acting user id (user_ref)
+    const byEmployeeId = await app.inject({
+      method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
+      payload: { jobOpeningId: jobId, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-05-01T10:00:00.000Z" },
+    });
+    expect(byEmployeeId.statusCode).toBe(422);
     await drain();
     const rows = await asTenant((tx) => tx`select count(*)::int as n from recruitment.hrms_interviews where application_id = ${appId}`);
     expect((rows[0] as { n: number }).n).toBe(0);
   });
 
-  it("422 when the application belongs to a different opening; 422 for a past-dated interview; the user-linked id also resolves", async () => {
+  it("422 when the application belongs to a different opening; 422 for a past-dated interview; a linked user id resolves", async () => {
     const jobA = await createJobOpening(DEPT_FIN);
     const jobB = await createJobOpening(DEPT_FIN);
     const appOfA = await applyAndGetId(jobA, `${uniq("mism")}@example.gov.in`);
     const mismatch = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobB, applicationId: appOfA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-05-02T10:00:00.000Z" },
+      payload: { jobOpeningId: jobB, applicationId: appOfA, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-05-02T10:00:00.000Z" },
     });
     expect(mismatch.statusCode).toBe(422);
     expect(mismatch.json().code).toBe("APPLICATION_OPENING_MISMATCH");
     const past = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobA, applicationId: appOfA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2020-01-01T10:00:00.000Z" },
+      payload: { jobOpeningId: jobA, applicationId: appOfA, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2020-01-01T10:00:00.000Z" },
     });
     expect(past.statusCode).toBe(422);
     expect(past.json().code).toBe("INTERVIEW_IN_PAST");
@@ -187,7 +193,7 @@ describe("HIGH — interview double-booking", () => {
     const jobId = await createJobOpening(DEPT_FIN);
     const appA = await applyAndGetId(jobId, `${uniq("ivA")}@example.gov.in`);
     const appB = await applyAndGetId(jobId, `${uniq("ivB")}@example.gov.in`);
-    const interviewerId = FIN_MGR_EMP; // a real employee (UAT S2: interviewers must exist)
+    const interviewerId = FIN_MGR_SUB; // a real linked user (UAT S2: interviewers are user ids, == employees.user_ref)
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
@@ -209,7 +215,7 @@ describe("HIGH — interview double-booking", () => {
     const jobId = await createJobOpening(DEPT_FIN);
     const appA = await applyAndGetId(jobId, `${uniq("ivC")}@example.gov.in`);
     const appB = await applyAndGetId(jobId, `${uniq("ivD")}@example.gov.in`);
-    const interviewerId = FIN_MGR_EMP; // a real employee (UAT S2: interviewers must exist)
+    const interviewerId = FIN_MGR_SUB; // a real linked user (UAT S2: interviewers are user ids, == employees.user_ref)
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
@@ -239,14 +245,14 @@ describe("HIGH — interview double-booking", () => {
 
     const first = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobId, applicationId: appA, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
+      payload: { jobOpeningId: jobId, applicationId: appA, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
     });
     expect(first.statusCode).toBe(201);
     await drain();
 
     const second = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: jobId, applicationId: appB, interviewerIds: [PWD_MGR_EMP], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
+      payload: { jobOpeningId: jobId, applicationId: appB, interviewerIds: [PWD_MGR_SUB], scheduledAt: "2027-03-03T10:00:00.000Z", durationMinutes: 60 },
     });
     expect(second.statusCode).toBe(201);
   });
@@ -453,7 +459,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
     const appId = await applyAndGetId(pwdJob, `${uniq("dept-iv")}@example.gov.in`);
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-01T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-04-01T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(created.statusCode).toBe(201);
     await drain();
@@ -469,7 +475,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
 
     const r = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(["manager"], FIN_MGR_SUB), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-02T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-04-02T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(r.statusCode).toBe(404);
   });
@@ -480,7 +486,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
 
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(["manager"], FIN_MGR_SUB), ...CT },
-      payload: { jobOpeningId: finJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-03T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: finJob, applicationId: appId, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-04-03T09:00:00.000Z", durationMinutes: 30 },
     });
     expect(created.statusCode).toBe(201);
     await drain();
@@ -495,7 +501,7 @@ describe("HIGH — department-scoped authorization: interviews", () => {
     const appId = await applyAndGetId(pwdJob, `${uniq("dept-iv4")}@example.gov.in`);
     const created = await app.inject({
       method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT },
-      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_EMP], scheduledAt: "2027-04-04T09:00:00.000Z", durationMinutes: 30 },
+      payload: { jobOpeningId: pwdJob, applicationId: appId, interviewerIds: [FIN_MGR_SUB], scheduledAt: "2027-04-04T09:00:00.000Z", durationMinutes: 30 },
     });
     await drain();
 
@@ -675,7 +681,7 @@ describe("UAT S8 — list filters + paging are honoured by the real queries", ()
     const appA = await applyAndGetId(jobId, `${uniq("ivf-a")}@example.gov.in`);
     const appB = await applyAndGetId(jobId, `${uniq("ivf-b")}@example.gov.in`);
     for (const [appId, at] of [[appA, "2027-06-01T10:00:00.000Z"], [appB, "2027-06-02T10:00:00.000Z"]] as const) {
-      const r = await app.inject({ method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT }, payload: { jobOpeningId: jobId, applicationId: appId, interviewerIds: [PWD_MGR_EMP], scheduledAt: at } });
+      const r = await app.inject({ method: "POST", url: "/v1/hrms/interviews", headers: { ...auth(), ...CT }, payload: { jobOpeningId: jobId, applicationId: appId, interviewerIds: [PWD_MGR_SUB], scheduledAt: at } });
       expect(r.statusCode).toBe(201);
       await drain();
     }

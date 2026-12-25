@@ -3,7 +3,7 @@
 -- An application carried the applicant's name/email but no reference to the candidate profile
 -- (candidate.hrms_candidates), so the two could only be joined by email string. The column is set at insert
 -- (repo.insertApplication / eligibility-repo.insertApplication match the normalised email within the tenant);
--- this migration adds it and back-fills existing rows that match exactly one non-withdrawn profile by email.
+-- this migration adds it and back-fills existing rows with the NEWEST non-withdrawn profile matching by email (ORDER BY created_at DESC LIMIT 1).
 --
 -- Additive and idempotent: nullable column, IF NOT EXISTS, back-fill only touches rows still NULL.
 -- No FK on purpose (cross-schema, candidates can be erased under DPDP while the application record stays).
