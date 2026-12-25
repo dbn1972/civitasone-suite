@@ -9,6 +9,7 @@ import { z, ZodError } from "zod";
 import { randomUUID } from "node:crypto";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { sqlClient } from "../../shared/db.js";
+import { resolveGoalOwner } from "../social/goal-owner.js";
 import { withRawTenantGuc } from "@civitasone/db";
 
 const HR_ROLES   = ["hr_admin", "super_admin", "hr_officer"];
@@ -78,10 +79,11 @@ export async function performanceDevRoutes(app: FastifyInstance): Promise<void> 
 
     // HR admins may update any goal; employees only their own
     // Static statement: a NULL owner param (HR) disables the owner filter.
-    const ownerId = isHr(ctx) ? null : ctx.actorId;
+    // Goals are keyed by employee id (legacy rows by actorId): match either.
+    const ownerIds = isHr(ctx) ? null : (await resolveGoalOwner(req, ctx)).ids;
     const { rows: existing } = await withTenantGuc(ctx.tenantId, (pool) => pool.query(
-      "SELECT id FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND ($3::uuid IS NULL OR employee_id = $3::uuid)",
-      [id, ctx.tenantId, ownerId],
+      "SELECT id FROM hrms.goals WHERE id = $1 AND tenant_id = $2 AND ($3::uuid[] IS NULL OR employee_id = ANY($3::uuid[]))",
+      [id, ctx.tenantId, ownerIds],
     ));
     if (!existing[0]) throw new HttpError(404, "NOT_FOUND", "Goal not found");
 
