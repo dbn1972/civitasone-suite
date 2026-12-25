@@ -35,6 +35,7 @@ const positiveMinorUnits = minorUnits.refine((v) => /^\d+$/.test(v) && BigInt(v)
 
 function jsonSafe(v: unknown): unknown {
   if (typeof v === "bigint") return v.toString();
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
   if (Array.isArray(v)) return v.map(jsonSafe);
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};

@@ -256,4 +256,16 @@ describe("recruitment requisition routes", () => {
     expect(r.statusCode).toBe(200);
     await app.close();
   });
+  it("serialises timestamp fields as ISO strings, not {} (R5)", async () => {
+    const ts = new Date("2026-12-01T10:20:30.000Z");
+    H.findReqMock.mockResolvedValue(reqRow({ createdAt: ts, updatedAt: ts, submittedAt: ts }));
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "GET", url: `/v1/hrms/requisitions/${REQ}`, headers: auth(["hr_admin"]) });
+    expect(r.statusCode).toBe(200);
+    const body = r.json();
+    expect(body.createdAt).toBe("2026-12-01T10:20:30.000Z");
+    expect(body.updatedAt).toBe("2026-12-01T10:20:30.000Z");
+    expect(body.submittedAt).toBe("2026-12-01T10:20:30.000Z");
+    await app.close();
+  });
 });
