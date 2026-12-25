@@ -245,6 +245,19 @@ export const createArrearBody = z.object({
   oldAmountMinor: z.number().int().nonnegative(),
   newAmountMinor: z.number().int().nonnegative(),
   reason:         z.string().optional(),
+}).superRefine((b, ctx) => {
+  // UAT: a malformed period / reversed range / future period / zero difference used to return 202 and create nothing
+  // (the DB CHECKs failed in the consumer). Refuse them at the door with a real 400.
+  const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const okFrom = PERIOD.test(b.fromPeriod), okTo = PERIOD.test(b.toPeriod);
+  if (!okFrom) ctx.addIssue({ code: "custom", path: ["fromPeriod"], message: "must be a real month, YYYY-MM" });
+  if (!okTo) ctx.addIssue({ code: "custom", path: ["toPeriod"], message: "must be a real month, YYYY-MM" });
+  if (okFrom && okTo) {
+    if (b.fromPeriod > b.toPeriod) ctx.addIssue({ code: "custom", path: ["toPeriod"], message: "toPeriod must not be before fromPeriod" });
+    const thisMonth = istToday().slice(0, 7);
+    if (b.toPeriod > thisMonth) ctx.addIssue({ code: "custom", path: ["toPeriod"], message: "arrears cannot be for a future period" });
+  }
+  if (b.newAmountMinor === b.oldAmountMinor) ctx.addIssue({ code: "custom", path: ["newAmountMinor"], message: "old and new amounts are equal: there is no arrear difference" });
 });
 export type CreateArrearBody = z.infer<typeof createArrearBody>;
 
