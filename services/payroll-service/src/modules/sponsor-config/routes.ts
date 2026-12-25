@@ -5,6 +5,7 @@ import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import { sendAccepted } from "@civitasone/schemas/validate";
 import * as repo from "./repo.js";
 import * as commands from "./commands.js";
+import { maskLast4 } from "../../shared/pii-mask.js";
 
 const ADMIN_ROLES = ["payroll_admin", "super_admin"];
 
@@ -42,7 +43,8 @@ export async function sponsorConfigRoutes(app: FastifyInstance): Promise<void> {
     if (!config) {
       throw new HttpError(404, "NOT_FOUND", "sponsor bank config not found for this tenant");
     }
-    return config;
+    // UAT: never return the full sponsor account number. PUT keeps the stored account when sponsorAccount is omitted.
+    return { ...config, sponsorAccount: maskLast4(config.sponsorAccount) };
   });
 
   app.put("/v1/payroll/sponsor-bank-config", async (req, reply) => {

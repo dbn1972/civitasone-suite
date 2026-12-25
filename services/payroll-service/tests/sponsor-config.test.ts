@@ -253,7 +253,9 @@ describe("PUT /v1/payroll/sponsor-bank-config — keep existing account", () => 
     });
     await app.close();
     expect(get.statusCode).toBe(200);
-    expect(get.json().sponsorAccount).toBe("555566667777");
+    // UAT: GET masks the account number.
+    expect(get.json().sponsorAccount).toBe("•••• 7777");
+    expect(JSON.stringify(get.json())).not.toContain("555566667777");
     expect(get.json().settlementOffsetDays).toBe(3);
   });
 });
