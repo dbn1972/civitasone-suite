@@ -21,9 +21,12 @@ export async function getTraining(tenantId: string, id: string) {
   return rows[0];
 }
 
+/** Predecessor states from which a nomination may be completed (nominated -> approved -> completed). */
+export const COMPLETABLE_NOMINATION_STATUSES = ["approved", "attended"] as const;
+
 /**
  * Record completion of a training nomination. Guarded: only an open nomination
- * (status nominated|attended) can be completed, so it is idempotent against
+ * (status approved|attended) can be completed, so it is idempotent against
  * double-submits. Returns the updated row or null.
  */
 export async function completeNomination(
@@ -44,7 +47,7 @@ export async function completeNomination(
     .where(and(
       eq(hrmsNominations.id, id),
       eq(hrmsNominations.tenantId, tenantId),
-      inArray(hrmsNominations.status, ["nominated", "attended"]),
+      inArray(hrmsNominations.status, [...COMPLETABLE_NOMINATION_STATUSES]),
     ))
     .returning();
   return rows[0] ?? null;
