@@ -10,6 +10,7 @@ import { createTrainingBody, createNominationBody, completeNominationBody, myNom
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
 import * as repo from "./repo.js";
+import { COMPLETABLE_NOMINATION_STATUSES } from "./repo.js";
 import { and, eq, inArray } from "drizzle-orm";
 import { hrmsTrainings, type NominationRow } from "./schema.js";
 import { scopedRead } from "../../shared/db.js";
@@ -213,6 +214,13 @@ export async function trainingRoutes(app: FastifyInstance): Promise<void> {
     const nom = await repo.getNomination(ctx.tenantId, id);
     if (!nom) throw new HttpError(404, "NOT_FOUND", "nomination not found");
     if (nom.status === "completed") throw new HttpError(409, "ALREADY_COMPLETED", "nomination already completed");
+    // State guard: completion is only reachable from an APPROVED (or attended)
+    // nomination. A "nominated" row has not passed approval + maker-checker
+    // (POST /nominations/:id/approve); waitlisted/rejected/cancelled never
+    // complete. Same allow-list as repo.completeNomination's WHERE clause.
+    if (!(COMPLETABLE_NOMINATION_STATUSES as readonly string[]).includes(nom.status)) {
+      throw new HttpError(409, "INVALID_STATE", "only an approved nomination can be completed");
+    }
     const training = await repo.getTraining(ctx.tenantId, nom.trainingId);
     // exactOptionalPropertyTypes: omit score/certificateRef when absent
     return sendAccepted(reply, acceptedResponseSchema, await commands.completeNomination(ctx, id, {
