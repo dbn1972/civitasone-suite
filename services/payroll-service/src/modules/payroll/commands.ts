@@ -804,6 +804,12 @@ export type CreatePayGroupInput = {
   ddoCode?: string | null | undefined; billType?: string | undefined;
 };
 export async function createPayGroup(ctx: RequestContext, body: CreatePayGroupInput): Promise<Accepted> {
+  // UAT: UNIQUE(tenant_id, name) made the consumer's INSERT fail after the 202 -- nothing created, no error. Refuse up front.
+  const dup = await scopedRead((tx) => tx.execute(sql`
+    SELECT 1 FROM payroll.pay_groups WHERE tenant_id = ${ctx.tenantId}::uuid AND lower(btrim(name)) = lower(btrim(${body.name})) LIMIT 1`));
+  if ((dup as unknown as unknown[]).length > 0) {
+    throw new HttpError(409, "DUPLICATE_PAY_GROUP_NAME", `a pay group named "${body.name.trim()}" already exists`);
+  }
   const id = randomUUID();
   await queue.publish(COMMANDS.payGroupCreate, {
     messageId: id, type: COMMANDS.payGroupCreate,
