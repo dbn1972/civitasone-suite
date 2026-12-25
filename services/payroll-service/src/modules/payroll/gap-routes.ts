@@ -485,26 +485,61 @@ export async function gapRoutes(app: FastifyInstance): Promise<void> {
     // a LEFT JOIN to payroll_runs, which never filters payroll_slips -- so
     // every rule allocated split% of ALL slips the tenant ever had, in every
     // period. The slip set is now restricted to runs of the requested month.
-    const rows = (await scopedRead((tx) => tx.execute(sql`
-      SELECT cr.employee_group, cr.cost_center_id, cr.split_pct,
-        COALESCE(SUM(ps.gross_minor * cr.split_pct / 100), 0)::bigint AS allocated_minor
-      FROM payroll.costing_rules cr
-      LEFT JOIN (
-        SELECT s.tenant_id, s.gross_minor
+    // UAT: the join was on tenant only, so EVERY rule took split% of EVERY slip
+    // (two groups at 100% each allocated 200%; 150% seen). A rule now allocates
+    // only the slips of ITS employee group: the slip's pay group (the run's, else
+    // the employee's assignment effective for the month), matched by group name or
+    // bill type, case-insensitive. Group splits are capped at 100%
+    // (costing-rules/split-cap.ts), so allocations can never exceed a slip's gross;
+    // gross of slips in no costed group is reported as unallocated, so
+    // allocated + unallocated reconciles to the run gross.
+    const slipsCte = sql`
+      WITH ps AS (
+        SELECT s.id, s.gross_minor,
+               lower(COALESCE(g.name, '')) AS g_name, lower(COALESCE(g.bill_type, '')) AS g_bill
         FROM payroll.payroll_slips s
         JOIN payroll.payroll_runs r ON r.id = s.run_id AND r.tenant_id = s.tenant_id
+        LEFT JOIN LATERAL (
+          SELECT a.pay_group_id FROM payroll.employee_pay_group_assignments a
+           WHERE a.tenant_id = s.tenant_id AND a.employee_id = s.employee_id
+             AND a.effective_from <= (${q.period} || '-01')::date
+             AND (a.effective_to IS NULL OR a.effective_to > (${q.period} || '-01')::date)
+           LIMIT 1
+        ) asg ON r.pay_group_id IS NULL
+        LEFT JOIN payroll.pay_groups g ON g.id = COALESCE(r.pay_group_id, asg.pay_group_id) AND g.tenant_id = s.tenant_id
         WHERE s.tenant_id = ${ctx.tenantId}::uuid AND r.month = ${q.period}
           -- Review fix (PR #1762): only finalised runs -- the same set the YTD
           -- TDS query uses (consumer.ts resolveTdsYtdMinorsTx). A failed run
           -- keeps its slips and a rerun is allowed for the same month, so
           -- without this the month's gross was allocated twice.
           AND r.status IN ('approved', 'disbursed')
-      ) ps ON ps.tenant_id = cr.tenant_id
+          AND s.status <> 'excluded'
+      )`;
+    const rows = (await scopedRead((tx) => tx.execute(sql`
+      ${slipsCte}
+      SELECT cr.employee_group, cr.cost_center_id, cr.split_pct,
+        COALESCE(SUM(ROUND(ps.gross_minor * cr.split_pct / 100)), 0)::bigint AS allocated_minor
+      FROM payroll.costing_rules cr
+      LEFT JOIN ps ON lower(cr.employee_group) IN (ps.g_name, ps.g_bill)
       WHERE cr.tenant_id = ${ctx.tenantId}::uuid AND cr.status = 'active'
       GROUP BY cr.employee_group, cr.cost_center_id, cr.split_pct
       ORDER BY cr.employee_group
     `))) as unknown as Array<Record<string, unknown>>;
-    return reply.send({ period: q.period, data: rows });
+    const tot = (await scopedRead((tx) => tx.execute(sql`
+      ${slipsCte}
+      SELECT COALESCE(SUM(ps.gross_minor), 0)::bigint AS run_gross_minor,
+        COALESCE(SUM(ps.gross_minor * LEAST(100::numeric, COALESCE((
+          SELECT SUM(cr.split_pct) FROM payroll.costing_rules cr
+           WHERE cr.tenant_id = ${ctx.tenantId}::uuid AND cr.status = 'active'
+             AND lower(cr.employee_group) IN (ps.g_name, ps.g_bill)), 0)) / 100), 0)::bigint AS costed_minor
+      FROM ps
+    `))) as unknown as Array<{ run_gross_minor: string | number; costed_minor: string | number }>;
+    const runGross = BigInt(tot[0]?.run_gross_minor ?? 0);
+    const costed = BigInt(tot[0]?.costed_minor ?? 0);
+    return reply.send({
+      period: q.period, data: rows,
+      summary: { runGrossMinor: runGross.toString(), costedMinor: costed.toString(), unallocatedMinor: (runGross - costed).toString() },
+    });
   });
 
   // ─── Gap 7: Tax Optimization Advisor ──────────────────────────────────────
