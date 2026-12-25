@@ -1,3 +1,4 @@
+import { zodFieldErrors } from "@civitasone/schemas/http";
 import { randomUUID } from "node:crypto";
 import { publishF3Write } from "../../shared/f3-publish.js";
 /**
@@ -120,7 +121,7 @@ export async function bgvPropertyPolicyRoutes(app: FastifyInstance): Promise<voi
 
   app.setErrorHandler((err, req, reply) => {
     const correlationId = (req.headers["x-correlation-id"] as string) ?? req.id;
-    if (err instanceof ZodError) return reply.code(400).send({ code: "VALIDATION_FAILED", message: "invalid request", correlationId, fieldErrors: err.issues.map((i) => ({ field: i.path.join("."), message: i.message })) });
+    if (err instanceof ZodError) return reply.code(400).send({ code: "VALIDATION_FAILED", message: "invalid request", correlationId, fieldErrors: zodFieldErrors(err.issues) });
     if (err instanceof HttpError) return reply.code(err.status).send({ code: err.code, message: err.message, correlationId });
     req.log.error({ err }, "unhandled error");
     return reply.code(500).send({ code: "INTERNAL", message: "internal error", correlationId });
