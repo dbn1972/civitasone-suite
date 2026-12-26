@@ -28,9 +28,10 @@ import { setupHrmsPage } from './helpers';
  *  - table tbody          table body rows (names, amounts, dates, statuses)
  *  - .val and .delta      StatCard figures + deltas (ds/StatCard.tsx)
  *  - time                 semantic timestamps
+ *  - .app-foot-owner      footer owner + Last updated line (build-time date baked in per CI build; no dedicated date span)
  * Table headers, page chrome, filters, buttons and empty states stay compared.
  */
-const VOLATILE_SELECTORS = ['table tbody', '.val', '.delta', 'time'];
+const VOLATILE_SELECTORS = ['table tbody', '.val', '.delta', 'time', '.app-foot-owner'];
 
 function volatileMasks(page: Page, extra: Locator[] = []): Locator[] {
   return [...VOLATILE_SELECTORS.map((sel) => page.locator(sel)), ...extra];
