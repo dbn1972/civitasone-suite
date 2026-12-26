@@ -1,13 +1,11 @@
 /**
- * E2E: Role-Based Access Control — HR Admin, Employee, Manager, Payroll Officer
+ * E2E: Role-Based Access Control - HR Admin, Employee, Manager, Payroll Officer
  *
- * Validates that different roles see appropriate content and actions:
- * - HR Admin: full CRUD access to all HRMS modules
- * - Employee: self-service only (own leave, own attendance, own salary slip)
- * - Manager: team view (approve leave, view team attendance)
- * - Payroll Officer: payroll-specific access (runs, structures, slips)
- *
- * Uses different mock responses per role to simulate server-side RBAC.
+ * Each role runs with a session token carrying ONLY that role (authenticateAsRoles in
+ * ../helpers/auth.ts), not the shared admin TEST_TOKEN. Assertions are the app's real page gates
+ * (hr/layout.tsx, employees, leave, payroll, salary-slips): positive where the role may enter,
+ * "Access restricted" / absent links / redirect where it may not. Access decisions come from the
+ * session roles; the page.route stubs below only supply browser-side data.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { authenticateAsRoles } from '../helpers/auth';
@@ -69,6 +67,7 @@ test.describe('RBAC — HR Admin', () => {
     await page.goto('/hr/payroll');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
     await expect(accessRestricted(page)).toHaveCount(0);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
   });
 
   test('can access salary slips (not access-restricted)', async ({ page }) => {
@@ -117,7 +116,7 @@ test.describe('RBAC — Manager', () => {
     await setupWithRole(page, 'manager');
   });
 
-  test('can view team employees', async ({ page }) => {
+  test('manager can view the employee directory', async ({ page }) => {
     await page.goto('/hr/employees');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
     await expect(accessRestricted(page)).toHaveCount(0);
@@ -149,6 +148,7 @@ test.describe('RBAC — Payroll Officer', () => {
     await page.goto('/hr/payroll');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
     await expect(accessRestricted(page)).toHaveCount(0);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
   });
 
   test('can view salary slips', async ({ page }) => {
