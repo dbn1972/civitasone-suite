@@ -1,10 +1,16 @@
 /** zod validators for scheduled-jobs commands. */
 import { z } from "zod";
+import { isValidCron } from "../backup/validators.js";
 
-/** Validate cron expression (5 or 6 parts). */
-const cronRegex = /^(\*(?:\/\d+)?|[0-9,\-/*]+)\s+(\*(?:\/\d+)?|[0-9,\-/*]+)\s+(\*(?:\/\d+)?|[0-9,\-/*]+)\s+(\*(?:\/\d+)?|[0-9,\-/*]+)\s+(\*(?:\/\d+)?|[0-9,\-/*]+)(\s+(\*(?:\/\d+)?|[0-9,\-/*]+))?$/;
-
-export const cronExpressionSchema = z.string().min(5).max(100).regex(cronRegex, "Invalid cron expression");
+/**
+ * 5-field cron (min hour dom month dow). Uses the shared grammar/range/calendar
+ * check so impossible values (31-Feb, step 0, out-of-range fields) are rejected.
+ */
+export const cronExpressionSchema = z
+  .string()
+  .min(5)
+  .max(100)
+  .refine(isValidCron, { message: "Invalid cron expression (5 fields: minute hour day-of-month month day-of-week, in range, on a real calendar date)" });
 
 export const createJobBody = z.object({
   name: z.string().min(1).max(200),
