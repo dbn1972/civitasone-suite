@@ -30,14 +30,17 @@ import { ModuleGate } from "../ModuleGate";
  * employee or manager was redirected to /dashboard by this layout before
  * their own page ever ran.
  *
- * Widening this list does not, by itself, expose HR-admin-only screens
- * (payroll runs, disciplinary case management, vigilance, etc.) to a plain
- * employee -- those stay protected by the backend's own per-route role
- * checks (which do NOT include "employee"/"manager"), so an unauthorized
- * fetch from such a page still fails server-side. Individual /hr pages that
- * need to *render differently* for a non-admin (rather than just have their
- * data calls fail) are responsible for their own finer-grained check, the
- * way hr/payroll/page.tsx already does with its own canAdminister look-up.
+ * Widening this list is a deliberately BROAD admit: this layout does not by
+ * itself keep a plain employee/manager away from HR-admin-only screens
+ * (payroll runs, disciplinary case management, vigilance, etc.). Access to
+ * those is enforced by a combination of (a) page-level or sub-layout role
+ * gates on the pages that have them (e.g. hr/payroll/page.tsx, pay-matrix,
+ * recruitment detail sub-trees) and (b) the backend's own per-route role
+ * checks, which do NOT include "employee"/"manager" for those routes and
+ * return 401/403. Many /hr pages have no page-level gate and rely on the
+ * backend alone, so an unauthorized user may see a page shell with an error
+ * state instead of a clean denial. Pages that must *render differently* for a
+ * non-admin are responsible for their own finer-grained check.
  */
 export default function HrLayout({ children }: { children: ReactNode }) {
   requireAnyRole(HR_ROLES);

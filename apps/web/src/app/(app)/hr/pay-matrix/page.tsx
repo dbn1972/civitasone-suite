@@ -3,6 +3,9 @@ import { DataSourceBadge } from "../../../_components/DataSourceBadge";
 import { getPayMatrix } from "../../../_data/loaders";
 import { getTranslations } from "next-intl/server";
 import { formatMoney } from "@/lib/formatters";
+import { PermissionDenied } from "../../../_components/PermissionDenied";
+import { getSessionRoles } from "@/lib/auth/roleGuard";
+import { PAY_MATRIX_READER_ROLES } from "@/lib/auth/workRoles";
 
 type Row = {
   id: string;
@@ -19,6 +22,16 @@ export default async function PayMatrixPage(
 ) {
   const searchParams = await props.searchParams;
   const t = await getTranslations("payMatrix");
+  // Defence in depth: mirrors the backend READER_ROLES (hrms pay-matrix/routes.ts) exactly so a
+  // low-privilege role gets a clean denial instead of a page shell + 403. The service stays the authority.
+  if (!getSessionRoles().some((r) => PAY_MATRIX_READER_ROLES.includes(r))) {
+    return (
+      <div className="page-main wrap">
+        <PageHeader title={t("title")} subtitle={t("subtitle")} back="/hr" backLabel={t("backToHr")} />
+        <PermissionDenied module="the pay matrix" requiredRoles={PAY_MATRIX_READER_ROLES} />
+      </div>
+    );
+  }
   // GAP-HR-PAY-MATRIX-04 fix step 3: an optional level filter, reusing the
   // API's own `?level=` param (already supported server-side) instead of
   // fetching and flattening all 541 rows just to narrow the view.
