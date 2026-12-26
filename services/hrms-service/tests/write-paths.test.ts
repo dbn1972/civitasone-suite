@@ -601,13 +601,15 @@ describe("RTI lifecycle: filed -> assigned -> responded -> appealed -> closed", 
 });
 
 // ── 8. LMS nomination completion ─────────────────────────────────────
-describe("LMS nomination completion (nominated -> completed)", () => {
+describe("LMS nomination completion (approved -> completed)", () => {
   const trId = randomUUID();
   const nomId = randomUUID();
+  // Completion is gated on an APPROVED nomination (UAT 13 D1/D3, #2815); a bare
+  // "nominated" row is rejected 409 INVALID_STATE (training/routes.ts).
   beforeAll(async () => {
     await runWithTenant(TENANT, () => db.transaction(async (tx) => {
       await tx.insert(hrmsTrainings).values({ id: trId, tenantId: TENANT, title: "Ethics in Governance", fromDate: "2024-06-01", toDate: "2024-06-03", status: "planned", createdBy: ACTOR, updatedBy: ACTOR });
-      await tx.insert(hrmsNominations).values({ id: nomId, tenantId: TENANT, trainingId: trId, employeeId: empPromo, status: "nominated", createdBy: ACTOR, updatedBy: ACTOR });
+      await tx.insert(hrmsNominations).values({ id: nomId, tenantId: TENANT, trainingId: trId, employeeId: empPromo, status: "approved", createdBy: ACTOR, updatedBy: ACTOR });
     }));
   });
   it("completes a nomination and writes a training service-book entry", async () => {
