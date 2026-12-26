@@ -14,6 +14,7 @@
 import type { FastifyInstance } from "fastify";
 import { z, ZodError } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
+import { normalizeAvgTenureYears } from "./tenure.js";
 import { sqlClient } from "../../shared/db.js";
 import { withRawTenantGuc } from "@civitasone/db";
 import { getPolicy } from "../policy-settings/repo.js";
@@ -237,7 +238,10 @@ export async function workforcePlanningRoutes(app: FastifyInstance): Promise<voi
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE gender = 'female')::int AS female_count,
         COUNT(*) FILTER (WHERE gender = 'male')::int AS male_count,
-        (AVG(CURRENT_DATE - date_of_joining) / 365.25)::float8 AS avg_tenure_years
+        -- GAP-HR-WORKFORCE-ANALYTICS-09 (HRM manual UAT): clamp each row to a
+        -- non-negative tenure so a future date_of_joining (bad seed data) cannot
+        -- drag the average negative (-2.4y was shown on /hr/workforce/analytics).
+        (AVG(GREATEST(CURRENT_DATE - date_of_joining, 0)) / 365.25)::float8 AS avg_tenure_years
       FROM employee.hrms_employees
       WHERE tenant_id = ${ctx.tenantId} AND status != 'separated'
     `);
@@ -250,10 +254,7 @@ export async function workforcePlanningRoutes(app: FastifyInstance): Promise<voi
     };
     const total = Number(row.total ?? 0);
     const genderSuppressed = total < GENDER_SUPPRESSION_THRESHOLD;
-    const avgTenureYears =
-      row.avg_tenure_years !== null && row.avg_tenure_years !== undefined
-        ? Number(row.avg_tenure_years)
-        : null;
+    const avgTenureYears = normalizeAvgTenureYears(row.avg_tenure_years);
 
     const data: {
       avgTenureYears: number | null;

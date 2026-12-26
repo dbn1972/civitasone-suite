@@ -8,6 +8,9 @@ import { AUDIT_LOG_READER_ROLES } from "@/lib/auth/workRoles";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { humanizeStatus } from "@/lib/formatters";
 import { AUDIT_EXPORT_MAX_ROWS, HR_AUDIT_ALL_TIME_FROM, HR_AUDIT_RESOURCE_TYPES, resourceHref, resourceLabel } from "./auditResource";
+import { resolveRecordRefs } from "@/lib/records/recordRefs";
+import { personLabel, isUuid } from "@/lib/records/labels";
+import { getRecordT } from "@/lib/records/messages.server";
 
 /**
  * Mirrors services/audit-service/src/modules/events/routes.ts's role guard
@@ -22,6 +25,9 @@ import { AUDIT_EXPORT_MAX_ROWS, HR_AUDIT_ALL_TIME_FROM, HR_AUDIT_RESOURCE_TYPES,
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 50;
+
+/** Audit resource types whose id is a person id and resolves to a name (GAP-HR-AUDIT-LOG-09). */
+const PERSON_RESOURCE_TYPES = new Set<string>(["employee"]);
 
 type SearchParams = { page?: string; from?: string; to?: string; resourceType?: string; actor?: string };
 
@@ -80,17 +86,39 @@ export default async function HrAuditLogPage(props: { searchParams?: Promise<Sea
   const hasNext = !errored && events.length > PAGE_SIZE;
   const pageEvents = errored ? [] : events.slice(0, PAGE_SIZE);
 
-  // GAP-HR-AUDIT-LOG-05: "Type · id" (so the CSV export carries the id too)
+  // GAP-HR-AUDIT-LOG-09 (HRM manual UAT): the Actor column rendered a raw actor
+  // UUID for every event an outbox consumer wrote (those carry only the
+  // gateway-stamped actorId, no email/name -- see GAP-HR-AUDIT-LOG-08 in
+  // loaders.ts), and an employee Resource read "Employee · <raw uuid>". Resolve
+  // both through the shared, tenant-scoped people resolver: a human name shows
+  // when one is on record, and the honest "Name not available (ID ending ...)"
+  // short form otherwise -- never a full raw UUID (the rule the disciplinary /
+  // service-book record screens already follow).
+  const rt = await getRecordT();
+  const peopleIds = [
+    ...pageEvents.map((e) => e.actor),
+    ...pageEvents.filter((e) => e.resourceType && PERSON_RESOURCE_TYPES.has(e.resourceType)).map((e) => e.resourceId),
+  ].filter(isUuid);
+  const refs = peopleIds.length ? await resolveRecordRefs({ people: peopleIds }) : null;
+
+  // GAP-HR-AUDIT-LOG-05: "Type · name" (or "Type · id" for a non-person record)
   // and a row link to the entity's page for the types that have one.
-  const rows = pageEvents.map((e, i) => ({
-    id: String(offset + i),
-    action: e.action,
-    resource: resourceLabel(e.resourceType, e.resourceId, humanizeStatus) ?? (e.resource === "unknown" ? t("unknownResource") : e.resource),
-    href: resourceHref(e.resourceType, e.resourceId) ?? null,
-    actor: e.actor,
-    outcome: e.outcome,
-    at: e.at ?? null,
-  }));
+  const rows = pageEvents.map((e, i) => {
+    const actor = refs && isUuid(e.actor) ? personLabel(refs.people, e.actor, undefined, rt) : e.actor;
+    const resource =
+      refs && e.resourceType && PERSON_RESOURCE_TYPES.has(e.resourceType) && isUuid(e.resourceId)
+        ? `${humanizeStatus(e.resourceType)} · ${personLabel(refs.people, e.resourceId, undefined, rt)}`
+        : resourceLabel(e.resourceType, e.resourceId, humanizeStatus) ?? (e.resource === "unknown" ? t("unknownResource") : e.resource);
+    return {
+      id: String(offset + i),
+      action: e.action,
+      resource,
+      href: resourceHref(e.resourceType, e.resourceId) ?? null,
+      actor,
+      outcome: e.outcome,
+      at: e.at ?? null,
+    };
+  });
 
   const pageHref = (p: number) => {
     const params = new URLSearchParams();
