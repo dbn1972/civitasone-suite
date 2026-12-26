@@ -17,10 +17,9 @@ export type InvoiceRow = {
   status: string;
 };
 
-/** The label shown for an invoice: its number, else the first 8 chars of the id (drafts have no number). */
-export function invoiceLabel(invoiceNumber: string | null | undefined, id: string): string {
-  const n = (invoiceNumber ?? "").trim();
-  return n || id.slice(0, 8);
+/** The label shown for an invoice: its number, else "Draft" (a draft has no number yet; never a raw id). */
+export function invoiceLabel(invoiceNumber: string | null | undefined): string {
+  return (invoiceNumber ?? "").trim() || "Draft";
 }
 
 export function toInvoiceRows(raw: Record<string, unknown>[]): InvoiceRow[] {

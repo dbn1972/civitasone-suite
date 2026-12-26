@@ -49,11 +49,16 @@ describe("InvoicesTable", () => {
   it("links each invoice number to its detail page", () => {
     render(
       <InvoicesTable
-        invoices={[{ id: "5e7e1000-0000-4000-8000-000000000001", periodMonth: "2026-09", status: "issued", totalMinor: "100", paidMinor: "0", outstandingMinor: "100", issuedAt: "2026-09-30T00:00:00Z" }]}
+        invoices={[
+          { id: "5e7e1000-0000-4000-8000-000000000001", invoiceNumber: "INV-2026-09-0001", periodMonth: "2026-09", status: "issued", totalMinor: "100", paidMinor: "0", outstandingMinor: "100", issuedAt: "2026-09-30T00:00:00Z" },
+          { id: "5e7e1000-0000-4000-8000-000000000002", invoiceNumber: null, periodMonth: "2026-10", status: "draft", totalMinor: "100", paidMinor: "0", outstandingMinor: "100", issuedAt: "" },
+        ]}
         source="api"
       />,
     );
-    expect(screen.getByRole("link", { name: "5e7e1000-0000-4000-8000-000000000001" })).toHaveAttribute("href", "/admin/invoices/5e7e1000-0000-4000-8000-000000000001");
+    // Issued invoice: labelled by its number; draft (no number yet): "Draft". Both still navigate by id, never display it.
+    expect(screen.getByRole("link", { name: "INV-2026-09-0001" })).toHaveAttribute("href", "/admin/invoices/5e7e1000-0000-4000-8000-000000000001");
+    expect(screen.getByRole("link", { name: "Draft" })).toHaveAttribute("href", "/admin/invoices/5e7e1000-0000-4000-8000-000000000002");
   });
 });
 

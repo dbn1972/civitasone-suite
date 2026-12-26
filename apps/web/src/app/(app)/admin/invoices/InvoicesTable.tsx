@@ -47,7 +47,7 @@ export function InvoicesTable({
         // is not on the API shape fails to compile.
         columns={[
           // GAP-ADMIN-INVOICES-06: each invoice number opens its detail page.
-          { key: "invoiceNumber", label: "Invoice No.", render: (r) => <Link href={`/admin/invoices/${encodeURIComponent(r.id)}`} title={r.id}>{invoiceLabel(r.invoiceNumber, r.id)}</Link> },
+          { key: "invoiceNumber", label: "Invoice No.", render: (r) => <Link href={`/admin/invoices/${encodeURIComponent(r.id)}`}>{invoiceLabel(r.invoiceNumber)}</Link> },
           { key: "periodMonth", label: "Period" },
           { key: "totalMinor", label: "Total", align: "right", cellType: "amount" },
           { key: "paidMinor", label: "Paid", align: "right", cellType: "amount" },
