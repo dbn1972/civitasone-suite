@@ -3,7 +3,10 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import enMessages from "@/messages/en.json";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => ({ get: () => null }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => ({ get: () => null }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
 
 import { NewJobOpeningForm } from "./NewJobOpeningForm";
 import { fetchRequisitionRequired, isRequisitionRequiredResponse } from "./requisitionPolicy";
