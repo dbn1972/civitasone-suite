@@ -94,9 +94,13 @@ describe("GAP-PAYROLL-OFF-CYCLE-04: process reason is audited", () => {
   it("the consumer's audit record includes the reason", async () => {
     const { COMMANDS } = await import("../src/topics.js");
     // #1761's consumer first re-reads the run under a row lock (draft, and
-    // not processed by its creator), then the items.
-    rowQueue.push([{ status: "draft", created_by: "00000000-0b03-4000-8000-0000000000ff" }]);
-    nextRows = [{ id: "item-1", employee_id: "e1", amount_minor: "1000" }];
+    // not processed by its creator, with its period), then the items. Every
+    // later read (tax declarations, verification plan, FY paid-to-date) and
+    // write gets the empty default: the employee has no declaration and no
+    // pay recorded yet, so marginal TDS is computed from the slabs alone.
+    rowQueue.push([{ status: "draft", created_by: "00000000-0b03-4000-8000-0000000000ff", period: "2026-09" }]);
+    rowQueue.push([{ id: "item-1", employee_id: "e1", amount_minor: "1000" }]);
+    nextRows = [];
     await (await handlers())[COMMANDS.offCycleProcess]({
       ...baseMsg, messageId: "m-b3-ocp", payload: { id: "oc-1", tenantId: TENANT, reason: "Diwali incentive, approved by DDO" },
     });

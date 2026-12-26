@@ -74,13 +74,14 @@ beforeAll(async () => {
   await cleanup();
   await asT(TENANT, async (tx) => {
     await tx`
-      INSERT INTO statutory.payroll_pf (tenant_id, slip_id, employee_id, run_id, period, created_by, updated_by)
-      SELECT ${TENANT}, gen_random_uuid(), ('beef0000-0000-4000-9000-' || lpad(g::text, 12, '0'))::uuid, gen_random_uuid(), '2026-08', ${ACTOR}, ${ACTOR}
+      INSERT INTO statutory.payroll_pf (tenant_id, slip_id, employee_id, run_id, period, basic_minor, emp_contrib_minor, er_contrib_minor, created_by, updated_by)
+      SELECT ${TENANT}, gen_random_uuid(), ('beef0000-0000-4000-9000-' || lpad(g::text, 12, '0'))::uuid, gen_random_uuid(), '2026-08', 1500000, 180000, 180000, ${ACTOR}, ${ACTOR}
         FROM generate_series(1, ${N}) g`;
+    // (Contributions are non-zero on purpose: an all-zero PF row is not an EPF member and the PF register leaves it out.)
     // a row whose employee exists only in ANOTHER tenant's directory
     await tx`
-      INSERT INTO statutory.payroll_pf (tenant_id, slip_id, employee_id, run_id, period, created_by, updated_by)
-      VALUES (${TENANT}, gen_random_uuid(), ${FOREIGN_EMP}, gen_random_uuid(), '2026-08', ${ACTOR}, ${ACTOR})`;
+      INSERT INTO statutory.payroll_pf (tenant_id, slip_id, employee_id, run_id, period, basic_minor, emp_contrib_minor, er_contrib_minor, created_by, updated_by)
+      VALUES (${TENANT}, gen_random_uuid(), ${FOREIGN_EMP}, gen_random_uuid(), '2026-08', 1500000, 180000, 180000, ${ACTOR}, ${ACTOR})`;
   });
 }, 120_000);
 

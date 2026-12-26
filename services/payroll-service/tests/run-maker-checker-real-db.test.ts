@@ -24,6 +24,13 @@ import * as repo from "../src/modules/payroll/repo.js";
 import { registerPayrollConsumers } from "../src/modules/payroll/consumer.js";
 import { COMMANDS } from "../src/topics.js";
 
+/** HRMS employee master stand-in for the disburse pre-flight (assertBankDetailsUsable): one row per seeded slip employee. */
+const hrmsMaster = vi.hoisted(() => [] as Array<{ id: string; employeeNo: string; fullName: string; basicMinor: string; payStructureId: null; bankAccountNo: string; bankIfsc: string; pan: null; uan: null; cityClass: string; taxRegime: string; departmentId: null; pensionScheme: string }>);
+const masterRow = (id: string, employeeNo: string, fullName: string, acct: string) => ({
+  id, employeeNo, fullName, basicMinor: "3000000", payStructureId: null, bankAccountNo: acct, bankIfsc: "SBIN0001234",
+  pan: null, uan: null, cityClass: "X", taxRegime: "new", departmentId: null, pensionScheme: "NPS",
+});
+
 // GET /runs/:id enriches from hrms-service, which is not running in this
 // integration env: stub only those two cross-service reads (fail-open shapes).
 vi.mock("../src/shared/hrms-client.js", async (importOriginal) => {
@@ -32,6 +39,8 @@ vi.mock("../src/shared/hrms-client.js", async (importOriginal) => {
     ...actual,
     fetchPayrollReadiness: async () => new Map<string, string[]>(),
     fetchEmployeeSummaries: async () => new Map(),
+    // The disburse pre-flight fails closed without the HRMS beneficiary master, so it is stood in for too.
+    fetchPayrollInput: async () => ({ employees: hrmsMaster, lopDays: {} }),
   };
 });
 
@@ -68,6 +77,7 @@ beforeAll(async () => {
   await queue.start();
   app = await buildApp();
 
+  hrmsMaster.push(masterRow(employeeId, "EMP-MC-1", "Suresh Pillai", "30120046790"));
   await runWithTenant(tenantId, () =>
     db.transaction(async (tx) => {
       await repo.insertRun(tx, {

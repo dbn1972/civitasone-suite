@@ -124,7 +124,7 @@ async function seedPayrollFixtures(): Promise<void> {
     `);
     const runId = randomUUID();
     await tx.insert(payrollRuns).values({
-      id: runId, tenantId: TENANT, runNo: "HRA1-RUN", month: "2025-06",
+      id: runId, tenantId: TENANT, runNo: "HRA1-RUN", month: "2026-03", // last month of FY 2025-26: tax/computation annualises (Sec 192, #2818), so only the final-month slip stands in for the FY total with nothing projected after it
       structureId: randomUUID(), totalGrossMinor: 0n, totalNetMinor: 0n,
       currency: "INR", status: "approved", createdBy: EMPLOYEE, updatedBy: EMPLOYEE,
     });
@@ -190,6 +190,7 @@ describe("BUG-HRA-1 — old regime: declared rent now produces a real Sec 10(13A
         // below the old-regime Sec 87A rebate cap (Rs 5,00,000) — totalTax
         // drops from a real, non-zero liability all the way to zero.
         // exemptions = 80C(0) + 80D(0) + HRA(1,08,000) + other(0) + std ded (50,000) = 1,58,000
+        // annualGross = paid 6,00,000 + 0 months projected after the last paid month (2026-03) = 6,00,000
         // taxableIncome = round(max(0, 6,00,000 - 1,58,000)/10)*10 = 4,42,000
         // slab tax: (4,42,000-2,50,000)*5% = 9,600; taxable <= 5,00,000 rebate cap
         // -> 87A rebate = min(9600, 12500) = 9,600 -> after-rebate tax = 0 -> total tax = 0
