@@ -138,7 +138,7 @@ describe("Phase 1: Recruitment", () => {
     const r = await app.inject({ method: "POST", url: "/v1/hrms/job-openings", headers: h(PRIYA), payload: {
       refNo: `DIC/JOB/${randomUUID().slice(0, 8)}`, title: "Senior Software Engineer", departmentId: DEPT_ID, vacancies: 3,
       qualification: "B.Tech CS, 5+ years", payRange: "Level 11 ₹67,700–₹2,08,700",
-      closesAt: "2025-12-31", vacancyType: "regular", isPublished: true,
+      closesAt: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10), vacancyType: "regular", isPublished: true,
     }});
     expect([202, 201]).toContain(r.statusCode);
     const body = r.json();
