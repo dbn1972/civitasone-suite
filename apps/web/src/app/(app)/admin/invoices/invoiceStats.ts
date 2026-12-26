@@ -7,6 +7,8 @@ export type InvoiceStatus = "draft" | "issued" | "partially_paid" | "paid" | "ov
 /** Shape of GET /v1/billing/invoices rows (invoices/queries.ts summarize()). Amounts are integer PAISE. */
 export type InvoiceRow = {
   id: string;
+  /** Human-facing number; empty for a draft that has not been issued yet (label falls back to a short id). */
+  invoiceNumber: string;
   periodMonth: string;
   totalMinor: string | number | null;
   paidMinor: string | number | null;
@@ -15,9 +17,16 @@ export type InvoiceRow = {
   status: string;
 };
 
+/** The label shown for an invoice: its number, else the first 8 chars of the id (drafts have no number). */
+export function invoiceLabel(invoiceNumber: string | null | undefined, id: string): string {
+  const n = (invoiceNumber ?? "").trim();
+  return n || id.slice(0, 8);
+}
+
 export function toInvoiceRows(raw: Record<string, unknown>[]): InvoiceRow[] {
   return raw.map((r) => ({
     id: str(r.id),
+    invoiceNumber: str(r.invoiceNumber),
     periodMonth: str(r.periodMonth),
     totalMinor: moneyField(r.totalMinor),
     paidMinor: moneyField(r.paidMinor),

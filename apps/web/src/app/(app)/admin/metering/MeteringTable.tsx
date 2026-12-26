@@ -40,7 +40,7 @@ export function MeteringTable({
     >
       <DataTable<MeterRow>
         columns={[
-          { key: "tenant", label: "Tenant" },
+          { key: "tenantName", label: "Tenant", render: (r) => <span title={r.tenant}>{r.tenantName}</span> },
           { key: "apiCalls", label: "API Calls", align: "right" },
           { key: "storage", label: "Storage" },
           { key: "users", label: "Users", align: "right" },

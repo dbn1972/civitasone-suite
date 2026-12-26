@@ -12,7 +12,7 @@ export async function getUsage(tenantId: string, month?: string) {
  * the web formats them. Billing data is tenant-scoped by RLS, so this is the
  * caller's own tenant, not a cross-tenant fleet view.
  */
-export async function getMetering(tenantId: string, months: number, now: Date = new Date()) {
+export async function getMetering(tenantId: string, months: number, now: Date = new Date(), tenantName: string | null = null) {
   const periods = lastPeriods(now, months);
   const { usage, invoices } = await repo.meteringForPeriods(tenantId, periods);
   return periods.map((period) => {
@@ -21,6 +21,7 @@ export async function getMetering(tenantId: string, months: number, now: Date = 
     const inv = invoices.filter((i) => i.periodMonth === period).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
     return {
       tenant: tenantId,
+      tenantName,
       billingPeriod: period,
       apiCalls: total(METERING_METRIC_KEYS.apiCalls).toString(),
       storage: total(METERING_METRIC_KEYS.storage).toString(),

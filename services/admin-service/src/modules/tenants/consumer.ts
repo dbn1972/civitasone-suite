@@ -86,7 +86,49 @@ export function registerTenantConsumers(queue: Queue, deps: { fetchTenant?: Fetc
       throw err;
     }
   });
+
+  // Renames / status changes made in tenant-service (the owner) never reached admin_tenants: only `created` was
+  // consumed, so a renamed tenant kept its old name here and an onboarded/suspended one kept its old status (the
+  // "Active Tenants" tile counts status = 'active' on this table). tenant-service emits these with a thin payload
+  // (updated: { tenantId }; suspended: { tenantId, reason }; onboarded: { tenantId, adminEmail, ... }), so each one is a
+  // "resync name/domain/status" trigger and the values are read from the owner, as a v1.0 `created` event is.
+  for (const topic of TENANT_SYNC_TOPICS) {
+    queue.subscribe<{ tenantId?: string }>(topic, async (msg) => {
+      try {
+        if (await alreadyProcessed(msg.messageId)) return;
+        const id = msg.payload?.tenantId ?? msg.tenantId;
+        if (!id) throw new NonRetryableError(`${topic} carries no tenant id`);
+        const fetchTenant = deps.fetchTenant ?? makeTenantServiceFetcher({ correlationId: msg.correlationId });
+        const owner = await fetchTenant(id);
+        if (!owner) throw new NonRetryableError(`tenant ${id}: tenant-service does not know the tenant (${topic})`);
+        try {
+          await runWithTenant(id, () => db.transaction(async (tx) => {
+            if (!(await markProcessed(tx, msg.messageId))) return;
+            // Not registered here yet: the pending `created` event registers it from the owner's current record.
+            if (!(await repo.findByIdTx(tx, id))) return;
+            const patch: { name?: string; domain?: string; status?: string; updatedBy: string } = { updatedBy: msg.actorId };
+            if (typeof owner.name === "string" && owner.name.trim()) patch.name = owner.name;
+            if (typeof owner.domain === "string" && owner.domain.trim()) patch.domain = owner.domain;
+            if (typeof owner.status === "string" && owner.status.trim()) patch.status = owner.status;
+            await repo.update(tx, id, patch);
+          }));
+        } catch (err) {
+          if (isUniqueViolation(err)) {
+            throw new NonRetryableError(`tenant ${id}: domain ${owner.domain} is already registered for another tenant`, err);
+          }
+          throw err;
+        }
+        await cache.invalidate(keyFor(id));
+      } catch (err) {
+        log.error({ err, messageId: msg.messageId, type: topic }, "Consumer processing failed");
+        throw err;
+      }
+    });
+  }
 }
+
+/** tenant-service lifecycle events after which admin_tenants name/domain/status must be re-read from the owner. */
+const TENANT_SYNC_TOPICS = ["tenant.tenant.updated", "tenant.tenant.suspended", "tenant.tenant.onboarded"] as const;
 
 /** True when this delivery was already applied (checked before any tenant-service call). */
 async function alreadyProcessed(messageId: string): Promise<boolean> {

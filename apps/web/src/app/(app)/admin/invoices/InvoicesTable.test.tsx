@@ -38,6 +38,15 @@ describe("InvoicesTable (GAP-ADMIN-INVOICES-03/-04)", () => {
     expect(within(screen.getByRole("table")).getByText("a")).toBeInTheDocument();
   });
 
+  it("shows the invoice number as the label, and a short id for a draft with no number", () => {
+    seeded([{ ...row("issued", "11111111-2222-4333-8444-555555555555"), invoiceNumber: "INV-2026-09-0001" }, row("draft", "99999999-2222-4333-8444-555555555555")], "live");
+    render(<InvoicesTable invoices={[]} />);
+    const table = within(screen.getByRole("table"));
+    expect(table.getByText("INV-2026-09-0001")).toHaveAttribute("href", "/admin/invoices/11111111-2222-4333-8444-555555555555");
+    expect(table.getByText("99999999")).toBeInTheDocument();
+    expect(table.queryByText("11111111-2222-4333-8444-555555555555")).not.toBeInTheDocument();
+  });
+
   it("failed load with no cache: cards are em dashes and Retry shows instead of 'No invoices'", () => {
     seeded([], "error-no-data");
     render(<InvoicesTable invoices={[]} source="error" errorStatus={500} />);
