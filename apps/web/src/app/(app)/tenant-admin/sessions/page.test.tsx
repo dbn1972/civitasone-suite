@@ -6,9 +6,9 @@ import { render, screen } from "@testing-library/react";
  * "—" tiles (not 0 + an empty "Session log" table), and the tiles must be
  * labelled honestly ("Active without MFA", "Distinct networks").
  */
-const { getActiveSessions } = vi.hoisted(() => ({ getActiveSessions: vi.fn() }));
-vi.mock("@/app/_data/loaders", () => ({ getActiveSessions: () => getActiveSessions() }));
-vi.mock("../../../_data/loaders", () => ({ getActiveSessions: () => getActiveSessions() }));
+const { getActiveSessions, getSecurityOverview } = vi.hoisted(() => ({ getActiveSessions: vi.fn(), getSecurityOverview: vi.fn() }));
+vi.mock("@/app/_data/loaders", () => ({ getActiveSessions: () => getActiveSessions(), getSecurityOverview: () => getSecurityOverview() }));
+vi.mock("../../../_data/loaders", () => ({ getActiveSessions: () => getActiveSessions(), getSecurityOverview: () => getSecurityOverview() }));
 vi.mock("@/lib/auth/roleGuard", () => ({ getSessionUserId: () => "admin-1" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
@@ -19,6 +19,7 @@ afterEach(() => vi.clearAllMocks());
 describe("AdminSessionsPage", () => {
   it("on error shows retry state with '—' tiles, not a '0' empty table", async () => {
     getActiveSessions.mockResolvedValue({ source: "error", data: [] });
+    getSecurityOverview.mockResolvedValue({ source: "error", data: { activeSessions: 0 } });
     const ui = await AdminSessionsPage();
     render(ui);
     expect(screen.getByText(/Active without MFA/)).toBeInTheDocument();
@@ -28,6 +29,8 @@ describe("AdminSessionsPage", () => {
   });
 
   it("labels tiles honestly and counts active-without-mfa", async () => {
+    // Authoritative server count (7) exceeds the page-local rows (3): the tile uses it.
+    getSecurityOverview.mockResolvedValue({ source: "api", data: { activeSessions: 7, failedLogins24h: 0, mfaAdoptionRate: 0, trustedDevices: 0, events: [] } });
     getActiveSessions.mockResolvedValue({
       source: "api",
       data: [
@@ -42,5 +45,6 @@ describe("AdminSessionsPage", () => {
     expect(screen.getByText("Distinct networks")).toBeInTheDocument();
     // 3 private 10.x -> 1 distinct network; 2 active without MFA.
     expect(document.body.textContent).toContain("Active without MFA");
+    expect(screen.getAllByText("Active Sessions").map((e) => e.parentElement?.textContent ?? "").join("|")).toContain("7");
   });
 });
