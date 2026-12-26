@@ -1,6 +1,6 @@
 import { PrintExportButton } from "../../../_components/PrintExportButton";
 import { PageHeader, StatCard, Card, RefreshErrorState } from "../../../_components/ds";
-import { getActiveSessions } from "../../../_data/loaders";
+import { getActiveSessions, getSecurityOverview } from "../../../_data/loaders";
 import { toResourceState } from "../../../_data/useResource";
 import { toHumanError } from "@/lib/messages";
 import { getSessionUserId } from "@/lib/auth/roleGuard";
@@ -8,7 +8,7 @@ import { SessionsTable } from "./SessionsTable";
 import { distinctNetworkCount } from "./sessionHelpers";
 
 export default async function AdminSessionsPage() {
-  const result = await getActiveSessions();
+  const [result, overview] = await Promise.all([getActiveSessions(), getSecurityOverview()]);
   const { data: sessions } = result;
   const errored = toResourceState(result).status === "error";
 
@@ -18,7 +18,12 @@ export default async function AdminSessionsPage() {
   // is still the authority; identity-service authorises every revoke.
   const currentUserId = getSessionUserId();
 
-  const active = sessions.filter((s) => s.status === "active").length;
+  // Authoritative server count (status=active AND not expired) from the
+  // security overview; fall back to the page-local count only if it failed.
+  const localActive = sessions.filter((s) => s.status === "active").length;
+  const active = toResourceState(overview).status === "error"
+    ? localActive
+    : Math.max(overview.data.activeSessions, localActive);
   const distinctNetworks = distinctNetworkCount(sessions.map((s) => s.ipAddress));
   const mfaVerified = sessions.filter((s) => s.mfaVerified).length;
   // GAP-TENANT-ADMIN-SESSIONS-03: this is "active sessions without MFA", not a
@@ -29,7 +34,7 @@ export default async function AdminSessionsPage() {
     <div className="page-main wrap">
       <PageHeader
         title="Active Sessions"
-        subtitle="All active and recent user sessions for this tenant."
+        subtitle="All active user sessions for this tenant."
         actions={<PrintExportButton label="Export" style={{ minHeight: 44 }} documentTitle="Active Sessions" />}
       />
       <div className="grid g-4" style={{ marginBottom: 18 }}>

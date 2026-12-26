@@ -1,11 +1,11 @@
 {
   "$comment": "TRACKED DEBT, not an approved state. Each entry is a test that is hard-skipped (.skip/.todo/xdescribe/xit/xtest), env-gated (.skipIf on an unset var/unreachable dependency), a Playwright runtime-conditional test.skip(condition, message), or ci-gated (a .skipIf whose gate the guard VERIFIED is open in CI via a // CI-GATED: tag, so it RUNS in CI and needs no expiry). REL-014: this file is the inventory scripts/ci/flaky-skip-guard.mjs ratchets against — it fails on a NEW skip not listed here, and on a STALE entry (no longer a skip in source). Every hard/env-gated entry must ALSO carry its own inline // FLAKY-SKIP: <reason> (expires: YYYY-MM-DD) comment at the call site — this file tracks identity and count so the total cannot silently grow, it does not replace the inline requirement. Regenerate with --write-baseline after adding/removing/un-skipping a test. See docs/ENTERPRISE-GAP-REPORT-2026-09-07.md REL-014.",
-  "generatedAt": "2026-12-21",
+  "generatedAt": "2026-12-26",
   "hardSkipCount": 9,
   "envGatedCount": 31,
   "runtimeConditionalCount": 5,
-  "ciGatedCount": 31,
-  "count": 76,
+  "ciGatedCount": 32,
+  "count": 77,
   "entries": [
     {
       "key": "apps/web/e2e-uat-live/hr-payroll-uat.spec.ts::Pay structure creation is processed asynchronously and had not landed yet — rerun to pick it up.",
@@ -260,6 +260,11 @@
     {
       "key": "services/identity-service/tests/sessions-cross-tenant-revoke.db.test.ts::DELETE /identity/sessions/:id — cross-tenant isolation + audit (GAP-TENANT-ADMIN-SESSIONS-06)",
       "file": "services/identity-service/tests/sessions-cross-tenant-revoke.db.test.ts",
+      "kind": "ci-gated"
+    },
+    {
+      "key": "services/identity-service/tests/sessions-list-active.db.test.ts::GET /identity/sessions — newest-first + status=active (TA1)",
+      "file": "services/identity-service/tests/sessions-list-active.db.test.ts",
       "kind": "ci-gated"
     },
     {

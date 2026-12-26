@@ -35,7 +35,14 @@ export async function revokeSession(ctx: RequestContext, id: string, reason?: st
     correlationId: ctx.correlationId, schemaVersion: "1.0", payload: { id, reason: reason ?? null },
   });
   await cache.invalidate(cache.makeKey(ctx.tenantId, RESOURCE.session, id));
+  await invalidateSessionLists(ctx.tenantId);
   return { id, status: "accepted", correlationId: ctx.correlationId };
+}
+
+async function invalidateSessionLists(tenantId: string): Promise<void> {
+  for (const k of ["list:50", "list:all:50", "list:active:500", "list:active:50"]) {
+    await cache.invalidate(cache.makeKey(tenantId, RESOURCE.session, k));
+  }
 }
 
 /**
@@ -64,6 +71,6 @@ export async function revokeAllSessions(ctx: RequestContext, userId: string, rea
   });
   // The session list cache for this tenant is rebuilt on next read; invalidate
   // the per-user/listing keys so a refresh reflects the revocations.
-  await cache.invalidate(cache.makeKey(ctx.tenantId, RESOURCE.session, `list:50`));
+  await invalidateSessionLists(ctx.tenantId);
   return { id: userId, status: "accepted", correlationId: ctx.correlationId };
 }
