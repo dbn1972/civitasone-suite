@@ -73,7 +73,9 @@ export function DesignerHomeClient({
     pattern: patternLabel(s.servicePattern),
     office: s.ownerDepartment || "—",
     version: `v${s.version}`,
-    status: s.status,
+    // "In review" is derived (draft + submittedBy); the column mirrors the
+    // In Review stat card so a submitted draft never reads as a plain "Draft".
+    status: s.status === "draft" && s.submittedBy ? "in_review" : s.status,
     updated: s.updatedAt ? formatIndianDate(s.updatedAt) : "—",
   }));
 
@@ -147,7 +149,13 @@ export function DesignerHomeClient({
               { key: "pattern", label: "Pattern" },
               { key: "office", label: "Owning Office" },
               { key: "version", label: "Version" },
-              { key: "status", label: "Status", cellType: "status" },
+              {
+                key: "status",
+                label: "Status",
+                cellType: "status",
+                statusLabels: { in_review: "In Review" },
+                statusVariants: { in_review: "info" },
+              },
               { key: "updated", label: "Updated" },
             ]}
             rows={tableRows}
