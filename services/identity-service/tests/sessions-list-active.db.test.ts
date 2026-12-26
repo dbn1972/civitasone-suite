@@ -44,11 +44,13 @@ describe.skipIf(!RUN_DB)("GET /identity/sessions — newest-first + status=activ
       await repo.insert(tx, {
         id: randomUUID(), tenantId: TENANT, userId: randomUUID(), ip: "10.0.0.2",
         status: "active", expiresAt: new Date(Date.now() - 60_000),
+        startedAt: new Date(old - 5000), lastActiveAt: new Date(old - 5000),
         createdBy: ADMIN, updatedBy: ADMIN, version: 1,
       });
       await repo.insert(tx, {
         id: "dddddddd-0000-4000-8000-0000000000d1", tenantId: TENANT, userId: randomUUID(), ip: "10.0.0.3",
         status: "active", expiresAt: new Date(Date.now() + 3600_000),
+        startedAt: new Date(), lastActiveAt: new Date(),
         createdBy: ADMIN, updatedBy: ADMIN, version: 1,
       });
     }));
