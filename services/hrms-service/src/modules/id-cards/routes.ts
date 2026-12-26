@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { z, ZodError } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { sqlClient } from "../../shared/db.js";
@@ -129,7 +129,12 @@ function resolveQrSecret(): string {
         "ID-card QR code.",
     );
   }
-  return "civitasone-id-card-hmac-secret-change-in-prod";
+  // SEC: dev/test convenience ONLY. Per-boot random is not source-visible
+  // so a QR code can't be forged from the repo. ID-card QR codes are
+  // durable/printed artifacts, so inject a stable ID_CARD_QR_SECRET for
+  // any real deployment — the random fallback makes previously-issued QR
+  // codes unverifiable after a restart.
+  return randomBytes(32).toString("hex");
 }
 
 const QR_SECRET = resolveQrSecret();
