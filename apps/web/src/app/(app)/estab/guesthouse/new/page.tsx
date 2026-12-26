@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -241,6 +242,13 @@ export default function NewGuesthouseBookingPage() {
                 <span id="roomId-note" role={roomsSource === "error" ? "alert" : "note"} className="sub" style={{ fontSize: 12, color: roomsSource === "error" ? "var(--bad)" : undefined }}>
                   {roomsNote}
                 </span>
+              ) : null}
+              {/* GAP-ESTAB-GUESTHOUSE-ROOM-NEW-01: with no rooms registered the booking form is a dead end;
+                  offer the register-room screen so the clerk is not stuck. Server gates who may actually add one. */}
+              {roomsSource === "api" && rooms.length === 0 ? (
+                <Link href="/estab/guesthouse/rooms/new" className="btn sm" style={{ marginTop: 6, alignSelf: "flex-start" }}>
+                  + Register a room
+                </Link>
               ) : null}
               {fieldErrors.roomId && (
                 <span id="roomId-error" role="alert" style={{ color: "var(--bad)", fontSize: 12 }}>{fieldErrors.roomId}</span>
