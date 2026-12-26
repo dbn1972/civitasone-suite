@@ -68,6 +68,14 @@ describe("AutoBreadcrumb", () => {
     expect(screen.queryByText(/def012345678/)).toBeNull();
   });
 
+  // F5 (HR/Payroll manual review): acronym segments must not title-case to "Gpf".
+  it("labels payroll acronym segments (GPF, not 'Gpf')", () => {
+    mockPathname = "/hr/payroll/gpf";
+    render(<AutoBreadcrumb />);
+    expect(screen.getByText("GPF")).toBeInTheDocument();
+    expect(screen.queryByText("Gpf")).toBeNull();
+  });
+
   // GAP-INSTALL-STEPS-05: /install/<child> now has controlled SEGMENT_LABELS
   // and /install is a linkable intermediate crumb, so the trail reads
   // Install / Modules with Install linking to its own index page. Fails on the

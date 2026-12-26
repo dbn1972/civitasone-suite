@@ -11,7 +11,7 @@ import { exemptionCeilings } from "../fnf/schema.js";
 import { buildForm16 } from "./form16.js";
 import { computeTax, stdDeduction, projectAnnualGrossMinor, UnconfiguredFyError, getTaxConfig, type Regime, type FyTaxConfig } from "./engine.js";
 import { resolveRunStatutoryConfig } from "../payroll/consumer.js";
-import { HrmsUnavailableError, fetchPayrollInput } from "../../shared/hrms-client.js";
+import { HrmsUnavailableError, fetchPayrollInput, fetchEmployeeSummariesByIds } from "../../shared/hrms-client.js";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import { sendAccepted } from "@civitasone/schemas/validate";
 import { createTaxDeclarationBody, taxDeclarationWindowBody, taxDeclarationReopenBody, taxDeclarationVerifyBody, declarationIdParam, LANDLORD_PAN_RENT_THRESHOLD_MINOR } from "./validators.js";
@@ -155,6 +155,12 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
 
     const employeeIds = new Set<string>([...grossByEmployee.keys(), ...decByEmployee.keys()]);
 
+    // F2 (HR/Payroll manual review): resolve department NAMES so the listing never shows a raw
+    // department UUID (fetchPayrollInput only carries departmentId). fetchEmployeeSummariesByIds
+    // fails OPEN to an empty map (display-only), so an HRMS hiccup degrades the cell to a dash,
+    // never a 502 and never a leaked id -- the same pattern the payroll register/queries use.
+    const deptNameById = await fetchEmployeeSummariesByIds(ctx.tenantId, [...employeeIds]);
+
     // Best-effort identity lookup — a listing degrades gracefully rather than
     // 502ing the whole page when HRMS is unreachable (Form 16 fails hard;
     // this summary doesn't need to).
@@ -205,7 +211,7 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
         // payroll list links to /hr/employees/{id} with. Additive field.
         employeeId,
         employee: identity?.fullName ?? employeeId,
-        department: identity?.departmentId ?? "-",
+        department: deptNameById.get(employeeId)?.departmentName?.trim() || "—",
         grossIncome: String(grossIncome),
         deductions80C: String(regime === "old" && dec ? Math.min(Number(dec.section80c) / 100, sec80cCapRupees) : 0),
         otherDeductions: String(regime === "old" && dec ? Number(dec.otherDeductions) / 100 : 0),

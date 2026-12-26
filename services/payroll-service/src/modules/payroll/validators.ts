@@ -3,6 +3,37 @@ import { listQuerySchema } from "@civitasone/schemas/common";
 import { zIsoDate, istToday, addYears, yearsFromEnv } from "@civitasone/schemas/validators";
 import { REIMBURSEMENT_ATTACHMENT_MAX, revisionSanityIssue } from "./fin03-domain.js";
 
+/**
+ * F3 (HR/Payroll manual review): a payroll run's month must be a REAL calendar month
+ * (MM 01-12) within a sane window. The field regex /^\d{4}-\d{2}$/ alone accepted an
+ * impossible month (e.g. 2027-99) and arbitrarily-future years, so a period like 2027-08
+ * produced failed / duplicate future-dated runs. The window is env-overridable
+ * (PAYROLL_RUN_MAX_FUTURE_MONTHS default 1, PAYROLL_RUN_MAX_PAST_MONTHS default 120);
+ * `now` (YYYY-MM-DD) is injectable for tests. Returns a message, or null when acceptable.
+ */
+export function payrollRunMonthIssue(month: string, now: string = istToday()): string | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!m) return "month must be written YYYY-MM";
+  const year = Number(m[1]);
+  const mon = Number(m[2]);
+  if (mon < 1 || mon > 12) return "month must be a real calendar month (YYYY-MM, 01-12)";
+  const envInt = (name: string, fallback: number): number => {
+    const raw = Number(process.env[name]);
+    return Number.isInteger(raw) && raw >= 0 ? raw : fallback;
+  };
+  const maxFuture = envInt("PAYROLL_RUN_MAX_FUTURE_MONTHS", 1);
+  const maxPast = envInt("PAYROLL_RUN_MAX_PAST_MONTHS", 120);
+  const idx = year * 12 + (mon - 1);
+  const nowIdx = Number(now.slice(0, 4)) * 12 + (Number(now.slice(5, 7)) - 1);
+  if (idx > nowIdx + maxFuture) {
+    return maxFuture === 0
+      ? "a payroll run cannot be for a future month"
+      : `a payroll run cannot be more than ${maxFuture} month(s) ahead of the current month`;
+  }
+  if (idx < nowIdx - maxPast) return `a payroll run cannot be more than ${maxPast} months before the current month`;
+  return null;
+}
+
 export const createStructureBody = z.object({
   name:        z.string().min(1).max(128),
   description: z.string().max(500).optional(),
@@ -32,6 +63,10 @@ export const createRunBody = z.object({
 }).refine((b) => !b.allPayGroupsOfDdo || (b.ddoCode != null && b.payGroupId === undefined && b.payGroupIds === undefined), {
   message: "allPayGroupsOfDdo needs ddoCode and cannot be combined with payGroupId / payGroupIds",
   path: ["allPayGroupsOfDdo"],
+}).superRefine((b, ctx) => {
+  // F3: bound the run month to a real calendar month inside a sane window (see payrollRunMonthIssue).
+  const issue = payrollRunMonthIssue(b.month);
+  if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["month"], message: issue });
 });
 export type CreateRunBody = z.infer<typeof createRunBody>;
 
