@@ -1653,6 +1653,15 @@ const SCENARIOS: Record<string, Record<string, Override>> = {
     '/api/v1/hrms/learning/training-plans': { status: 200, body: { data: [], total: 0 } },
     '/api/v1/hrms/assessments': { status: 200, body: [] },
   },
+  // Visual-regression "empty state" specs (hrms-payroll/visual-regression.spec.ts): the three HR
+  // pages whose shared fixtures are populated, answered empty for this viewer only. Opt in with
+  // `authenticate(page, 'hr-empty')` -- page.route() cannot reach these SSR fetches.
+  'hr-empty': {
+    '/api/v1/hrms/employees': { status: 200, body: { data: [], pagination: PAGINATION } },
+    '/api/v1/hrms/job-openings': { status: 200, body: [] },
+    '/api/v1/payroll/structures': { status: 200, body: [] },
+    '/api/v1/payroll/runs': { status: 200, body: [] },
+  },
   keys: {
     // admin-service APIKeySummaryListSchema: a bare array
     '/api/v1/admin/api-keys': {

@@ -16,6 +16,7 @@
 import { test, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { setupHrmsPage } from './helpers';
+import { authenticate } from '../helpers/auth';
 
 /**
  * Data-bearing regions masked in EVERY screenshot so baselines capture only
@@ -154,47 +155,34 @@ test.describe('Visual Regression — Empty & Error States', () => {
     await setupHrmsPage(page);
   });
 
+  // The three "empty" pages are server components, so page.route() never reaches their data
+  // fetch. Signing in as the `hr-empty` scenario makes the mock gateway (e2e/global-setup.ts
+  // SCENARIOS) answer empty collections for this viewer only; each test asserts the page's real
+  // empty-state copy before the screenshot so a populated render can never pass as "empty".
   test('Empty employees state', async ({ page }) => {
-    await page.route('**/api/v1/hrms/employees', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [], pagination: { hasMore: false, pageSize: 50 } }),
-      }),
-    );
+    await authenticate(page, 'hr-empty');
     await page.goto('/hr/employees');
     await page.waitForLoadState('networkidle');
+    await expect(page.getByText('Your team starts here')).toBeVisible();
     await expect(page).toHaveScreenshot('employee-list-empty.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Empty payroll (no structures)', async ({ page }) => {
-    await page.route('**/api/v1/payroll/structures', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) }),
-    );
-    await page.route('**/api/v1/payroll/runs', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) }),
-    );
+    await authenticate(page, 'hr-empty');
     await page.goto('/hr/payroll');
     await page.waitForLoadState('networkidle');
+    await expect(page.getByText(/No pay structures configured/)).toBeVisible();
     await expect(page).toHaveScreenshot('payroll-no-structures.png', {
       fullPage: true,
-      mask: volatileMasks(page, [page.locator('[data-testid="create-payroll-run-form"]')]), // same date-derived form as Payroll Runs List (SSR route mock does not apply here)
+      mask: volatileMasks(page, [page.locator('[data-testid="create-payroll-run-form"]')]),
     });
   });
 
   test('Empty recruitment (no vacancies)', async ({ page }) => {
-    await page.route('**/api/v1/hrms/job-openings*', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }),
-    );
-    await page.route('**/api/v1/hrms/recruitment/dashboard', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ totalOpenings: 0, openVacancies: 0, publishedVacancies: 0, internshipsApprenticeships: 0, applicationsInternal: 0, applicationsPublic: 0 }),
-      }),
-    );
+    await authenticate(page, 'hr-empty');
     await page.goto('/hr/recruitment');
     await page.waitForLoadState('networkidle');
+    await expect(page.getByText('No active job postings yet')).toBeVisible();
     await expect(page).toHaveScreenshot('recruitment-empty.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
