@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import { sendAccepted, sendValidated } from "@civitasone/schemas/validate";
 import { acceptedResponseSchema, listQuerySchema } from "@civitasone/schemas/common";
 import { SessionSummaryListSchema } from "@civitasone/schemas/web";
@@ -90,8 +91,8 @@ export async function sessionRoutes(app: FastifyInstance): Promise<void> {
   app.get("/identity/sessions", async (req, reply) => {
     const ctx = resolveContext(req);
     requireRole(ctx, SESSION_READ);
-    const q = listQuerySchema.parse(req.query);
-    const rows = await queries.listSessions(ctx.tenantId, q.limit);
+    const q = listQuerySchema.extend({ status: z.enum(["active"]).optional() }).parse(req.query);
+    const rows = await queries.listSessions(ctx.tenantId, q.limit, q.status);
     sendValidated(reply, SessionSummaryListSchema, (rows ?? []).map((s) => ({
       id: s.id,
       userId: s.userId,

@@ -13,10 +13,10 @@ export async function getSession(tenantId: string, id: string): Promise<SessionV
   return view;
 }
 
-export async function listSessions(tenantId: string, limit: number): Promise<SessionView[]> {
+export async function listSessions(tenantId: string, limit: number, status?: "active"): Promise<SessionView[]> {
   const rows = await cache.getOrLoad(
-    cache.makeKey(tenantId, RESOURCE.session, `list:${limit}`),
-    () => repo.listByTenant(tenantId, limit),
+    cache.makeKey(tenantId, RESOURCE.session, `list:${status ?? "all"}:${limit}`),
+    () => repo.listByTenant(tenantId, limit, status),
   );
   return rows ?? [];
 }

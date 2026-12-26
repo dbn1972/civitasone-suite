@@ -1,4 +1,4 @@
-import { eq, and, lte, sql } from "drizzle-orm";
+import { eq, and, lte, gt, desc, sql } from "drizzle-orm";
 import { runWithTenant } from "@civitasone/db";
 import { db, scopedRead} from "../../shared/db.js";
 import { scannerDb } from "../../shared/scanner-db.js";
@@ -58,11 +58,17 @@ export async function findByIdTx(tx: Writer, tenantId: string, id: string): Prom
   return rows[0] ? toView(rows[0]) : null;
 }
 
-export async function listByTenant(tenantId: string, limit: number): Promise<SessionView[]> {
+// Newest-first so the cap never hides live sessions behind historic
+// revoked/expired rows. `status: "active"` filters server-side to rows that are
+// active AND not yet past expiry (same predicate as security-summary).
+export async function listByTenant(tenantId: string, limit: number, status?: "active"): Promise<SessionView[]> {
+  const where = status === "active"
+    ? and(eq(sessions.tenantId, tenantId), eq(sessions.status, "active"), gt(sessions.expiresAt, sql`now()`))
+    : eq(sessions.tenantId, tenantId);
   const rows = await scopedRead((tx) => tx.select().from(sessions)
-    .where(eq(sessions.tenantId, tenantId))
-    .limit(limit)
-    .orderBy(sessions.startedAt));
+    .where(where)
+    .orderBy(desc(sessions.lastActiveAt), desc(sessions.startedAt))
+    .limit(limit));
   return rows.map(toView);
 }
 
