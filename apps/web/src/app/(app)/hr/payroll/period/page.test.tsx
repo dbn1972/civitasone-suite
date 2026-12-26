@@ -6,12 +6,25 @@ vi.mock("@/app/_data/apiClient", () => ({
   fetchJson: (...args: unknown[]) => fetchJsonMock(...args),
 }));
 
+let sessionRoles: string[] = ["hr_admin"];
+vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => sessionRoles }));
+
 import PayrollPeriodPage from "./page";
 import enMessages from "@/messages/en.json";
 
 describe("PayrollPeriodPage", () => {
   beforeEach(() => {
     fetchJsonMock.mockReset();
+  });
+
+  it("denies roles outside the payroll run reader set without fetching", async () => {
+    for (const r of ["employee", "manager", "finance_officer", "hr_officer"]) {
+      sessionRoles = [r];
+      fetchJsonMock.mockClear();
+      render(await PayrollPeriodPage());
+      expect(fetchJsonMock).not.toHaveBeenCalled();
+    }
+    sessionRoles = ["hr_admin"];
   });
 
   it("reads real payroll runs, not Finance's unrelated GL period-close records", async () => {

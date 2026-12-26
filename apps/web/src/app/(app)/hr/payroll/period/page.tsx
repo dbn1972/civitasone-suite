@@ -12,6 +12,9 @@ import {
 } from "@/lib/payroll/statusLabels";
 import { runMinor } from "@/lib/payroll/runMoney";
 import { getTranslations } from "next-intl/server";
+import { PermissionDenied } from "../../../../_components/PermissionDenied";
+import { getSessionRoles } from "@/lib/auth/roleGuard";
+import { PAYROLL_RUN_READER_ROLES } from "@/lib/auth/payrollRunRoles";
 
 // This page used to call GET /api/v1/finance/periods -- Finance's GL
 // period-close endpoint, gated to finance_officer/finance_admin/super_admin
@@ -96,6 +99,16 @@ export default async function PayrollPeriodPage() {
   // "completed" (approved, awaiting disbursement) run was green here (the
   // global STATUS_MAP) but info-blue on Home/Runs.
   const tStatus = await getTranslations("payrollRunsTable");
+  // Defence in depth: GET /v1/payroll/runs is limited to RUN_READER_ROLES (payroll-service payroll/routes.ts);
+  // same set the /hr/payroll root page gates on.
+  if (!getSessionRoles().some((r) => PAYROLL_RUN_READER_ROLES.includes(r))) {
+    return (
+      <div className="page-main wrap">
+        <PageHeader title={t("title")} subtitle={t("subtitle")} back="/hr/payroll" backLabel={tCommon("backToPayroll")} />
+        <PermissionDenied module="payroll runs" requiredRoles={PAYROLL_RUN_READER_ROLES} />
+      </div>
+    );
+  }
   const { data: runs, source } = await getPayrollRunDetails();
   const errored = source === "error";
   const items = runs.map(toRow);

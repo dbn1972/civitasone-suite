@@ -23,6 +23,7 @@ vi.mock("next-intl/server", async () => {
 
 // The Period page and the Home/Runs table both read GET /api/v1/payroll/runs.
 const fetchJsonMock = vi.fn();
+vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => ["hr_admin"] }));
 vi.mock("@/app/_data/apiClient", () => ({
   fetchJson: (...args: unknown[]) => fetchJsonMock(...args),
 }));

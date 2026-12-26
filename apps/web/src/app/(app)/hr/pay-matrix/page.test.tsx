@@ -8,6 +8,9 @@ vi.mock("@/app/_data/apiClient", () => ({
   fetchJson: (...args: unknown[]) => fetchJsonMock(...args),
 }));
 
+let sessionRoles: string[] = ["hr_admin"];
+vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => sessionRoles }));
+
 import PayMatrixPage from "./page";
 
 async function renderPage(searchParams?: { level?: string }) {
@@ -42,7 +45,26 @@ function loaderResult(levels: typeof LEVEL_1[], official: boolean, extra: Record
 }
 
 describe("PayMatrixPage", () => {
-  beforeEach(() => fetchJsonMock.mockReset());
+  beforeEach(() => {
+    fetchJsonMock.mockReset();
+    sessionRoles = ["hr_admin"];
+  });
+
+  it("admits exactly the backend READER_ROLES and denies the rest without fetching", async () => {
+    fetchJsonMock.mockResolvedValue(loaderResult([LEVEL_1], false));
+    for (const r of ["hr_admin", "hr_officer", "super_admin", "payroll_admin", "finance_officer"]) {
+      sessionRoles = [r];
+      fetchJsonMock.mockClear();
+      await renderPage();
+      expect(fetchJsonMock).toHaveBeenCalled();
+    }
+    for (const r of ["employee", "manager", "payroll_officer", "finance_admin"]) {
+      sessionRoles = [r];
+      fetchJsonMock.mockClear();
+      await renderPage();
+      expect(fetchJsonMock).not.toHaveBeenCalled();
+    }
+  });
 
   it("formats money from basicMinor (paise), not the server display string, and shows real min/max regardless of row order (GAP-HR-PAY-MATRIX-03/06)", async () => {
     // Deliberately descending, to prove min/max don't just read first/last row.

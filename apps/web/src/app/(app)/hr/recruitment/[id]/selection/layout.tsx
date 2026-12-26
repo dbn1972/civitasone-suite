@@ -1,0 +1,17 @@
+import type { ReactNode } from "react";
+import { PermissionDenied } from "../../../../../_components/PermissionDenied";
+import { getSessionRoles } from "@/lib/auth/roleGuard";
+import { HR_STAFF_ROLES } from "@/lib/auth/workRoles";
+
+/**
+ * Defence-in-depth gate for recruitment sub-trees whose every backend route is
+ * HR_ROLES = [hr_admin, hr_officer, super_admin] (see hrms recruitment/selection-routes.ts selection-lists reads). Mirrors that set
+ * exactly; the service remains the authority.
+ */
+export default function RecruitmentSelectionLayout({ children }: { children: ReactNode }) {
+  const roles = getSessionRoles();
+  if (!roles.some((r) => HR_STAFF_ROLES.includes(r))) {
+    return <PermissionDenied module="selection lists" requiredRoles={HR_STAFF_ROLES} backHref="/hr/recruitment" />;
+  }
+  return <>{children}</>;
+}

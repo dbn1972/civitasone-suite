@@ -102,6 +102,12 @@ export const MEDICAL_INSURANCE_EDIT_ROLES = [...HR_STAFF_ROLES];
 export const MEDICAL_INSURANCE_REVEAL_ROLES = [...HR_ADMIN_TIER_ROLES];
 export const MEDICAL_INSURANCE_READ_ROLES = [...HR_STAFF_ROLES, "finance_officer", "manager"];
 
+/**
+ * Mirrors READER_ROLES in services/hrms-service/src/modules/pay-matrix/routes.ts
+ * (GET /v1/hrms/pay-matrix and /lookup): HR staff + payroll_admin + finance_officer.
+ */
+export const PAY_MATRIX_READER_ROLES = [...HR_STAFF_ROLES, "payroll_admin", "finance_officer"];
+
 export const PROPOSAL_WRITE_ROLES = [
   "works_admin",
   "works_operator",
