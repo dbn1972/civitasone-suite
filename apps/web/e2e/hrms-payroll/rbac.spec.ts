@@ -78,7 +78,8 @@ test.describe('RBAC — HR Admin', () => {
     await page.goto('/hr/leave');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
     // HR admin should see approval actions
-    await expect(page.getByRole('link', { name: /approval/i })).toBeVisible();
+    // Scope to <main>: both sidebar entries ("Approvals", "Leave approvals") also match.
+    await expect(page.locator('#main').getByRole('link', { name: /approval/i })).toBeVisible();
   });
 
   test('can access attendance', async ({ page }) => {
@@ -137,7 +138,9 @@ test.describe('RBAC — Manager', () => {
 
   test('can access leave approvals', async ({ page }) => {
     await page.goto('/hr/leave');
-    await expect(page.getByRole('link', { name: /approval/i })).toBeVisible();
+    // Scope to <main>: the sidebar's "Approvals" and "Leave approvals" entries also match.
+    // The in-page Approvals link renders for managers (isAdminOrManager in hr/leave/page.tsx).
+    await expect(page.locator('#main').getByRole('link', { name: /approval/i })).toBeVisible();
   });
 
   test('can view team attendance', async ({ page }) => {

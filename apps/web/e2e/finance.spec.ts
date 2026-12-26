@@ -66,8 +66,25 @@ test.describe('Finance', () => {
 
   test('new voucher form validates debit/credit balance', async ({ page }) => {
     await page.goto('/finance/accounting/vouchers/new');
-    await page.getByRole('button', { name: /submit|post/i }).click();
-    await expect(page.getByText(/required|balance|error/i).first()).toBeVisible();
+    // UX-R2 (JournalEntryForm): instead of letting an unbalanced entry be clicked
+    // and rejected, Post is disabled until debit == credit > 0, and the reason is
+    // exposed next to it (#jv-submit-reason, referenced by aria-describedby).
+    const post = page.getByRole('button', { name: 'Post Journal Entry' });
+    const reason = page.locator('#jv-submit-reason');
+    await expect(post).toBeDisabled();
+    await expect(post).toHaveAttribute('aria-describedby', 'jv-submit-reason');
+    await expect(reason).toContainText(/debit and credit must be equal/i);
+
+    // Unbalanced amounts: still blocked, reason still shown.
+    await page.getByLabel('Debit amount, line 1').fill('5000');
+    await page.getByLabel('Credit amount, line 2').fill('1000');
+    await expect(post).toBeDisabled();
+    await expect(reason).toContainText(/debit and credit must be equal/i);
+
+    // Balanced amounts: Post becomes enabled and the reason disappears.
+    await page.getByLabel('Credit amount, line 2').fill('5000');
+    await expect(post).toBeEnabled();
+    await expect(reason).toHaveCount(0);
   });
 
   // ── Budget ────────────────────────────────────────────────────────────────
