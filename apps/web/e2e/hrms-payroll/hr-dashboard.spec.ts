@@ -55,7 +55,8 @@ test.describe('HR Hub & Dashboard', () => {
     test('shows attendance percentage', async ({ page }) => {
       await page.goto('/hr/dashboard');
       // hrDashboard.attendanceTodayPct = 92
-      await expect(page.getByText(/attendance/i)).toBeVisible();
+      // Scope to <main>: the sidebar's "My attendance" link also matches /attendance/i.
+      await expect(page.locator('#main').getByText(/attendance/i).first()).toBeVisible();
     });
 
     test('shows pending leaves count', async ({ page }) => {

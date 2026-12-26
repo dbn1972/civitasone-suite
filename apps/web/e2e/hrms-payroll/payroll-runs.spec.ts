@@ -100,7 +100,8 @@ test.describe('Payroll Runs', () => {
 
     test('shows back navigation to payroll runs', async ({ page }) => {
       await page.goto('/hr/payroll/run-001');
-      const backLink = page.getByRole('link', { name: /payroll runs|back/i });
+      // Scope to <main>: the sidebar ("Payroll runs") and footer ("Feedback") also match.
+      const backLink = page.locator('#main').getByRole('link', { name: /payroll runs|back/i });
       await expect(backLink).toBeVisible();
     });
 
