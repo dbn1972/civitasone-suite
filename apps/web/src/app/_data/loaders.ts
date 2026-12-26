@@ -6287,7 +6287,7 @@ export async function getSAOperationsSnapshot(): Promise<LoaderResult<Record<str
 }
 
 export async function getActiveSessions(): Promise<LoaderResult<SessionSummary[]>> {
-  return fetchJson<unknown, SessionSummary[]>("/api/identity/sessions", [], {
+  return fetchJson<unknown, SessionSummary[]>("/api/identity/sessions?status=active&limit=500", [], {
     revalidateSeconds: 30,
     telemetryKey: "admin.sessions",
     responseSchema: SessionSummaryListSchema,
