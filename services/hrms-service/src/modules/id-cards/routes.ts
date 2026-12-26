@@ -73,8 +73,14 @@ async function queryTx<T = any>(
  * 5. Admin can suspend/revoke cards instantly (e.g., termination)
  */
 
-const issueCardSchema = z.object({
-  holderName: z.string().min(2).max(200),
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Holder names must carry real content: not blank/punctuation-only, and at least 2 letters/digits. */
+const holderNameSchema = z.string().trim().min(2).max(200)
+  .refine((v) => (v.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2, { message: "holderName must contain at least 2 letters or digits" });
+
+export const issueCardSchema = z.object({
+  holderName: holderNameSchema,
   holderPhotoUrl: z.string().url().optional(),
   designation: z.string().max(100).optional(),
   department: z.string().max(100).optional(),
@@ -90,6 +96,15 @@ const issueCardSchema = z.object({
   validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   accessZones: z.array(z.string()).optional(),
   accessHours: z.string().max(20).optional(),
+}).superRefine((b, ctx) => {
+  const today = new Date().toISOString().slice(0, 10);
+  // Compare as ISO strings (lexicographic == chronological for YYYY-MM-DD).
+  if (b.validUntil <= today) {
+    ctx.addIssue({ code: "custom", path: ["validUntil"], message: "validUntil must be a future date (after today)" });
+  }
+  if (b.validFrom && b.validUntil <= b.validFrom) {
+    ctx.addIssue({ code: "custom", path: ["validUntil"], message: "validUntil must be after validFrom" });
+  }
 });
 
 const verifySchema = z.object({
@@ -243,6 +258,27 @@ export async function idCardRoutes(app: FastifyInstance): Promise<void> {
     // F72: seq, issuer lookup, INSERT and the outbox rows share ONE
     // transaction (see outboxTx above).
     const { cardNumber, qrPayload } = await withTenantGuc(ctx.tenantId, async (tx) => {
+      // Serialise issuance per tenant: makes the COUNT+1 card number and the
+      // duplicate check below race-free within this transaction (the
+      // UNIQUE (tenant_id, card_number) constraint remains the backstop).
+      await queryTx(tx, `SELECT pg_advisory_xact_lock(hashtext($1))`, [`id_card_issue:${ctx.tenantId}`]);
+
+      // One ACTIVE card per holder per card type. Holder = employee_id when supplied,
+      // else the normalised holder name. Expired-by-date cards do not block re-issue.
+      const dup = await queryTx(
+        tx,
+        `SELECT card_number FROM hrms.id_cards
+          WHERE tenant_id = $1 AND card_type = $2 AND status = active AND valid_until >= CURRENT_DATE
+            AND (($3::uuid IS NOT NULL AND employee_id = $3::uuid)
+              OR ($3::uuid IS NULL AND lower(btrim(holder_name)) = lower(btrim($4))))
+          LIMIT 1`,
+        [ctx.tenantId, body.cardType, body.employeeId ?? null, body.holderName],
+      );
+      if (dup.rows.length > 0) {
+        throw new HttpError(409, "ID_CARD_DUPLICATE_ACTIVE",
+          `${body.holderName} already has an active ${body.cardType} card (${dup.rows[0].card_number}); revoke or let it expire before issuing another`);
+      }
+
       const seqResult = await queryTx(
         tx,
         `SELECT COUNT(*)::int + 1 AS seq FROM hrms.id_cards WHERE tenant_id = $1`,

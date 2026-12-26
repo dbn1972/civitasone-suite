@@ -36,10 +36,13 @@ const HR_ADMIN_ROLES = ["hr_admin", "super_admin", "tenant_admin", "platform_adm
 const employeeTypeEnum = z.enum(LEAVE_RULE_EMPLOYEE_TYPES).transform(canonicalLeaveEmployeeType);
 const countMethodEnum = z.enum(["calendar", "working_days"]);
 
+/** A leave year has at most 366 days; an entitlement above that is impossible. */
+export const MAX_LEAVE_DAYS_PER_YEAR = 366;
+
 const createPolicyBody = z.object({
   leaveTypeId: z.string().uuid(),
   employeeType: employeeTypeEnum,
-  maxDaysPerYear: z.number().int().min(0).max(730),
+  maxDaysPerYear: z.number().int().min(0).max(MAX_LEAVE_DAYS_PER_YEAR),
   carryForward: z.boolean().default(false),
   maxAccumulation: z.number().int().min(0).default(0),
   encashable: z.boolean().default(false),

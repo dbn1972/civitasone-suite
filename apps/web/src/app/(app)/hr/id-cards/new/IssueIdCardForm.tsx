@@ -23,6 +23,12 @@ const CARD_TYPES = [
   { value: "visitor", label: "Visitor" },
 ] as const;
 
+function tomorrowIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function IssueIdCardForm() {
   const router = useRouter();
   const [holderName, setHolderName] = useState("");
@@ -119,7 +125,7 @@ export function IssueIdCardForm() {
       )}
 
       <Field id="ic-valid-until" label="Valid until" error={err.fieldError("validUntil")} required>
-        <Input type="date" required value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+        <Input type="date" required min={tomorrowIso()} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
       </Field>
 
       {success && (
