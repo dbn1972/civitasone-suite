@@ -9,6 +9,8 @@ import type { PillVariant } from "@/app/_components/ds/StatusPill";
  */
 export type MeterRow = {
   tenant: string;
+  /** Display name; falls back to the id when billing-service could not resolve one. */
+  tenantName: string;
   apiCalls: string | number | null;
   storage: string | number | null;
   users: string | number | null;
@@ -24,6 +26,7 @@ function opaque(v: unknown): string | number | null {
 export function toMeterRows(raw: Record<string, unknown>[]): MeterRow[] {
   return raw.map((r) => ({
     tenant: str(r.tenant),
+    tenantName: str(r.tenantName) || str(r.tenant),
     apiCalls: opaque(r.apiCalls),
     storage: opaque(r.storage),
     users: opaque(r.users),

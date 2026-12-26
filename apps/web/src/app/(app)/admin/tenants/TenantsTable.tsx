@@ -20,7 +20,7 @@ export function TenantsTable({ tenants, source = "api" }: { tenants: Row[]; sour
           badge from the raw `source` prop — removed). */}
       <DataSourceBadge provenance={provenance ?? "live"} cachedAt={cachedAt} offline={offline} />
       <StatGrid>
-        <StatCard icon="🏢" tone="info" label="Total Tenants" value={summary.total} />
+        <StatCard icon="🏢" tone="info" label="Total Tenants" hint="Every tenant in the directory, whatever its status. The Super Admin dashboard counts only Active ones." value={summary.total} />
         <StatCard icon="✅" tone="good" label="Active" value={summary.active} />
         <StatCard icon="🧪" tone="warn" label="Trial" value={summary.trial} />
         <StatCard icon="⛔" tone="bad" label="Suspended" value={summary.suspended} />

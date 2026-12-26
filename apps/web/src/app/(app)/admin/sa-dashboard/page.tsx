@@ -63,7 +63,7 @@ export default async function SaDashboardPage() {
       {opsLoadFailed && <DataSourceBadge source="error" message="Service status could not be loaded" />}
       {pm2Unreachable && <DataSourceBadge source="error" message="Service manager not reachable" />}
       <StatGrid>
-        <StatCard icon="🏢" tone="info" label="Active Tenants" value={tenants} />
+        <StatCard icon="🏢" tone="info" label="Active Tenants" hint="Tenants whose status is Active in the admin directory. The Tenants page also lists suspended, trial and draft tenants, so its Total Tenants is higher." value={tenants} />
         <StatCard icon="👥" tone="good" label="Total Users" value={users} />
         <StatCard icon="💚" iconBg={uptimeAvailable ? "var(--warnbg)" : "var(--line2)"} label="Platform Uptime" value={uptime} />
         <StatCard icon="📊" iconBg={opsUnavailable ? "var(--line2)" : "var(--infobg)"} label="Services" value={servicesLabel} />

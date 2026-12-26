@@ -54,7 +54,7 @@ export function InvoiceDetail({ state }: { state: InvoiceDetailState }) {
       </StatGrid>
       <Card title={t("details")}>
         <dl style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: "8px 16px", margin: 0, fontSize: 13.5 }}>
-          <dt style={{ color: "var(--mut)" }}>{t("invoiceId")}</dt><dd style={{ margin: 0 }}><code>{inv.id}</code></dd>
+          <dt style={{ color: "var(--mut)" }}>{t("invoiceId")}</dt><dd style={{ margin: 0 }}>{inv.invoiceNumber ? <><strong>{inv.invoiceNumber}</strong>{" "}<code style={{ color: "var(--mut)" }}>{inv.id}</code></> : <code>{inv.id}</code>}</dd>
           <dt style={{ color: "var(--mut)" }}>{t("period")}</dt><dd style={{ margin: 0 }}>{inv.periodMonth}</dd>
           <dt style={{ color: "var(--mut)" }}>{t("charges")}</dt><dd style={{ margin: 0 }}>{money(inv.chargesMinor)}</dd>
           <dt style={{ color: "var(--mut)" }}>{t("issued")}</dt><dd style={{ margin: 0 }}>{inv.issuedAt ? formatIndianDate(inv.issuedAt) : "—"}</dd>

@@ -1,5 +1,5 @@
 /** GAP-ADMIN-METERING-02: GET /v1/billing/metering returns paise (as strings), per period, for the caller's tenant only. */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { signToken } from "@civitasone/auth";
 import { runWithTenant } from "@civitasone/db";
@@ -51,9 +51,20 @@ describe("GET /v1/billing/metering", () => {
     expect(res.statusCode).toBe(200);
     const { data, meta } = res.json();
     expect(meta).toEqual({ unit: "paise", months: 2 });
-    expect(data[0]).toEqual({ tenant: TA, billingPeriod: thisMonth, apiCalls: "12345", storage: "0", users: "42", amountMinor: "250050", currency: "INR", status: "pending" });
+    expect(data[0]).toEqual({ tenant: TA, tenantName: null, billingPeriod: thisMonth, apiCalls: "12345", storage: "0", users: "42", amountMinor: "250050", currency: "INR", status: "pending" });
     expect(data[1]).toMatchObject({ billingPeriod: lastMonth, amountMinor: "1234567890", status: "billed", apiCalls: "0" });
     expect(typeof data[0].amountMinor).toBe("string");
+  });
+
+  it("resolves the tenant's display name from tenant-service (caller token forwarded); the id stays alongside", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: TA, name: "Ministry of Test Affairs" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const res = await app.inject({ method: "GET", url: "/v1/billing/metering?months=1", headers: auth(["super_admin"]) });
+      expect(res.json().data[0]).toMatchObject({ tenant: TA, tenantName: "Ministry of Test Affairs" });
+      expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\/v1\/tenants\/current$/);
+      expect((fetchMock.mock.calls[0]![1] as { headers: { authorization: string } }).headers.authorization).toMatch(/^Bearer /);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("is tenant-scoped (another tenant's invoice is never included) and covers months without an invoice", async () => {
