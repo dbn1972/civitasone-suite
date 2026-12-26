@@ -21,6 +21,7 @@ import { maskRecipient } from "../src/adapters/mask.js";
 import { smsAdapter, whatsAppAdapter, pushAdapter } from "../src/adapters/index.js";
 import type { PrefView } from "../src/modules/templates/domain.js";
 import { drainOrFail } from "../../../vitest.drain";
+import { withSweepLock } from "./_sweep-lock.js";
 
 const TENANT = "dddddddd-1111-4000-8000-0000000000aa";
 
@@ -136,37 +137,41 @@ describe("P1-2 durable retry sweep (DB — survives restart)", () => {
   afterEach(cleanup);
 
   it("a due queued retry is found, claimed, and republished; restart-equivalent re-sweep is a no-op", async () => {
-    const id = randomUUID();
-    const past = new Date(Date.now() - 60_000); // 1 minute ago → due
-    await insertRow({ id, recipient: "officer@dept.gov.in", recipientId: randomUUID(), channel: "email", status: "queued", retryCount: 1, nextRetryAt: past });
+    await withSweepLock(sqlClient, async () => {
+      const id = randomUUID();
+      const past = new Date(Date.now() - 60_000); // 1 minute ago → due
+      await insertRow({ id, recipient: "officer@dept.gov.in", recipientId: randomUUID(), channel: "email", status: "queued", retryCount: 1, nextRetryAt: past });
 
-    // Restart-equivalent: a brand-new queue + sweeper (no in-process timer carried
-    // over) still finds the due row purely from the DB.
-    const q = new MemoryQueue();
-    const published: string[] = [];
-    q.subscribe("notification.send", async (m) => { published.push((m.payload as { deliveryId: string }).deliveryId); });
-    await q.start();
+      // Restart-equivalent: a brand-new queue + sweeper (no in-process timer carried
+      // over) still finds the due row purely from the DB.
+      const q = new MemoryQueue();
+      const published: string[] = [];
+      q.subscribe("notification.send", async (m) => { published.push((m.payload as { deliveryId: string }).deliveryId); });
+      await q.start();
 
-    const swept = await sweepDueRetries(q);
-    expect(swept).toBe(1);
-    await drainOrFail(q);
-    expect(published).toContain(id);
+      const swept = await sweepDueRetries(q);
+      expect(swept).toBe(1);
+      await drainOrFail(q);
+      expect(published).toContain(id);
 
-    // Row was claimed out of `queued` → second sweep does nothing (no double-send).
-    const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
-    expect(rows[0]?.status).not.toBe("queued");
-    const swept2 = await sweepDueRetries(q);
-    expect(swept2).toBe(0);
+      // Row was claimed out of `queued` → second sweep does nothing (no double-send).
+      const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
+      expect(rows[0]?.status).not.toBe("queued");
+      const swept2 = await sweepDueRetries(q);
+      expect(swept2).toBe(0);
+    });
   });
 
   it("a not-yet-due queued retry is left alone", async () => {
-    const id = randomUUID();
-    const future = new Date(Date.now() + 3_600_000); // 1h ahead
-    await insertRow({ id, recipient: "a@b.gov.in", recipientId: randomUUID(), channel: "email", status: "queued", retryCount: 1, nextRetryAt: future });
-    const q = new MemoryQueue();
-    expect(await sweepDueRetries(q)).toBe(0);
-    const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
-    expect(rows[0]?.status).toBe("queued");
+    await withSweepLock(sqlClient, async () => {
+      const id = randomUUID();
+      const future = new Date(Date.now() + 3_600_000); // 1h ahead
+      await insertRow({ id, recipient: "a@b.gov.in", recipientId: randomUUID(), channel: "email", status: "queued", retryCount: 1, nextRetryAt: future });
+      const q = new MemoryQueue();
+      expect(await sweepDueRetries(q)).toBe(0);
+      const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
+      expect(rows[0]?.status).toBe("queued");
+    });
   });
 });
 

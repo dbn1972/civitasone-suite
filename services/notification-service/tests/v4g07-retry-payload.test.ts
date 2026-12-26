@@ -18,6 +18,7 @@ vi.mock("../src/modules/deliveries/channel.js", async (io) => ({
 import { registerDeliveryConsumers } from "../src/modules/deliveries/consumer.js";
 import { sweepDueRetries } from "../src/modules/deliveries/sweeper.js";
 import { COMMANDS } from "../src/topics.js";
+import { withSweepLock } from "./_sweep-lock.js";
 
 const TENANT = randomUUID();
 const ACTOR = randomUUID();
@@ -58,22 +59,25 @@ describe("V4-G-07 retry sweeper republishes the original send content", () => {
       SELECT id, status FROM deliveries.deliveries WHERE tenant_id = ${TENANT} AND recipient_hash = ${recipientHashOf(recipient)}`);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.status).toBe("queued");
-    await sqlAsTenant((sql) => sql`
-      UPDATE deliveries.deliveries SET next_retry_at = now() - interval '1 minute' WHERE id = ${rows[0]!.id}`);
+    // The sweeper is cross-tenant: hold the sweep lock so a concurrent file cannot claim this due row first.
+    await withSweepLock(sqlClient, async () => {
+      await sqlAsTenant((sql) => sql`
+        UPDATE deliveries.deliveries SET next_retry_at = now() - interval '1 minute' WHERE id = ${rows[0]!.id}`);
 
-    const publish = vi.fn(async () => undefined);
-    await sweepDueRetries({ publish } as never, new Date());
-    const call = (publish.mock.calls as unknown as Array<[string, { payload: Record<string, unknown> }]>)
-      .find((c) => (c[1].payload.deliveryId as string) === rows[0]!.id);
-    expect(call).toBeDefined();
-    // VIS-06: the stored recipient is sealed at rest; the retry must still republish the cleartext address.
-    expect(call![1].payload.recipient).toBe(recipient);
-    expect(call![1].payload).toMatchObject({
-      variables: { app_no: "APP-42" },
-      eventType: "citizen.application.submitted",
-      category: "transactional",
-      subject: "Application {{app_no}}",
-      body: "Your application {{app_no}} was received.",
+      const publish = vi.fn(async () => undefined);
+      await sweepDueRetries({ publish } as never, new Date());
+      const call = (publish.mock.calls as unknown as Array<[string, { payload: Record<string, unknown> }]>)
+        .find((c) => (c[1].payload.deliveryId as string) === rows[0]!.id);
+      expect(call).toBeDefined();
+      // VIS-06: the stored recipient is sealed at rest; the retry must still republish the cleartext address.
+      expect(call![1].payload.recipient).toBe(recipient);
+      expect(call![1].payload).toMatchObject({
+        variables: { app_no: "APP-42" },
+        eventType: "citizen.application.submitted",
+        category: "transactional",
+        subject: "Application {{app_no}}",
+        body: "Your application {{app_no}} was received.",
+      });
     });
   });
 });
