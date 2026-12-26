@@ -47,3 +47,34 @@ export async function goAuthenticated(page: Page, path: string, scenario?: strin
   await authenticate(page, scenario);
   await page.goto(path);
 }
+
+/**
+ * TEST_TOKEN with its `roles` claim replaced by exactly `roles` (and `sub` by `sub`). Everything
+ * else (tid, iss, aud, exp, signature) is unchanged. The web app only decodes the payload - it
+ * never verifies the signature (roleGuard.getSessionRoles, middleware.ts) - and the mock gateway
+ * only requires a Bearer header, so this is a genuine "viewer holding only these roles" session:
+ * every server-side role gate (requireAnyRole, getSessionRoles().some(...)) sees just `roles`.
+ */
+export function roleToken(roles: string[], sub: string): string {
+  const [header, payload, signature] = TEST_TOKEN.split('.');
+  const claims = JSON.parse(Buffer.from(payload!, 'base64url').toString('utf8')) as Record<string, unknown>;
+  claims.sub = sub;
+  claims.roles = roles;
+  return `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${signature}`;
+}
+
+/** Like authenticate(), but the session carries only `roles` instead of TEST_TOKEN's admin set. */
+export async function authenticateAsRoles(page: Page, roles: string[], sub: string): Promise<void> {
+  await page.context().addCookies([{
+    name: COOKIE_NAME,
+    value: roleToken(roles, sub),
+    domain: 'localhost',
+    path: '/',
+    httpOnly: true,
+    secure: false,
+    sameSite: 'Lax',
+  }]);
+  await page.route('**/api/proxy/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  );
+}
