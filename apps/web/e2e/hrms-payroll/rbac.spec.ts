@@ -138,9 +138,9 @@ test.describe('RBAC — Manager', () => {
 
   test('can access leave approvals', async ({ page }) => {
     await page.goto('/hr/leave');
-    // The in-page button is hidden/absent for a manager, so assert on the
-    // dedicated "Leave approvals" sidebar entry (the manager's route to approvals).
-    await expect(page.getByRole('link', { name: 'Leave approvals', exact: true })).toBeVisible();
+    // Scope to <main>: the sidebar's "Approvals" and "Leave approvals" entries also match.
+    // The in-page Approvals link renders for managers (isAdminOrManager in hr/leave/page.tsx).
+    await expect(page.locator('#main').getByRole('link', { name: /approval/i })).toBeVisible();
   });
 
   test('can view team attendance', async ({ page }) => {
