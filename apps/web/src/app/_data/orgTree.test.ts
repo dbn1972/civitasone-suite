@@ -41,4 +41,14 @@ describe("buildOrgTree", () => {
   it("ignores non-object rows", () => {
     expect(buildOrgTree([null, 3, { id: "ok", name: "Ok" }] as unknown[]).map((n) => n.id)).toEqual(["ok"]);
   });
+
+  it("excludes deactivated (end-dated) units, keeps future-dated ones", () => {
+    const now = Date.parse("2026-06-15T06:00:00Z");
+    const tree = buildOrgTree([
+      { id: "a", name: "Root", parentId: null },
+      { id: "old", name: "Closed", parentId: "a", effectiveTo: "2026-01-01T00:00:00Z" },
+      { id: "soon", name: "Closing", parentId: "a", effectiveTo: "2026-12-31T00:00:00Z" },
+    ], now);
+    expect(tree[0].children?.map((c) => c.id)).toEqual(["soon"]);
+  });
 });

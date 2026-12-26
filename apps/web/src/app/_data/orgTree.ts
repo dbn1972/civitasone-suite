@@ -4,6 +4,8 @@
  * `parentId`. The tree page renders nested `children`, so without this a child
  * unit showed at the root level, not indented under its parent.
  */
+import { isUnitInactive } from "@/app/(app)/admin/org/orgUnitState";
+
 export type OrgTreeNode = {
   id: string;
   name: string;
@@ -17,11 +19,13 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-export function buildOrgTree(rows: unknown[]): OrgTreeNode[] {
+export function buildOrgTree(rows: unknown[], now: number = Date.now()): OrgTreeNode[] {
   const flat: FlatRow[] = [];
   let anyNested = false;
   for (const r of rows) {
     if (!isRecord(r) || typeof r.id !== "string") continue;
+    // E2: a deactivated (end-dated) unit is kept server-side for history; the tree view shows in-force units only.
+    if (isUnitInactive({ effectiveTo: typeof r.effectiveTo === "string" ? r.effectiveTo : null }, now)) continue;
     if (Array.isArray(r.children)) anyNested = true;
     flat.push({
       id: r.id,
