@@ -54,14 +54,57 @@ function isValidField(field: string, min: number, max: number): boolean {
   return field.split(",").every((p) => isValidFieldPart(p, min, max));
 }
 
-/** Returns true when `expr` is a syntactically valid 5-field cron expression. */
+/** Expands one already-validated field into the set of values it matches. */
+function expandField(field: string, min: number, max: number): Set<number> {
+  const out = new Set<number>();
+  for (const part of field.split(",")) {
+    const [base = "", stepStr] = part.split("/");
+    const step = stepStr === undefined ? 1 : Number(stepStr);
+    let lo = min;
+    let hi = max;
+    if (base !== "*") {
+      const [a = "", b] = base.split("-");
+      lo = Number(a);
+      hi = b !== undefined ? Number(b) : stepStr !== undefined ? max : lo;
+    }
+    for (let v = lo; v <= hi; v += step) out.add(v);
+  }
+  return out;
+}
+
+const MAX_DAYS_IN_MONTH: Record<number, number> = {
+  1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31,
+};
+
+/**
+ * True unless the expression can never fire: day-of-week is "*" (so day-of-month
+ * is the only day constraint) and no selected day-of-month exists in any
+ * selected month (e.g. "31 2", "31 4", "30 2"). Feb 29 is allowed (leap years).
+ */
+function isCalendarPossible(fields: string[]): boolean {
+  if (fields[4] !== "*") return true; // cron ORs dom/dow when both are restricted
+  const days = expandField(fields[2] as string, 1, 31);
+  const months = expandField(fields[3] as string, 1, 12);
+  for (const m of months) {
+    for (const d of days) if (d <= (MAX_DAYS_IN_MONTH[m] ?? 31)) return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true when `expr` is a valid 5-field cron expression: field ranges
+ * are in bounds, steps are >= 1, ranges are not reversed, and the day-of-month /
+ * month combination can actually occur on the calendar. Shared by backup and
+ * scheduled-jobs.
+ */
 export function isValidCron(expr: string): boolean {
   const fields = expr.trim().split(/\s+/);
   if (fields.length !== 5) return false;
-  return fields.every((f, i) => {
+  const ok = fields.every((f, i) => {
     const bounds = FIELD_BOUNDS[i];
     return bounds !== undefined && isValidField(f, bounds[0], bounds[1]);
   });
+  return ok && isCalendarPossible(fields);
 }
 
 /**
