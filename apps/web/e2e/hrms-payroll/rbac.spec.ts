@@ -1,66 +1,44 @@
 /**
- * E2E: Role-Based Access Control — HR Admin, Employee, Manager, Payroll Officer
+ * E2E: Role-Based Access Control - HR Admin, Employee, Manager, Payroll Officer
  *
- * Validates that different roles see appropriate content and actions:
- * - HR Admin: full CRUD access to all HRMS modules
- * - Employee: self-service only (own leave, own attendance, own salary slip)
- * - Manager: team view (approve leave, view team attendance)
- * - Payroll Officer: payroll-specific access (runs, structures, slips)
- *
- * Uses different mock responses per role to simulate server-side RBAC.
+ * Each role runs with a session token carrying ONLY that role (authenticateAsRoles in
+ * ../helpers/auth.ts), not the shared admin TEST_TOKEN. Assertions are the app's real page gates
+ * (hr/layout.tsx, employees, leave, payroll, salary-slips): positive where the role may enter,
+ * "Access restricted" / absent links / redirect where it may not. Access decisions come from the
+ * session roles; the page.route stubs below only supply browser-side data.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { authenticate } from '../helpers/auth';
+import { authenticateAsRoles } from '../helpers/auth';
 import * as fixtures from './fixtures';
 
-// Role-specific JWT tokens (decoded by the client, no actual verification)
-const TOKENS = {
-  hr_admin: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJoci1hZG1pbi0wMDEiLCJyb2xlcyI6WyJocl9hZG1pbiJdLCJleHAiOjk5OTk5OTk5OTl9.test',
-  employee: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJlbXAtMDAxIiwicm9sZXMiOlsiZW1wbG95ZWUiXSwiZXhwIjo5OTk5OTk5OTk5fQ.test',
-  manager: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJtZ3ItMDAxIiwicm9sZXMiOlsibWFuYWdlciJdLCJleHAiOjk5OTk5OTk5OTl9.test',
-  payroll_officer: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJwYXktMDAxIiwicm9sZXMiOlsicGF5cm9sbF9vZmZpY2VyIl0sImV4cCI6OTk5OTk5OTk5OX0.test',
-};
+/**
+ * Per-role sessions. The web app decodes the JWT `roles` claim (no signature check) and every
+ * page gate reads it via getSessionRoles(); the mock gateway only needs a Bearer header. So each
+ * role below gets a cookie carrying ONLY that role - not the shared admin TEST_TOKEN - and the
+ * assertions are the app's real gates (hr/layout.tsx HR_ROLES, employees/page.tsx
+ * EMPLOYEE_DIRECTORY_VIEW_ROLES, leave/page.tsx isAdminOrManager, payroll/page.tsx
+ * PAYROLL_RUN_READER_ROLES, salary-slips/page.tsx SALARY_ADMIN_ROLES).
+ */
+const ROLES = {
+  hr_admin: { roles: ['hr_admin'], sub: 'e2e-hr-admin' },
+  employee: { roles: ['employee'], sub: 'e2e-employee' },
+  manager: { roles: ['manager'], sub: 'e2e-manager' },
+  payroll_officer: { roles: ['payroll_officer'], sub: 'e2e-payroll-officer' },
+  // Holds no HR role at all: hr/layout.tsx must bounce it out of /hr.
+  outsider: { roles: ['audit_officer'], sub: 'e2e-outsider' },
+} as const;
 
-async function setupWithRole(page: Page, role: keyof typeof TOKENS): Promise<void> {
-  await authenticate(page);
-  // Mock APIs with role-appropriate responses
-  await page.route('**/api/proxy/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
-  );
+async function setupWithRole(page: Page, role: keyof typeof ROLES): Promise<void> {
+  await authenticateAsRoles(page, [...ROLES[role].roles], ROLES[role].sub);
+  // Browser-side data stubs only. Page data is fetched server-side from the mock gateway, so
+  // access decisions here come from the session roles, never from these stubs.
   await page.route('**/api/v1/hrms/dashboard', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtures.hrDashboard) }),
   );
-  await page.route('**/api/v1/hrms/employees*', (route) => {
-    if (role === 'employee') {
-      // Employee sees only their own data
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [fixtures.employees.data[0]], pagination: { hasMore: false, pageSize: 50 } }),
-      });
-    }
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(fixtures.employees),
-    });
-  });
-  await page.route('**/api/v1/hrms/leave-requests*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtures.leaveRequests.data) }),
-  );
-  await page.route('**/api/v1/hrms/leave-applications*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: fixtures.leaveRequests.data }) }),
-  );
-  await page.route('**/api/v1/hrms/attendance*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtures.attendanceRecords) }),
-  );
-  await page.route('**/api/v1/payroll/**', (route) => {
-    if (role === 'employee') {
-      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'FORBIDDEN', message: 'insufficient permissions' }) });
-    }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixtures.payrollRuns) });
-  });
 }
+
+const accessRestricted = (page: Page) => page.getByRole('heading', { name: /access restricted/i });
+const approvalsLink = (page: Page) => page.locator('#main').getByRole('link', { name: /approval/i });
 
 test.describe('RBAC — HR Admin', () => {
   test.beforeEach(async ({ page }) => {
@@ -69,17 +47,15 @@ test.describe('RBAC — HR Admin', () => {
 
   test('can access employee list with all employees', async ({ page }) => {
     await page.goto('/hr/employees');
+    await expect(accessRestricted(page)).toHaveCount(0);
     await expect(page.locator('tbody tr').first()).toBeVisible();
-    const rowCount = await page.locator('tbody tr').count();
-    expect(rowCount).toBeGreaterThan(0);
   });
 
-  test('can access leave management', async ({ page }) => {
+  test('can access leave management and sees the Approvals action', async ({ page }) => {
     await page.goto('/hr/leave');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
-    // HR admin should see approval actions
-    // Scope to <main>: both sidebar entries ("Approvals", "Leave approvals") also match.
-    await expect(page.locator('#main').getByRole('link', { name: /approval/i })).toBeVisible();
+    // Scope to <main>: the sidebar's "Approvals" / "Leave approvals" entries also match.
+    await expect(approvalsLink(page)).toBeVisible();
   });
 
   test('can access attendance', async ({ page }) => {
@@ -87,9 +63,17 @@ test.describe('RBAC — HR Admin', () => {
     await expect(page.locator('#page-heading:visible')).toBeVisible();
   });
 
-  test('can access payroll runs', async ({ page }) => {
+  test('can access payroll runs (not access-restricted)', async ({ page }) => {
     await page.goto('/hr/payroll');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+  });
+
+  test('can access salary slips (not access-restricted)', async ({ page }) => {
+    await page.goto('/hr/payroll/salary-slips');
+    await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
   });
 
   test('dashboard shows full metrics', async ({ page }) => {
@@ -103,26 +87,27 @@ test.describe('RBAC — Employee (Self-Service)', () => {
     await setupWithRole(page, 'employee');
   });
 
-  test('sees only their own employee record', async ({ page }) => {
+  test('is denied the employee directory', async ({ page }) => {
     await page.goto('/hr/employees');
-    // Employee self-service: should see limited records (only own data)
-    await expect(page.locator('tbody tr').first()).toBeVisible();
-    // Server-side RBAC filters other employees; specific name assertions
-    // removed as they depend on real DB fixture data
+    await expect(accessRestricted(page)).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(0);
   });
 
-  test('can access leave application', async ({ page }) => {
+  test('can access leave but gets no Approvals action', async ({ page }) => {
     await page.goto('/hr/leave');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
+    await expect(approvalsLink(page)).toHaveCount(0);
   });
 
-  test('payroll access restricted — shows only own slips or error', async ({ page }) => {
-    await page.route('**/api/v1/payroll/runs', (route) =>
-      route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: 'FORBIDDEN', message: 'insufficient permissions' }) }),
-    );
+  test('is denied payroll runs', async ({ page }) => {
     await page.goto('/hr/payroll');
-    // Page should handle 403 gracefully
-    await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toBeVisible();
+  });
+
+  test('is denied per-employee salary slips', async ({ page }) => {
+    await page.goto('/hr/payroll/salary-slips');
+    await expect(accessRestricted(page)).toBeVisible();
   });
 });
 
@@ -131,21 +116,26 @@ test.describe('RBAC — Manager', () => {
     await setupWithRole(page, 'manager');
   });
 
-  test('can view team employees', async ({ page }) => {
+  test('manager can view the employee directory', async ({ page }) => {
     await page.goto('/hr/employees');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
   });
 
   test('can access leave approvals', async ({ page }) => {
     await page.goto('/hr/leave');
-    // Scope to <main>: the sidebar's "Approvals" and "Leave approvals" entries also match.
-    // The in-page Approvals link renders for managers (isAdminOrManager in hr/leave/page.tsx).
-    await expect(page.locator('#main').getByRole('link', { name: /approval/i })).toBeVisible();
+    // In-page Approvals link renders for managers (isAdminOrManager in hr/leave/page.tsx).
+    await expect(approvalsLink(page)).toBeVisible();
   });
 
   test('can view team attendance', async ({ page }) => {
     await page.goto('/hr/attendance');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+  });
+
+  test('is denied payroll runs', async ({ page }) => {
+    await page.goto('/hr/payroll');
+    await expect(accessRestricted(page)).toBeVisible();
   });
 });
 
@@ -157,6 +147,8 @@ test.describe('RBAC — Payroll Officer', () => {
   test('can access payroll runs', async ({ page }) => {
     await page.goto('/hr/payroll');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
   });
 
   test('can view salary slips', async ({ page }) => {
@@ -165,5 +157,20 @@ test.describe('RBAC — Payroll Officer', () => {
     );
     await page.goto('/hr/payroll/salary-slips');
     await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(accessRestricted(page)).toHaveCount(0);
+  });
+
+  test('gets no leave Approvals action (HR staff / manager only)', async ({ page }) => {
+    await page.goto('/hr/leave');
+    await expect(page.locator('#page-heading:visible')).toBeVisible();
+    await expect(approvalsLink(page)).toHaveCount(0);
+  });
+});
+
+test.describe('RBAC — role outside HR', () => {
+  test('is redirected out of /hr by the layout guard', async ({ page }) => {
+    await setupWithRole(page, 'outsider');
+    await page.goto('/hr/payroll');
+    await expect(page).not.toHaveURL(/\/hr(\/|$)/);
   });
 });
