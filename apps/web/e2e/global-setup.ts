@@ -1479,6 +1479,12 @@ const FIXTURES: Record<string, unknown> = {
   ],
 };
 
+// The employee detail page fetches by the raw route id, so /hr/employees/emp-001 asks for the
+// lower-case path while the fixture above is keyed EMP-001 (the list's own id). Without this alias
+// the lookup missed, fell through to `{ data: [] }`, failed EmployeeDetailSchema and rendered the
+// "Couldn't load profile" error state. Same record, so both spellings show the same profile.
+FIXTURES['/api/v1/hrms/employees/emp-001'] = FIXTURES['/api/v1/hrms/employees/EMP-001'];
+
 // ── Per-request fixtures and per-viewer scenarios (contract 10/10 wave) ───────────────────────────
 
 /** workflow-service GET /v1/workflow/tasks: 17 pending tasks, served 15 at a time (limit/offset). */
@@ -1652,6 +1658,15 @@ const SCENARIOS: Record<string, Record<string, Override>> = {
     '/api/v1/hrms/learning/my-learning': { status: 200, body: [] },
     '/api/v1/hrms/learning/training-plans': { status: 200, body: { data: [], total: 0 } },
     '/api/v1/hrms/assessments': { status: 200, body: [] },
+  },
+  // Visual-regression "empty state" specs (hrms-payroll/visual-regression.spec.ts): the three HR
+  // pages whose shared fixtures are populated, answered empty for this viewer only. Opt in with
+  // `authenticate(page, 'hr-empty')` -- page.route() cannot reach these SSR fetches.
+  'hr-empty': {
+    '/api/v1/hrms/employees': { status: 200, body: { data: [], pagination: PAGINATION } },
+    '/api/v1/hrms/job-openings': { status: 200, body: [] },
+    '/api/v1/payroll/structures': { status: 200, body: [] },
+    '/api/v1/payroll/runs': { status: 200, body: [] },
   },
   keys: {
     // admin-service APIKeySummaryListSchema: a bare array
