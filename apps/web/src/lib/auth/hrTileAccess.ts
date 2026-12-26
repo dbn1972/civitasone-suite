@@ -1,4 +1,4 @@
-import { EMPLOYEE_DIRECTORY_VIEW_ROLES, HR_ROLES, LEAVE_POLICY_ADMIN_ROLES } from "./workRoles";
+import { AUDIT_LOG_READER_ROLES, EMPLOYEE_DIRECTORY_VIEW_ROLES, HR_ROLES, LEAVE_POLICY_ADMIN_ROLES } from "./workRoles";
 
 /**
  * GAP-HR-HOME-01 (redesign/gaps/hr.md) -- the HR hub (hr/page.tsx +
@@ -69,19 +69,15 @@ export const HR_TILE_ROLE_OVERRIDES: Record<string, readonly string[]> = {
   //     - payroll/page.tsx only gates the "create a run" form behind a
   //       `canAdminister` (PAYROLL_ADMIN_ROLES) check and renders the rest
   //       of the page -- stats, the runs table -- for anyone who reaches it.
-  //     - audit-log/page.tsx's real gate (AUDIT_LOG_ROLES = audit_officer,
-  //       audit_admin, super_admin, platform_admin) excludes hr_admin and
-  //       hr_officer entirely, so mirroring it here would hide the tile
-  //       from hr_admin too and fail this same GAP's "hr_admin still sees
-  //       all 88 tiles" acceptance line. hr_admin/hr_officer clicking
-  //       through to Audit Log today still hit a real PermissionDenied --
-  //       that layout-vs-backend role-family mismatch is a separate,
-  //       already-catalogued drift (see hr-role-matrix.allowlist.json) left
-  //       for GAP-HR-SF-09b, not fixed by this entry.
-  //     Both are therefore hidden from "employee" only (HR_STAFF_ROLES) as
-  //     a navigation-level call, not a mirror of an existing check.
+  //     - audit-log: now mirrored (see its entry below) -- hr_admin/hr_officer
+  //       are denied by the page, so the tile is no longer offered to them.
+  //     payroll is hidden from "employee" only (HR_STAFF_ROLES) as a
+  //     navigation-level call, not a mirror of an existing check.
   "/hr/payroll": HR_STAFF_ROLES,
-  "/hr/audit-log": HR_STAFF_ROLES,
+  // audit-log: only roles in BOTH hr/layout.tsx's HR_ROLES (else the layout redirects
+  // them out of /hr) AND the page's AUDIT_LOG_READER_ROLES can actually use it
+  // (= super_admin, platform_admin). hr_admin/hr_officer are denied by the page.
+  "/hr/audit-log": AUDIT_LOG_READER_ROLES.filter((r) => HR_ROLES.includes(r)),
 };
 
 /** Whether `sessionRoles` should see the hub tile linking to `href`. */

@@ -29,9 +29,11 @@ interface Props {
   /** The hrms_separations row id this wizard tracks. Undefined until a
    * retiree is selected (see RetirementCaseWorkspace). */
   separationId?: string;
+  /** Issue-PPO API is hr_admin/super_admin only; false hides the action. */
+  canIssuePpo?: boolean;
 }
 
-export function RetirementProcessWizard({ employeeName, separationId }: Props) {
+export function RetirementProcessWizard({ employeeName, separationId, canIssuePpo = true }: Props) {
   const t = useTranslations("retirementWizard");
   const { toast } = useToast();
 
@@ -315,13 +317,15 @@ export function RetirementProcessWizard({ employeeName, separationId }: Props) {
                 <span style={{ fontSize: "0.8125rem", color: "var(--good)", fontWeight: 600 }}>
                   {t("ppoAlreadyIssued")}
                 </span>
+              ) : !canIssuePpo ? (
+                <span style={{ fontSize: "0.8125rem", color: "var(--mut)" }}>{t("ppoAdminOnly")}</span>
               ) : (
                 <Button onClick={() => setConfirmOpen(true)} disabled={!allDone || !separationId} variant="primary">
                   {t("issuePpoButton")}
                 </Button>
               )}
             </div>
-            {!readOnly && !allDone && si === steps.length - 1 && (
+            {!readOnly && canIssuePpo && !allDone && si === steps.length - 1 && (
               <p style={{ marginTop: 10, fontSize: "0.8125rem", color: "var(--mut)" }}>{t("completeAllToGeneratePpo")}</p>
             )}
           </div>
