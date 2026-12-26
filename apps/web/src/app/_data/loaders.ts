@@ -8515,6 +8515,7 @@ export type AdminInvoiceItem = { id: string; description: string; kind: string; 
 export type AdminInvoiceApproval = { id: string; action: string; status: string; amountMinor: string; decidedAt: string | null; reason: string | null; requestedBy?: string };
 export type AdminInvoiceDetail = {
   id: string;
+  invoiceNumber?: string | null;
   periodMonth: string;
   status: string;
   currency: string;
@@ -8538,6 +8539,7 @@ export function mapInvoiceDetail(p: unknown): AdminInvoiceDetail | null {
   if (!isRecord(p) || typeof p.id !== "string" || p.id === "") return null;
   return {
     id: p.id,
+    invoiceNumber: toText(p.invoiceNumber),
     periodMonth: String(p.periodMonth ?? ""),
     status: String(p.status ?? ""),
     currency: String(p.currency ?? "INR"),

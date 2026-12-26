@@ -18,6 +18,20 @@ describe("meteringStats / tones (GAP-ADMIN-METERING-05/-06)", () => {
   it("'billed' is a good tone", () => expect(meterStatusTone("billed")).toBe("good"));
 });
 
+describe("tenant label", () => {
+  it("shows the resolved tenant name (id as tooltip), falling back to the id", () => {
+    const [a, b] = toMeterRows([{ ...m("billed", "uuid-1"), tenantName: "Ministry of Test Affairs" }, m("billed", "uuid-2")]);
+    expect(a).toMatchObject({ tenant: "uuid-1", tenantName: "Ministry of Test Affairs" });
+    expect(b!.tenantName).toBe("uuid-2");
+  });
+  it("renders the name, not the raw id", () => {
+    seeded([{ ...m("billed", "uuid-1"), tenantName: "Ministry of Test Affairs" }], "live");
+    render(<MeteringTable meters={[]} />);
+    expect(screen.getByText("Ministry of Test Affairs")).toHaveAttribute("title", "uuid-1");
+    expect(screen.queryByText("uuid-1")).not.toBeInTheDocument();
+  });
+});
+
 describe("MeteringTable (GAP-ADMIN-METERING-03/-04)", () => {
   beforeEach(() => vi.clearAllMocks());
 
