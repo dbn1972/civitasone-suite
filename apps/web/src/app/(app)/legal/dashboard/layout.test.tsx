@@ -14,10 +14,14 @@ function makeJwt(payload: Record<string, unknown>): string {
 
 import DashboardLayout from "./layout";
 import NewCaseLayout from "../cases/new/layout";
+import NewCourtOrderLayout from "../court-orders/new/layout";
+import NewOpinionLayout from "../opinions/new/layout";
 
 describe.each([
   ["dashboard", DashboardLayout],
   ["cases/new", NewCaseLayout],
+  ["court-orders/new", NewCourtOrderLayout],
+  ["opinions/new", NewOpinionLayout],
 ])("Legal %s layout (legal-service: legal_officer / legal_admin / super_admin only)", (_name, Layout) => {
   beforeEach(() => {
     mockGet.mockReset();
