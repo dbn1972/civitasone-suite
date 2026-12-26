@@ -21,7 +21,7 @@ describe("Admit card page (DETAIL-14)", () => {
     expect(screen.getByText("Written Test - Assistant")).toBeInTheDocument();
     expect(screen.getByText("Carry a photo ID.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /print/i })).toBeInTheDocument();
-    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe("/api/proxy/v1/hrms/assessments/attempts/t1/admit-card");
+    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe("/api/proxy/v1/hrms/assessments/attempts/t1/admit-card?jobOpeningId=job-1");
   });
 
   it("says why no card is available for a cancelled sitting", async () => {
