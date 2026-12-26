@@ -62,6 +62,7 @@ export const HR_AUDIT_RESOURCE_TYPES = [
   "grievance",
   "holiday",
   "icc_complaint",
+  "icc_hearing",
   "id_card",
   "jd_template",
   "job_opening",
