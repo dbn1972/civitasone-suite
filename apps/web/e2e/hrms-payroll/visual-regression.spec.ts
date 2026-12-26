@@ -14,7 +14,27 @@
  * - Empty/loading states
  */
 import { test, expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { setupHrmsPage } from './helpers';
+
+/**
+ * Data-bearing regions masked in EVERY screenshot so baselines capture only
+ * layout/chrome, never row data. Without this, any change to the backing data
+ * (fixture edits in e2e/global-setup.ts, a realistic reseed when the suite is
+ * pointed at a live/pilot server via BASE_URL, date-derived text) drifts every
+ * baseline red.
+ *
+ * Selectors are existing structural hooks (no app-source testids):
+ *  - table tbody          table body rows (names, amounts, dates, statuses)
+ *  - .val and .delta      StatCard figures + deltas (ds/StatCard.tsx)
+ *  - time                 semantic timestamps
+ * Table headers, page chrome, filters, buttons and empty states stay compared.
+ */
+const VOLATILE_SELECTORS = ['table tbody', '.val', '.delta', 'time'];
+
+function volatileMasks(page: Page, extra: Locator[] = []): Locator[] {
+  return [...VOLATILE_SELECTORS.map((sel) => page.locator(sel)), ...extra];
+}
 
 test.describe('Visual Regression — HRMS Pages', () => {
   test.beforeEach(async ({ page }) => {
@@ -26,54 +46,54 @@ test.describe('Visual Regression — HRMS Pages', () => {
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('hr-dashboard.png', {
       fullPage: true,
-      mask: [
+      mask: volatileMasks(page, [
         page.locator('[data-testid="dashboard-greeting"]'),
         page.locator('[data-testid="kpi-payroll-closes"]'),
         page.locator('[data-testid="payroll-banner"]'),
-      ], // Mask date-derived greeting/countdown text (never mocked; would otherwise drift daily)
+      ]), // Mask date-derived greeting/countdown text (never mocked; would otherwise drift daily)
     });
   });
 
   test('Employee List', async ({ page }) => {
     await page.goto('/hr/employees');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('employee-list.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('employee-list.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Employee Detail', async ({ page }) => {
     await page.goto('/hr/employees/emp-001');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('employee-detail.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('employee-detail.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Leave Management', async ({ page }) => {
     await page.goto('/hr/leave');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('leave-management.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('leave-management.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Leave Application Form', async ({ page }) => {
     await page.goto('/hr/leave/apply');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('leave-apply-form.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('leave-apply-form.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Attendance', async ({ page }) => {
     await page.goto('/hr/attendance');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('attendance.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('attendance.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Recruitment', async ({ page }) => {
     await page.goto('/hr/recruitment');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('recruitment.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('recruitment.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Transfer Orders', async ({ page }) => {
     await page.goto('/hr/transfer');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('transfer-orders.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('transfer-orders.png', { fullPage: true, mask: volatileMasks(page) });
   });
 });
 
@@ -87,44 +107,44 @@ test.describe('Visual Regression — Payroll Pages', () => {
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('payroll-runs.png', {
       fullPage: true,
-      mask: [page.locator('[data-testid="create-payroll-run-form"]')], // Month/Year/Run No. default to the real current date
+      mask: volatileMasks(page, [page.locator('[data-testid="create-payroll-run-form"]')]), // Month/Year/Run No. default to the real current date
     });
   });
 
   test('Payroll Run Detail (paid)', async ({ page }) => {
     await page.goto('/hr/payroll/run-001');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('payroll-run-detail-paid.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('payroll-run-detail-paid.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Payroll Run Detail (draft)', async ({ page }) => {
     await page.goto('/hr/payroll/run-003');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('payroll-run-detail-draft.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('payroll-run-detail-draft.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Pay Structures', async ({ page }) => {
     await page.goto('/hr/payroll/structures');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('pay-structures.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('pay-structures.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Salary Slips', async ({ page }) => {
     await page.goto('/hr/payroll/salary-slips');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('salary-slips.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('salary-slips.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('DDOs', async ({ page }) => {
     await page.goto('/hr/payroll/ddos');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('ddos.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('ddos.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Pensioners', async ({ page }) => {
     await page.goto('/hr/payroll/pensioners');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('pensioners.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('pensioners.png', { fullPage: true, mask: volatileMasks(page) });
   });
 });
 
@@ -143,7 +163,7 @@ test.describe('Visual Regression — Empty & Error States', () => {
     );
     await page.goto('/hr/employees');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('employee-list-empty.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('employee-list-empty.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Empty payroll (no structures)', async ({ page }) => {
@@ -157,7 +177,7 @@ test.describe('Visual Regression — Empty & Error States', () => {
     await page.waitForLoadState('networkidle');
     await expect(page).toHaveScreenshot('payroll-no-structures.png', {
       fullPage: true,
-      mask: [page.locator('[data-testid="create-payroll-run-form"]')], // same date-derived form as Payroll Runs List (SSR route mock does not apply here)
+      mask: volatileMasks(page, [page.locator('[data-testid="create-payroll-run-form"]')]), // same date-derived form as Payroll Runs List (SSR route mock does not apply here)
     });
   });
 
@@ -174,7 +194,7 @@ test.describe('Visual Regression — Empty & Error States', () => {
     );
     await page.goto('/hr/recruitment');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('recruitment-empty.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('recruitment-empty.png', { fullPage: true, mask: volatileMasks(page) });
   });
 
   test('Payroll run not found', async ({ page }) => {
@@ -183,6 +203,6 @@ test.describe('Visual Regression — Empty & Error States', () => {
     );
     await page.goto('/hr/payroll/nonexistent');
     await page.waitForLoadState('networkidle');
-    await expect(page).toHaveScreenshot('payroll-run-not-found.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('payroll-run-not-found.png', { fullPage: true, mask: volatileMasks(page) });
   });
 });
