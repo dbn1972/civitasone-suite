@@ -1479,12 +1479,6 @@ const FIXTURES: Record<string, unknown> = {
   ],
 };
 
-// The employee detail page fetches by the raw route id, so /hr/employees/emp-001 asks for the
-// lower-case path while the fixture above is keyed EMP-001 (the list's own id). Without this alias
-// the lookup missed, fell through to `{ data: [] }`, failed EmployeeDetailSchema and rendered the
-// "Couldn't load profile" error state. Same record, so both spellings show the same profile.
-FIXTURES['/api/v1/hrms/employees/emp-001'] = FIXTURES['/api/v1/hrms/employees/EMP-001'];
-
 // ── Per-request fixtures and per-viewer scenarios (contract 10/10 wave) ───────────────────────────
 
 /** workflow-service GET /v1/workflow/tasks: 17 pending tasks, served 15 at a time (limit/offset). */
