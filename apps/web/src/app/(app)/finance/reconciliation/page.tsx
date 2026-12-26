@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PageHeader, StatGrid, StatCard, Card, LoadErrorState, SkeletonBar } from "@/app/_components/ds";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
-import { getFinanceActorNames } from "@/app/_data/loaders";
+import { resolveActorLabels } from "@/lib/finance/actorLabels";
 import { fetchJson, type LoaderResult } from "@/app/_data/apiClient";
 import { formatIndianDate } from "@/lib/formatters";
 import { RunsTable, type RunRow } from "./RunsTable";
@@ -60,7 +60,8 @@ export default async function ReconciliationWorkbenchPage() {
   const lastRunStartedAt = latestStartedAt(runs);
 
   // Who closed a break: names for the resolver ids, so a written-off row reads "Asha Rao", not an id.
-  const actorNames = await getFinanceActorNames(exceptions.map((e) => e.resolvedBy));
+  // UX-R5: resolve every actor the panel names -- who closed a break and who requested a write-off.
+  const actorNames = await resolveActorLabels(exceptions.flatMap((e) => [e.resolvedBy, e.writeoffRequestedBy]));
 
   const openExceptions = exceptions.filter((e) => e.status === "open" || e.status === "investigating").length;
   const unbalancedRuns = runs.filter((r) => !r.balanced).length;

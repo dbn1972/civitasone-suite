@@ -18,7 +18,7 @@ vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => rolesMock() }));
 
 // The actor-name lookup is a display enrichment with its own loader tests (loaders.fpFinance02.test.ts).
 const actorNamesMock = vi.fn(async (_ids: readonly (string | null | undefined)[]): Promise<Record<string, string>> => ({}));
-vi.mock("@/app/_data/loaders", () => ({ getFinanceActorNames: (ids: readonly (string | null | undefined)[]) => actorNamesMock(ids) }));
+vi.mock("@/lib/finance/actorLabels", () => ({ resolveActorLabels: (ids: readonly (string | null | undefined)[]) => actorNamesMock(ids) }));
 
 import ReconciliationWorkbenchPage from "./page";
 
@@ -121,7 +121,7 @@ describe("ReconciliationWorkbenchPage", () => {
     });
     actorNamesMock.mockResolvedValue({ "11111111-aaaa-4000-8000-000000000001": "Asha Rao" });
     render(await ReconciliationWorkbenchPage());
-    expect(actorNamesMock).toHaveBeenCalledWith(["11111111-aaaa-4000-8000-000000000001"]);
+    expect(actorNamesMock.mock.calls[0][0]).toContain("11111111-aaaa-4000-8000-000000000001");
     expect(screen.getByText("Bank charge, not recoverable")).toBeInTheDocument();
     expect(screen.getByText(/Asha Rao · /)).toBeInTheDocument();
   });
