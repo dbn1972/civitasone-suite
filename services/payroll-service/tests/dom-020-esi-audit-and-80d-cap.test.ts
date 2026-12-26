@@ -168,16 +168,29 @@ describe("DOM-020 (2) -- Sec 80D cap: tenant override honored identically in the
       }));
 
       // Expected, hand-derived exactly as tax/routes.ts computes it:
-      // annualGross = Rs 2,00,000 (one slip); exemptions = 0 (80C) +
+      // Sec 192 annualisation (#2818): annualGross = salary paid so far + the
+      // latest regular monthly gross projected over the FY months after the last
+      // paid month. One slip of Rs 2,00,000 for 2025-06 => paid Rs 2,00,000, and
+      // the FY (Apr-2025..Mar-2026) has 9 months after June (Jul..Mar), so
+      // annualGross = 2,00,000 + 9 x 2,00,000 = Rs 20,00,000. exemptions = 0 (80C) +
       // min(90000, capRupees) (80D) + 0 (HRA) + 0 (other) + stdDeduction
       // ("old", 2025) = Rs 50,000 (setup-tax-config.ts's platform OLD config).
+      // Override cap Rs 40,000 => taxable = 20,00,000 - (40,000 + 50,000) = Rs 19,10,000.
       const stdDeductionRupees = 50_000;
+      const monthlyGrossRupees = 200_000;
+      const monthsAfterJune = 9; // Jul, Aug, Sep, Oct, Nov, Dec, Jan, Feb, Mar
+      const annualGrossRupees = monthlyGrossRupees + monthsAfterJune * monthlyGrossRupees;
       const cappedAt = (capMinor: bigint) => Math.min(90_000, Number(capMinor) / 100);
-      const expectedTaxableWithOverride = Math.round(Math.max(0, 200_000 - (cappedAt(OVERRIDE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
+      const expectedTaxableWithOverride = Math.round(Math.max(0, annualGrossRupees - (cappedAt(OVERRIDE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
+      expect(expectedTaxableWithOverride).toBe(1_910_000);
+      // GET /income-tax is a paid-to-date rollup (grossIncome = sum of the slips paid so far, NOT annualised --
+      // only /tax/computation annualises): taxable = 2,00,000 - (40,000 + 50,000) = Rs 1,10,000.
+      const ytdTaxableWithOverride = Math.round(Math.max(0, monthlyGrossRupees - (cappedAt(OVERRIDE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
+      expect(ytdTaxableWithOverride).toBe(110_000);
       // What the OLD hardcode (Rs 50,000 cap) would have produced -- must
       // differ from the override result, or this test can't detect the bug.
       const OLD_HARDCODE_CAP_MINOR = 5_000_000n; // Rs 50,000
-      const expectedTaxableWithOldHardcode = Math.round(Math.max(0, 200_000 - (cappedAt(OLD_HARDCODE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
+      const expectedTaxableWithOldHardcode = Math.round(Math.max(0, annualGrossRupees - (cappedAt(OLD_HARDCODE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
       expect(expectedTaxableWithOverride).not.toBe(expectedTaxableWithOldHardcode);
 
       const app = await buildApp();
@@ -196,7 +209,9 @@ describe("DOM-020 (2) -- Sec 80D cap: tenant override honored identically in the
         expect(listingRes.statusCode).toBe(200);
         const row = listingRes.json().data.find((d: { employee: string }) => d.employee === employeeId);
         expect(row).toBeDefined();
-        expect(Number(row.taxableIncome)).toBe(expectedTaxableWithOverride);
+        expect(Number(row.taxableIncome)).toBe(ytdTaxableWithOverride);
+        // ...and the old hardcoded Rs 50,000 cap would have given 2,00,000 - 1,00,000 = Rs 1,00,000 here.
+        expect(Number(row.taxableIncome)).not.toBe(Math.round(Math.max(0, monthlyGrossRupees - (cappedAt(OLD_HARDCODE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10);
       } finally {
         await app.close();
       }

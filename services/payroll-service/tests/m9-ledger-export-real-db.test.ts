@@ -27,9 +27,28 @@ import { registerIntegrationConsumers } from "../src/modules/integration/consume
 import { setModuleKeyFetcher } from "../src/shared/tenant-modules.js";
 import { COMMANDS, CONSUMED_EVENTS } from "../src/topics.js";
 
+/** HRMS employee master stand-in: seedRun registers one row per slip employee (valid account + IFSC). */
+const hrmsMaster = vi.hoisted(() => [] as Array<{ tenantId: string; id: string; employeeNo: string; fullName: string; basicMinor: string; payStructureId: null; bankAccountNo: string; bankIfsc: string; pan: null; uan: null; cityClass: string; taxRegime: string; departmentId: null; pensionScheme: string }>);
+
+/** Tenants whose HRMS is simulated unreachable. */
+const hrmsDown = vi.hoisted(() => new Set<string>());
+
 vi.mock("../src/shared/hrms-client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/shared/hrms-client.js")>();
-  return { ...actual, fetchPayrollReadiness: async () => new Map<string, string[]>(), fetchEmployeeSummaries: async () => new Map() };
+  return {
+    ...actual,
+    fetchPayrollReadiness: async () => new Map<string, string[]>(),
+    fetchEmployeeSummaries: async () => new Map(),
+    // The disburse pre-flight (UAT cluster 09, assertBankDetailsUsable) reads the HRMS beneficiary master and
+    // fails closed when it is unreachable, so the suite must stand in for HRMS with real-style bank details.
+    fetchPayrollInput: async (tenantId: string) => {
+      if (hrmsDown.has(tenantId)) throw new actual.HrmsUnavailableError("hrms payroll-input unreachable: connect ECONNREFUSED");
+      return {
+      employees: hrmsMaster.filter((e) => e.tenantId === tenantId).map(({ tenantId: _t, ...e }) => e),
+      lopDays: {},
+      };
+    },
+  };
 });
 
 const memQueue = queue as unknown as MemoryQueue;
@@ -65,6 +84,11 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 async function seedRun(tenantId: string, withFinance: boolean, status = "computed", ledgerMode: string | null = null): Promise<World> {
   hasFinance.set(tenantId, withFinance);
   const w: World = { tenantId, runId: randomUUID(), slipOk: randomUUID(), slipOk2: randomUUID(), slipNeg: randomUUID(), empOk: randomUUID(), empOk2: randomUUID(), empNeg: randomUUID() };
+  const master = (id: string, employeeNo: string, fullName: string, acct: string) => ({
+    tenantId, id, employeeNo, fullName, basicMinor: "3000000", payStructureId: null, bankAccountNo: acct, bankIfsc: "SBIN0001234",
+    pan: null, uan: null, cityClass: "X", taxRegime: "new", departmentId: null, pensionScheme: "NPS",
+  });
+  hrmsMaster.push(master(w.empOk, "EMP-M9-1", "Anjali Deshmukh", "30120045671"), master(w.empOk2, "EMP-M9-2", "Rohan Iyer", "30120045682"));
   await runWithTenant(tenantId, () => db.transaction(async (tx) => {
     await repo.insertRun(tx, {
       id: w.runId, tenantId, runNo: `M9-${w.runId.slice(0, 6)}`, month: "2026-09", departmentId: null, structureId: randomUUID(),
@@ -585,5 +609,35 @@ describe("forcing export-only mode on a tenant that has Finance needs a super ad
     await memQueue.drain();
     expect(memQueue.dlq.slice(dlqBefore).some((d) => d.topic === COMMANDS.settingsUpdate && String(d.error).includes("LEDGER_EXPORT_OVERRIDE_REQUIRES_SUPER_ADMIN"))).toBe(true);
     expect((await app.inject({ method: "GET", url: "/v1/payroll/ledger-mode", headers: bearer(t, CHECKER, ["payroll_admin"]) })).json().override).toBeNull();
+  });
+});
+
+describe("disburse pre-flight is fail-closed on the HRMS beneficiary master", () => {
+  const disburse = (w: World) => app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/disburse`, headers: bearer(w.tenantId, DISBURSER, ["payroll_admin"]), payload: { reason: "Bank file checked", paymentOutsideSystem: true } });
+  const approve = async (w: World) => {
+    const a = await app.inject({ method: "PATCH", url: `/v1/payroll/runs/${w.runId}/approve`, headers: bearer(w.tenantId, CHECKER, ["super_admin"]), payload: { reason: "Reviewed the register" } });
+    expect(a.statusCode).toBe(202);
+    await memQueue.drain();
+  };
+
+  it("an unreachable HRMS refuses the disburse with 502 HRMS_UNAVAILABLE and sends nothing", async () => {
+    const x = await seedRun(randomUUID(), true);
+    await approve(x);
+    hrmsDown.add(x.tenantId);
+    const res = await disburse(x);
+    expect(res.statusCode).toBe(502);
+    expect(res.json().code).toBe("HRMS_UNAVAILABLE");
+    expect(await eventsOf(x.tenantId, EFT)).toHaveLength(0);
+  });
+
+  it("an employee with an invalid IFSC refuses the disburse with 422 BANK_DETAILS_MISSING", async () => {
+    const x = await seedRun(randomUUID(), true);
+    await approve(x);
+    for (const e of hrmsMaster) if (e.tenantId === x.tenantId && e.id === x.empOk2) e.bankIfsc = "NOT-AN-IFSC";
+    const res = await disburse(x);
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe("BANK_DETAILS_MISSING");
+    expect(res.json().message).toContain("EMP-M9-2");
+    expect(await eventsOf(x.tenantId, EFT)).toHaveLength(0);
   });
 });

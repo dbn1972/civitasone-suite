@@ -398,7 +398,17 @@ async function assertBankDetailsUsable(ctx: RequestContext, id: string): Promise
   if (!run) return; // unknown run: the route 404s / the consumer rejects, as for the other pre-flights
   const slips = (await scopedRead((tx) => repo.listSlipsByRunTx(tx, id, ctx.tenantId)))
     .filter((s) => PAYABLE_SLIP_STATUSES.includes(s.status));
-  const master = await loadBeneficiaryMaster(ctx.tenantId, run, scopedRead);
+  let master: Awaited<ReturnType<typeof loadBeneficiaryMaster>>;
+  try {
+    master = await loadBeneficiaryMaster(ctx.tenantId, run, scopedRead);
+  } catch (err) {
+    // Still fail-closed (no disburse), but an unreachable HRMS is a 502 like every other HRMS-dependent call
+    // site here, not the generic 500 catch-all.
+    if (err instanceof HrmsUnavailableError) {
+      throw new HttpError(502, "HRMS_UNAVAILABLE", "cannot disburse: the HRMS beneficiary master could not be read, so bank details cannot be verified");
+    }
+    throw err;
+  }
   const bad = slips.filter((s) => !hasUsableBankDetails(master.get(s.employeeId))).map((s) => s.employeeNo);
   if (bad.length > 0) {
     throw new HttpError(422, "BANK_DETAILS_MISSING",
