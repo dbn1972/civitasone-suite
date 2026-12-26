@@ -225,7 +225,9 @@ describe("HRMS POST routes — original set", () => {
     const r = await app.inject({ method: "POST", url: "/v1/hrms/goals", headers: { authorization: `Bearer ${token()}` },
       payload: { employeeId: randomUUID(), title: "Q1 Target", dueDate: "2026-09-30" } });
     await app.close();
-    expect(r.statusCode).not.toBe(404);
+    // Goals are keyed to a named employee (#2816): an unknown employeeId is a
+    // domain 404 "Employee not found". Only an unrouted 404 means the route is missing.
+    expect(r.statusCode === 404 ? r.json().message : "routed").toMatch(/^(routed|Employee not found)$/);
   });
 });
 

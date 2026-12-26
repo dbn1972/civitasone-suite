@@ -158,10 +158,21 @@ describe("GAP-PAYROLL-OFF-CYCLE-01: off-cycle process maker-checker", () => {
 
   it("a different payroll user processes a draft run: 202", async () => {
     readQueue.push([{ status: "draft", created_by: MAKER, has_items: true }]);
+    // processOffCycle's fail-closed FY pre-flight reads the run's period (a second scopedRead).
+    readQueue.push([{ period: "2026-09" }]);
     // GAP-PAYROLL-OFF-CYCLE-04 (b3): processing also requires a reason.
     const r = await post(`/v1/payroll/off-cycle/${ROW_ID}/process`, CHECKER, { reason: "Quarterly incentive approved by DDO" });
     expect(r.statusCode).toBe(202);
     expect(mockPublish.mock.calls[0]![0]).toBe(COMMANDS.offCycleProcess);
+  });
+
+  it("a run whose financial year has no configured slabs is refused 422 before anything is queued", async () => {
+    readQueue.push([{ status: "draft", created_by: MAKER, has_items: true }]);
+    readQueue.push([{ period: "1990-06" }]);
+    const r = await post(`/v1/payroll/off-cycle/${ROW_ID}/process`, CHECKER, { reason: "Quarterly incentive approved by DDO" });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("FY_NOT_CONFIGURED");
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 });
 

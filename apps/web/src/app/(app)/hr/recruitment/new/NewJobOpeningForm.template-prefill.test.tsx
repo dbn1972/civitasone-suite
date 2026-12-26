@@ -12,6 +12,7 @@ import enMessages from "@/messages/en.json";
 const TEMPLATE_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3302";
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({ get: (key: string) => (key === "templateId" ? TEMPLATE_ID : null) }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
 import { NewJobOpeningForm } from "./NewJobOpeningForm";
@@ -41,7 +42,11 @@ function mockFetchForTemplateFlow() {
       return { ok: true, status: 200, json: async () => TEMPLATE_RESPONSE, text: async () => JSON.stringify(TEMPLATE_RESPONSE) } as Response;
     }
     if (url === "/api/proxy/v1/hrms/job-openings" && init?.method === "POST") {
-      return { ok: true, status: 202, text: async () => "{}" } as Response;
+      return new Response(JSON.stringify({ id: "7c9e6679-7425-40de-944b-e07fc1f90ae7" }), { status: 202 });
+    }
+    // PR #2804: after the 202 the form polls the openings list for read-after-write.
+    if (url === "/api/proxy/v1/hrms/job-openings?limit=200") {
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
     }
     // MEDIUM finding: the form now fetches the department list on mount, to
     // populate the friendly dropdown. Not the focus of this file's tests, so

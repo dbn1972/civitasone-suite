@@ -11,11 +11,19 @@ import { COMMANDS } from "../src/topics.js";
 import * as repo from "../src/modules/payroll/repo.js";
 import { registerPayrollConsumers } from "../src/modules/payroll/consumer.js";
 
+/** HRMS employee master stand-in for the disburse pre-flight (assertBankDetailsUsable): one row per seeded slip employee. */
+const hrmsMaster = vi.hoisted(() => [] as Array<{ id: string; employeeNo: string; fullName: string; basicMinor: string; payStructureId: null; bankAccountNo: string; bankIfsc: string; pan: null; uan: null; cityClass: string; taxRegime: string; departmentId: null; pensionScheme: string }>);
+const masterRow = (id: string, employeeNo: string, fullName: string, acct: string) => ({
+  id, employeeNo, fullName, basicMinor: "3000000", payStructureId: null, bankAccountNo: acct, bankIfsc: "SBIN0001234",
+  pan: null, uan: null, cityClass: "X", taxRegime: "new", departmentId: null, pensionScheme: "NPS",
+});
+
 // GET-side hrms enrichment is not running in this integration env (same stub as
 // run-maker-checker-real-db.test.ts); the lifecycle PATCH routes do not call it.
 vi.mock("../src/shared/hrms-client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/shared/hrms-client.js")>();
-  return { ...actual, fetchPayrollReadiness: async () => new Map<string, string[]>(), fetchEmployeeSummaries: async () => new Map() };
+  // The disburse pre-flight fails closed without the HRMS beneficiary master, so it is stood in for here too.
+  return { ...actual, fetchPayrollReadiness: async () => new Map<string, string[]>(), fetchEmployeeSummaries: async () => new Map(), fetchPayrollInput: async () => ({ employees: hrmsMaster, lopDays: {} }) };
 });
 
 /**
@@ -61,6 +69,8 @@ describe("payroll run state guards (UAT L2-N3)", () => {
     const id = randomUUID();
     seq += 1;
     const approved = status === "approved";
+    const employeeId = randomUUID();
+    hrmsMaster.push(masterRow(employeeId, `EMP-SG-${seq}`, "Meera Krishnan", `3012004${String(seq).padStart(4, "0")}`));
     await runWithTenant(tenantId, () =>
       db.transaction(async (tx) => {
         await repo.insertRun(tx, {
@@ -71,7 +81,7 @@ describe("payroll run state guards (UAT L2-N3)", () => {
           ...(approved ? { approvedBy: approverId, approvedAt: new Date() } : {}),
         });
         await repo.insertSlip(tx, {
-          id: randomUUID(), tenantId, runId: id, employeeId: randomUUID(), employeeNo: `EMP-SG-${seq}`,
+          id: randomUUID(), tenantId, runId: id, employeeId, employeeNo: `EMP-SG-${seq}`,
           basicMinor: 3_000_000n, grossMinor, totalDeductionsMinor: grossMinor - netPayMinor, netPayMinor,
           currency: "INR", components: [{ code: "BASIC", name: "Basic", type: "earning", amountMinor: 3000000 }],
           status: "computed", createdBy: creatorId, updatedBy: creatorId,
@@ -313,11 +323,14 @@ describe("payroll run state guards (UAT L2-N3)", () => {
 
     it("disburses an approved run, then refuses a second disburse with 409 RUN_ALREADY_DISBURSED", async () => {
       const id = await seedRun("approved");
-      await expectAccepted(patch(id, "disburse", disburserId));
+      // A salary run may only be disbursed once a bank file / NACH exists, or the caller states (with a reason)
+      // that the money moved outside the system: this suite issues no bank file, so it states that.
+      const outside = { payload: { reason: "Salary paid through the treasury RTGS batch", paymentOutsideSystem: true } };
+      await expectAccepted(patch(id, "disburse", disburserId, outside));
       const row = await runRow(id);
       expect(row?.status).toBe("disbursed");
       expect(row?.disbursedAt).not.toBeNull();
-      await expectConflict(patch(id, "disburse", disburserId), "RUN_ALREADY_DISBURSED");
+      await expectConflict(patch(id, "disburse", disburserId, outside), "RUN_ALREADY_DISBURSED");
       expect((await runRow(id))?.version).toBe(row?.version);
     });
   });
