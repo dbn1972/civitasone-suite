@@ -25,6 +25,7 @@ import { registerBlacklistConsumers } from "../src/modules/blacklist/consumer.js
 import { isBlacklisted, setScreeningStoreForTests } from "../src/modules/blacklist/screening-store.js";
 import { identityDocHash } from "../src/modules/blacklist/blind-index.js";
 import { COMMANDS } from "../src/topics.js";
+import { drainOrFail } from "../../../vitest.drain";
 
 const TENANT = randomUUID();
 const MAKER = randomUUID();
@@ -82,11 +83,13 @@ function freshQueue(): MemoryQueue {
   return queue;
 }
 
-async function publishAndFlush(queue: MemoryQueue, topic: string, payload: unknown, actorId: string, waitMs = 400): Promise<void> {
+async function publishAndFlush(queue: MemoryQueue, topic: string, payload: unknown, actorId: string): Promise<void> {
   await queue.publish(topic, {
     type: topic, tenantId: TENANT, actorId, correlationId: `corr-${randomUUID()}`, schemaVersion: "1.0", payload,
   });
-  await new Promise((r) => setTimeout(r, waitMs));
+  // MemoryQueue.publish is fire-and-forget: wait for the handler (and any retry backoff) to settle instead of a fixed
+  // sleep, which raced CI contention (status read back as 'active' before the deactivate tx committed).
+  await drainOrFail(queue);
 }
 
 describe("blacklistDeactivate — lifts an active entry (Fix 3)", () => {
@@ -126,7 +129,7 @@ describe("blacklistDeactivate — lifts an active entry (Fix 3)", () => {
     // self-approval rejection is, so give MemoryQueue's retry/backoff cycle
     // room to finish before asserting (mirrors blacklist-consumer.test.ts's
     // self-approval test).
-    await publishAndFlush(queue, COMMANDS.blacklistDeactivate, { id, tenantId: TENANT }, MAKER, 700);
+    await publishAndFlush(queue, COMMANDS.blacklistDeactivate, { id, tenantId: TENANT }, MAKER);
 
     const stillActive = await readEntry(id);
     expect(stillActive?.status).toBe("active");

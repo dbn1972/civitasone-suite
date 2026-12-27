@@ -65,7 +65,7 @@ describe("V4-G-07 retry sweeper republishes the original send content", () => {
         UPDATE deliveries.deliveries SET next_retry_at = now() - interval '1 minute' WHERE id = ${rows[0]!.id}`);
 
       const publish = vi.fn(async () => undefined);
-      await sweepDueRetries({ publish } as never, new Date());
+      await sweepDueRetries({ publish } as never, new Date(), { tenantId: TENANT });
       const call = (publish.mock.calls as unknown as Array<[string, { payload: Record<string, unknown> }]>)
         .find((c) => (c[1].payload.deliveryId as string) === rows[0]!.id);
       expect(call).toBeDefined();

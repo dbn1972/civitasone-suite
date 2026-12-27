@@ -27,8 +27,10 @@ const log = pino({ name: "notification:retry-sweeper" });
  *
  * Returns the number of retries republished this cycle (useful for tests).
  */
-export async function sweepDueRetries(queue: Queue, now = new Date()): Promise<number> {
-  const due = await repo.findDueRetries(now);
+export async function sweepDueRetries(queue: Queue, now = new Date(), opts: { tenantId?: string } = {}): Promise<number> {
+  // `opts.tenantId` restricts the scan to one tenant (test isolation: the unscoped scan also claims every sibling
+  // test's due rows). The production interval sweeper passes no scope and remains cross-tenant.
+  const due = await repo.findDueRetries(now, 100, opts.tenantId);
   let republished = 0;
   for (const row of due) {
     const claimed = await repo.claimDueRetry(row.id, row.tenantId, row.version, now);
