@@ -18,9 +18,11 @@ import { RetirementProcessWizard } from "./RetirementProcessWizard";
 
 interface Props {
   rows: RetirementRow[];
+  /** hr_admin/super_admin only (server authority). Defaults true for existing callers. */
+  canIssuePpo?: boolean;
 }
 
-export function RetirementCaseWorkspace({ rows }: Props) {
+export function RetirementCaseWorkspace({ rows, canIssuePpo = true }: Props) {
   const t = useTranslations("retirementWorkspace");
   // GAP-HR-RETIREMENT-05: the wizard can open exactly the cases the dashboard
   // shows -- overdue ones (effective date passed, still "initiated") as well as
@@ -42,7 +44,7 @@ export function RetirementCaseWorkspace({ rows }: Props) {
       <div style={{ marginTop: 16 }}>
         <Card title={t("cardTitleWizard")}>
           <div style={{ padding: 16 }}>
-            <RetirementProcessWizard key={selectedId ?? "none"} employeeName={selected?.employee} separationId={selected?.id} />
+            <RetirementProcessWizard key={selectedId ?? "none"} employeeName={selected?.employee} separationId={selected?.id} canIssuePpo={canIssuePpo} />
           </div>
         </Card>
       </div>

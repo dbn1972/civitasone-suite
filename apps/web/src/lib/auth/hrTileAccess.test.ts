@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { HR_TILE_ROLE_OVERRIDES, hasHrTileAccess } from "./hrTileAccess";
-import { HR_ROLES, LEAVE_POLICY_ADMIN_ROLES } from "./workRoles";
+import { AUDIT_LOG_READER_ROLES, HR_ROLES, LEAVE_POLICY_ADMIN_ROLES } from "./workRoles";
 
 /**
  * The complete set of tile hrefs on the HR hub (hr/page.tsx's hrCategories),
@@ -91,7 +91,8 @@ describe("hasHrTileAccess", () => {
   });
 
   it("GAP-HR-HOME-01 acceptance: hr_admin still sees all 87 tiles", () => {
-    for (const href of UNIQUE_HR_HUB_HREFS) {
+    // audit-log excepted: the page admits only AUDIT_LOG_READER_ROLES (see dedicated test below).
+    for (const href of UNIQUE_HR_HUB_HREFS.filter((h) => h !== "/hr/audit-log")) {
       expect(hasHrTileAccess(href, ["hr_admin"])).toBe(true);
     }
   });
@@ -141,9 +142,22 @@ describe("hasHrTileAccess", () => {
     expect(hasHrTileAccess("/hr/apar", ["manager"])).toBe(true);
   });
 
-  it("manager keeps today's access to payroll runs and audit log (only employee is newly hidden)", () => {
+  it("manager keeps today's access to payroll runs (only employee is newly hidden)", () => {
     expect(hasHrTileAccess("/hr/payroll", ["manager"])).toBe(true);
-    expect(hasHrTileAccess("/hr/audit-log", ["manager"])).toBe(true);
+  });
+
+  it("audit-log tile is offered only to roles in BOTH HR_ROLES and AUDIT_LOG_READER_ROLES", () => {
+    for (const role of [...HR_ROLES, ...AUDIT_LOG_READER_ROLES]) {
+      expect(
+        hasHrTileAccess("/hr/audit-log", [role]),
+        role,
+      ).toBe(HR_ROLES.includes(role) && AUDIT_LOG_READER_ROLES.includes(role));
+    }
+    expect(hasHrTileAccess("/hr/audit-log", ["hr_admin"])).toBe(false);
+    expect(hasHrTileAccess("/hr/audit-log", ["hr_officer"])).toBe(false);
+    expect(hasHrTileAccess("/hr/audit-log", ["manager"])).toBe(false);
+    expect(hasHrTileAccess("/hr/audit-log", ["super_admin"])).toBe(true);
+    expect(hasHrTileAccess("/hr/audit-log", ["platform_admin"])).toBe(true);
   });
 
   it("a role with no overlap with any override, and not admitted by hr/layout.tsx in the first place, does not spuriously gain access", () => {

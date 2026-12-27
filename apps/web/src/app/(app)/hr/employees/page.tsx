@@ -6,7 +6,7 @@ import { EmployeesTable, type EmpRow } from "./EmployeesTable";
 import { getTranslations } from "next-intl/server";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
 import { humanizeStatus } from "@/lib/formatters";
-import { EMPLOYEE_ADMIN_ROLES, EMPLOYEE_DIRECTORY_VIEW_ROLES } from "@/lib/auth/workRoles";
+import { EMPLOYEE_ADMIN_ROLES, EMPLOYEE_DIRECTORY_VIEW_ROLES, HR_MASTERS_ADMIN_ROLES } from "@/lib/auth/workRoles";
 import { PermissionDenied } from "../../../_components/PermissionDenied";
 
 const PAGE_SIZE = 50;
@@ -99,6 +99,9 @@ export default async function EmployeeDirectoryPage(props: { searchParams?: Prom
   const employees = rawEmployees as EmpRow[];
   const roles = getSessionRoles();
   const canCreate = roles.some((r) => EMPLOYEE_ADMIN_ROLES.includes(r));
+  // Bulk import is gated by HR_MASTERS_ADMIN_ROLES (import page + bulk API), a different
+  // set from canCreate: hr_officer can add but not import; admin can import but not add.
+  const canImport = roles.some((r) => HR_MASTERS_ADMIN_ROLES.includes(r));
 
   // hrDashboard.headcount is a separately-scoped aggregate (see
   // getHRDashboard/mapHRDashboard) that can disagree with the concrete rows
@@ -179,13 +182,13 @@ export default async function EmployeeDirectoryPage(props: { searchParams?: Prom
         back="/hr" backLabel="Back to HR"
         help="hr"
         actions={
-          canCreate ? (
+          canCreate || canImport ? (
             <div style={{ display: "flex", gap: 8 }}>
-              {/* GAP-HR-EMPLOYEES-03 / GAP-HR-EMPLOYEES-IMPORT-06: the bulk
-                  import page (role-gated identically to this button) existed
-                  but had no link to it anywhere in the app. */}
-              <Link href="/hr/employees/import" className="btn ghost">{t("import")}</Link>
-              <Link href="/hr/employees/new" className="btn primary">{t("add")}</Link>
+              {/* GAP-HR-EMPLOYEES-03 / GAP-HR-EMPLOYEES-IMPORT-06: link to the bulk
+                  import page, gated by canImport (HR_MASTERS_ADMIN_ROLES, matching
+                  the import page + bulk API) -- NOT by canCreate. */}
+              {canImport && <Link href="/hr/employees/import" className="btn ghost">{t("import")}</Link>}
+              {canCreate && <Link href="/hr/employees/new" className="btn primary">{t("add")}</Link>}
             </div>
           ) : undefined
         }

@@ -273,7 +273,9 @@ const submitClaimBody = z.object({
   // Must match migration 0040_medical_claims.sql's hrms_medical_claims_type_check
   // CHECK constraint (and schema.ts's claimType comment) — not an arbitrary choice.
   claimType: z.enum(["indoor", "outdoor", "reimbursement", "advance"]),
-  amountMinor: z.coerce.number().int().min(1).describe("Amount in paise"),
+  // Floor of 100 paise (Rs 1): rejects trivial/invalid Rs 0.01-0.99 claims that
+  // would otherwise enter the approval queue. Siblings (social/routes.ts) use min(1).
+  amountMinor: z.coerce.number().int().min(100).describe("Amount in paise (minimum 100 = Rs 1)"),
   hospitalName: z.string().min(1).max(256),
   hospitalId: z.string().uuid().optional(),
   diagnosis: z.string().min(1).max(1000),
@@ -435,11 +437,16 @@ export async function medicalClaimsRoutes(app: FastifyInstance): Promise<void> {
 
     const approvedAmount = await withTenantGuc(ctx.tenantId, async (tx) => {
       const [existing] = await tx`
-        SELECT id, status, amount_minor::text as amount_minor
+        SELECT id, status, amount_minor::text as amount_minor, created_by
         FROM medical.hrms_medical_claims
         WHERE id = ${id} AND tenant_id = ${ctx.tenantId}
       `;
       if (!existing) throw new HttpError(404, "NOT_FOUND", "medical claim not found");
+      // Maker-checker: the actor who submitted a claim cannot decide it
+      // (same SELF_APPROVAL convention as social/routes.ts travel/expense).
+      if (existing.created_by && existing.created_by === ctx.actorId) {
+        throw new HttpError(403, "SELF_APPROVAL", "Cannot approve your own medical claim");
+      }
       if (existing.status !== "pending") {
         throw new HttpError(409, "WRONG_STATE", `claim is '${existing.status}', expected 'pending'`);
       }
