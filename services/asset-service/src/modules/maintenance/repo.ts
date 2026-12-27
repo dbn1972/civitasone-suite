@@ -49,10 +49,16 @@ export async function findWorkOrderByIdTx(tx: Writer, id: string, tenantId: stri
   return rows[0] ?? null;
 }
 
-export async function completeWorkOrder(tx: Writer, id: string, tenantId: string, completedDate: string, costMinor: bigint, actorId: string): Promise<void> {
-  await (tx as typeof db).update(assetWorkOrders)
+export async function completeWorkOrder(tx: Writer, id: string, tenantId: string, completedDate: string, costMinor: bigint, actorId: string): Promise<boolean> {
+  // Conditional on status='open' so two concurrent completions cannot both succeed: under READ COMMITTED
+  // both transactions may read 'open', but the second UPDATE blocks on the row lock and then matches 0 rows
+  // once the first has committed 'completed'. The boolean tells the consumer whether it actually completed
+  // the order and so whether to post the GL maintenance journal -- the loser of the race must not re-post.
+  const updated = await (tx as typeof db).update(assetWorkOrders)
     .set({ status: "completed", completedDate, costMinor, updatedAt: new Date(), updatedBy: actorId, version: sql`${assetWorkOrders.version} + 1` })
-    .where(and(eq(assetWorkOrders.id, id), eq(assetWorkOrders.tenantId, tenantId)));
+    .where(and(eq(assetWorkOrders.id, id), eq(assetWorkOrders.tenantId, tenantId), eq(assetWorkOrders.status, "open")))
+    .returning({ id: assetWorkOrders.id });
+  return updated.length > 0;
 }
 
 // GAP-ASSETS-MAINTENANCE-02/-04: the queue (GET /maintenance) and the per-asset
