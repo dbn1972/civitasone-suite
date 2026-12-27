@@ -37,6 +37,17 @@ import * as commands from "../src/modules/payroll/commands.js";
 import { HttpError } from "../src/shared/context.js";
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
+// F3 guard: a run month must lie within [-120, +1] months of today (IST), so run months are
+// computed relative to now instead of hardcoded calendar literals that age out of the window.
+const ymOffset = (off: number): string => {
+  const d = new Date(Date.now() + 5.5 * 3_600_000);
+  const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + off;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+};
+const fyStartOfMonth = (m: string): number => { const [y, mo] = m.split("-").map(Number) as [number, number]; return mo >= 4 ? y : y - 1; };
+const RACE_MONTH = ymOffset(0);
+const RACE_MONTH_2 = ymOffset(-1);
+
 const TENANT = randomUUID();
 const OFFICER = randomUUID();
 const ADMIN = randomUUID();
@@ -81,12 +92,12 @@ beforeAll(async () => {
       id: STRUCT, tenantId: TENANT, name: "Race Test Structure",
       isDefault: true, status: "active", createdBy: OFFICER, updatedBy: OFFICER,
     });
-    // UAT b18 D2: run creation now needs a tax slab config for the FY (2031-32
-    // here); seed one for this tenant so the duplicate guard is what is tested.
+    // UAT b18 D2: run creation now needs a tax slab config for the FY (the FY of the
+    // run months here); seed one for this tenant so the duplicate guard is what is tested.
     await tx.execute(sql`DELETE FROM payroll.tax_slab_config WHERE tenant_id = ${TENANT}::uuid`);
-    for (const regime of ["new", "old"]) {
+    for (const fy of new Set([fyStartOfMonth(RACE_MONTH), fyStartOfMonth(RACE_MONTH_2)])) for (const regime of ["new", "old"]) {
       await tx.execute(sql`INSERT INTO payroll.tax_slab_config (tenant_id, fy_start_year, regime, slabs, std_deduction, rebate_income_cap, rebate_max, surcharge_bands)
-        VALUES (${TENANT}::uuid, 2031, ${regime}, ${JSON.stringify([{ from: 0, to: null, rate: 0 }])}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb)`);
+        VALUES (${TENANT}::uuid, ${fy}, ${regime}, ${JSON.stringify([{ from: 0, to: null, rate: 0 }])}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb)`);
     }
   }));
 });
@@ -102,7 +113,7 @@ afterAll(async () => {
 
 describe("POST /v1/payroll/runs — regular-run duplicate guard under TRUE concurrency (real Postgres)", () => {
   it("two genuinely concurrent requests for the same tenant+month+DDO: exactly one 202, one clean 409 — immediately, not after an async step", async () => {
-    const month = "2031-07";
+    const month = RACE_MONTH;
     const ddoCode = "DDO-RACE-1";
     const structureId = STRUCT;
     const app = await buildApp();
@@ -140,7 +151,7 @@ describe("POST /v1/payroll/runs — regular-run duplicate guard under TRUE concu
   });
 
   it("control: a THIRD, sequential attempt after a row already exists still gets an immediate 409 (the pre-fix guard's one working case, unregressed)", async () => {
-    const month = "2031-07";
+    const month = RACE_MONTH;
     const ddoCode = "DDO-RACE-2";
     const structureId = STRUCT;
     const app = await buildApp();
@@ -165,7 +176,7 @@ describe("POST /v1/payroll/runs — regular-run duplicate guard under TRUE concu
   });
 
   it("control: normal (non-concurrent) run creation is unaffected -- 202, then immediately visible via GET", async () => {
-    const month = "2031-07";
+    const month = RACE_MONTH;
     const ddoCode = "DDO-RACE-3";
     const structureId = STRUCT;
     const app = await buildApp();
@@ -187,7 +198,7 @@ describe("POST /v1/payroll/runs — regular-run duplicate guard under TRUE concu
   });
 
   it("the advisory lock genuinely serializes two createRun calls even with ZERO real timing overlap (deterministic, not schedule-dependent)", async () => {
-    const month = "2031-09";
+    const month = RACE_MONTH_2;
     const ddoCode = "DDO-RACE-GATE";
     const structureId = STRUCT;
 
