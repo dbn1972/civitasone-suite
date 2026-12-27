@@ -21,6 +21,7 @@
 
 import { userFacingErrorFromResponse } from "@/lib/api/userFacingFromResponse";
 import { useCallback, useEffect, useState } from "react";
+import { useSettleTimeout } from "@/lib/useSettleTimeout";
 import { useTranslations } from "next-intl";
 import { Button, Field, Input, Select, StatusPill, type EntityOption } from "./ds";
 import { EmployeePicker } from "./EmployeePicker";
@@ -133,6 +134,7 @@ export function RaiseEOfficeNote(props: RaiseEOfficeNoteProps) {
   const [currentWithOption, setCurrentWithOption] = useState<EntityOption | null>(null);
   const [note, setNote] = useState("");
 
+  const later = useSettleTimeout();
   const loadStatus = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
@@ -222,7 +224,7 @@ export function RaiseEOfficeNote(props: RaiseEOfficeNoteProps) {
       setMessage(`Raised eFile ${body.fileNo ?? ""} for approval. Routing by amount via the approval matrix.${who}`);
       setOpen(false);
       setNote("");
-      setTimeout(() => void loadStatus(), 900);
+      later(() => void loadStatus(), 900);
     } catch (err) {
       if (err instanceof RaiseFailed) {
         setError(err.message);
@@ -234,7 +236,7 @@ export function RaiseEOfficeNote(props: RaiseEOfficeNoteProps) {
       setSaving(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- notifyPath is always a pure function of refId/the entity id (see call sites), which is already listed here; it cannot change independently.
-  }, [self, currentWith, currentWithOption, note, refType, refId, subject, dept, classification, priority, defaultApprovalChain, amountMinor, loadStatus]);
+  }, [self, currentWith, currentWithOption, note, refType, refId, subject, dept, classification, priority, defaultApprovalChain, amountMinor, loadStatus, later]);
 
   return (
     <div className="card" style={{ marginTop: 18 }}>

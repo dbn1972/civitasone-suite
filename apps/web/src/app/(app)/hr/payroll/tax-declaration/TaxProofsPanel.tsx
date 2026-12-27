@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useSettleTimeout } from "@/lib/useSettleTimeout";
 import { useTranslations } from "next-intl";
 import { useFormError } from "@/lib/useFormError";
 import { formatMoney, formatIndianDate } from "@/lib/formatters";
@@ -42,6 +43,7 @@ export function TaxProofsPanel({ fy, selfService = true }: { fy: string; selfSer
   const fileRefs = useRef<Partial<Record<ProofLine, HTMLInputElement | null>>>({});
   const idPrefix = useId();
 
+  const later = useSettleTimeout();
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoadFailed(false);
     try {
@@ -113,7 +115,7 @@ export function TaxProofsPanel({ fy, selfService = true }: { fy: string; selfSer
       setMessage({ text: t("uploadedMessage"), tone: "good" });
       // The row is created by an async consumer: refresh now and again shortly after.
       await load();
-      setTimeout(() => void load(), 1500);
+      later(() => void load(), 1500);
     } catch (caught) {
       setMessage({ text: formError.fromException("save", caught).message, tone: "bad" });
     } finally {
@@ -142,7 +144,7 @@ export function TaxProofsPanel({ fy, selfService = true }: { fy: string; selfSer
         setMessage({ text: t("removedMessage"), tone: "good" });
         setRemoveTarget(null);
         await load();
-        setTimeout(() => void load(), 1500);
+        later(() => void load(), 1500);
       }
     } catch (caught) {
       setMessage({ text: formError.fromException("save", caught).message, tone: "bad" });

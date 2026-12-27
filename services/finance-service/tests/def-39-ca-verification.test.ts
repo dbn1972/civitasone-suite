@@ -5,6 +5,8 @@ import { describe, it, expect, afterAll, vi } from "vitest";
 import { signToken } from "@civitasone/auth";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
+import { sql } from "drizzle-orm";
+import { scoped } from "./_tenant.js";
 import { queue } from "../src/shared/infra.js";
 import { registerTdsConsumers } from "../src/modules/tds/consumer.js";
 import { tenantScoped } from "../src/shared/tenant-queue.js";
@@ -71,7 +73,8 @@ describe("DEF-39 TDS section-rates CA-verification flag", () => {
       });
       expect(bad.statusCode).toBe(400);
     } finally {
-      await sqlClient.unsafe(`DELETE FROM gl.statutory_rate_verifications WHERE tenant_id = '${TENANT}'`).catch(() => undefined);
+      // FORCE RLS: a raw DELETE without the tenant GUC matches 0 rows silently, leaking caVerified=true into the next run.
+      await scoped(TENANT, (tx) => tx.execute(sql`DELETE FROM gl.statutory_rate_verifications WHERE tenant_id = ${TENANT}::uuid`)).catch(() => undefined);
       await app.close();
     }
   });

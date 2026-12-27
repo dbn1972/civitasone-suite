@@ -23,6 +23,8 @@ import { db } from "../src/shared/db.js";
 import { runWithTenant } from "@civitasone/db";
 import { payrollStructures, payrollRuns, payrollSlips } from "../src/modules/payroll/schema.js";
 import { queue } from "../src/shared/infra.js";
+import { form16BulkJobs } from "../src/modules/form16-pdf/schema.js";
+import { and, eq } from "drizzle-orm";
 import { registerForm16BulkConsumers } from "../src/modules/form16-pdf/bulk-consumer.js";
 import { registerTaxConfig } from "../src/modules/tax/engine.js";
 
@@ -428,33 +430,28 @@ describe("POST /v1/payroll/tax/form16/bulk-generate — auth", () => {
 
 describe("POST /v1/payroll/tax/form16/bulk-generate — 409 conflict", () => {
   it("returns 409 when a bulk job is already in progress for same FY", async () => {
+    // Deterministic: seed the in-flight row directly instead of racing a real first job. A real first POST
+    // creates the row via the async consumer, which (no employees for this FY) can finish -- status leaves
+    // pending/processing -- before the second request, so the duplicate guard saw nothing and returned 202.
+    const FY = "2017-18";
     const app = await buildApp();
-    // First request — should succeed with 202 (or 500 if DB unavailable)
-    const res1 = await app.inject({
-      method: "POST",
-      url: "/v1/payroll/tax/form16/bulk-generate",
-      headers: { authorization: `Bearer ${adminToken()}` },
-      payload: { fy: "2017-18" },
-    });
-
-    if (res1.statusCode === 202) {
-      // Give the consumer a moment to land the form16_bulk_jobs row (status
-      // "pending"/"processing") before the duplicate-job check runs —
-      // without this the row doesn't exist yet and the second request also
-      // gets 202. See tests/form16-bulk-routes.test.ts for the full
-      // rationale.
-      await waitForConsumer();
-
-      // Second request with same FY — should be 409
-      const res2 = await app.inject({
+    try {
+      await runWithTenant(TENANT, () => db.transaction(async (tx) => {
+        await tx.delete(form16BulkJobs).where(and(eq(form16BulkJobs.tenantId, TENANT), eq(form16BulkJobs.fy, FY)));
+        await tx.insert(form16BulkJobs).values({ tenantId: TENANT, fy: FY, status: "processing", createdBy: ACTOR });
+      }));
+      const res = await app.inject({
         method: "POST",
         url: "/v1/payroll/tax/form16/bulk-generate",
         headers: { authorization: `Bearer ${adminToken()}` },
-        payload: { fy: "2017-18" },
+        payload: { fy: FY },
       });
-      expect([409, 500]).toContain(res2.statusCode);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().code).toBe("BULK_JOB_IN_PROGRESS");
+    } finally {
+      await runWithTenant(TENANT, () => db.transaction((tx) => tx.delete(form16BulkJobs).where(and(eq(form16BulkJobs.tenantId, TENANT), eq(form16BulkJobs.fy, FY))))).catch(() => undefined);
+      await app.close();
     }
-    await app.close();
   });
 });
 

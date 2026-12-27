@@ -10,6 +10,7 @@
  * conveyed by text (not colour alone), results announced through role="status"/"alert".
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useSettleTimeout } from "@/lib/useSettleTimeout";
 import { useTranslations } from "next-intl";
 import { PageHeader, Card, Button, ConfirmDialog, EmptyState, SkeletonTable } from "../../../_components/ds";
 import { useFormError } from "@/lib/useFormError";
@@ -61,6 +62,7 @@ export default function LeaveTypesClient() {
   const [dialogError, setDialogError] = useState<string | undefined>();
   const formRef = useRef<HTMLFormElement>(null);
 
+  const later = useSettleTimeout();
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const [a, b, c] = await Promise.all([
@@ -90,8 +92,8 @@ export default function LeaveTypesClient() {
   // A 202 means "queued": re-read after a beat so the list shows the applied change.
   const settle = useCallback((message: string) => {
     setNote(message);
-    setTimeout(() => { void load(); }, 900);
-  }, [load]);
+    later(() => { void load(); }, 900);
+  }, [load, later]);
 
   async function codeOf(res: Response): Promise<string | null> {
     try { return ((await res.clone().json()) as { code?: string }).code ?? null; } catch { return null; }
