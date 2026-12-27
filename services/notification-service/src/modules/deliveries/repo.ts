@@ -29,7 +29,7 @@ export async function findByRecipient(
  * the due set lives in Postgres, not an in-process setTimeout.
  */
 export async function findDueRetries(
-  now = new Date(), limit = 100,
+  now = new Date(), limit = 100, tenantId?: string,
 ): Promise<typeof notificationDeliveries.$inferSelect[]> {
   // Cross-tenant discovery via the BYPASSRLS scanner pool: under notification_svc
   // (NOBYPASSRLS, #146) a scopedRead with no tenant context returns ZERO rows and
@@ -39,6 +39,8 @@ export async function findDueRetries(
     .where(and(
       eq(notificationDeliveries.status, "queued"),
       lte(notificationDeliveries.nextRetryAt, now),
+      // Optional scope (tests / targeted sweeps). Production sweeps pass none and stay cross-tenant.
+      ...(tenantId ? [eq(notificationDeliveries.tenantId, tenantId)] : []),
     ))
     .limit(limit);
 }

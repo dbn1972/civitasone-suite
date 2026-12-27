@@ -149,7 +149,7 @@ describe("P1-2 durable retry sweep (DB — survives restart)", () => {
       q.subscribe("notification.send", async (m) => { published.push((m.payload as { deliveryId: string }).deliveryId); });
       await q.start();
 
-      const swept = await sweepDueRetries(q);
+      const swept = await sweepDueRetries(q, new Date(), { tenantId: TENANT });
       expect(swept).toBe(1);
       await drainOrFail(q);
       expect(published).toContain(id);
@@ -157,7 +157,7 @@ describe("P1-2 durable retry sweep (DB — survives restart)", () => {
       // Row was claimed out of `queued` → second sweep does nothing (no double-send).
       const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
       expect(rows[0]?.status).not.toBe("queued");
-      const swept2 = await sweepDueRetries(q);
+      const swept2 = await sweepDueRetries(q, new Date(), { tenantId: TENANT });
       expect(swept2).toBe(0);
     });
   });
@@ -168,7 +168,7 @@ describe("P1-2 durable retry sweep (DB — survives restart)", () => {
       const future = new Date(Date.now() + 3_600_000); // 1h ahead
       await insertRow({ id, recipient: "a@b.gov.in", recipientId: randomUUID(), channel: "email", status: "queued", retryCount: 1, nextRetryAt: future });
       const q = new MemoryQueue();
-      expect(await sweepDueRetries(q)).toBe(0);
+      expect(await sweepDueRetries(q, new Date(), { tenantId: TENANT })).toBe(0);
       const rows = await sqlAsTenant(TENANT, (sql) => sql`SELECT status FROM deliveries.deliveries WHERE id = ${id}`);
       expect(rows[0]?.status).toBe("queued");
     });
