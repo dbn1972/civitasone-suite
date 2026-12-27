@@ -179,12 +179,8 @@ describe("DOM-026 (2) -- tax/routes.ts: both endpoints (+ the listing's own dedu
       const cappedAt = (capMinor: bigint) => Math.min(200_000, Number(capMinor) / 100);
       const expectedTaxableWithOverride = Math.round(Math.max(0, annualGrossRupees - (cappedAt(OVERRIDE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
       expect(expectedTaxableWithOverride).toBe(1_870_000);
-      // GET /income-tax is a paid-to-date rollup (grossIncome = sum of the slips paid so far, NOT annualised --
-      // only /tax/computation annualises): taxable = 2,00,000 - (80,000 + 50,000) = Rs 70,000.
-      const ytdTaxableWithOverride = Math.round(Math.max(0, monthlyGrossRupees - (cappedAt(OVERRIDE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
-      expect(ytdTaxableWithOverride).toBe(70_000);
-      // The old hardcoded Rs 1,50,000 cap would have given 2,00,000 - 2,00,000 = 0 here.
-      expect(ytdTaxableWithOverride).not.toBe(Math.round(Math.max(0, monthlyGrossRupees - (cappedAt(OLD_HARDCODE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10);
+      // GET /income-tax now annualises exactly like /tax/computation (#2818), so both
+      // report the same taxable income for a part-paid FY.
       // What the OLD hardcode (Rs 1,50,000 cap) would have produced -- must
       // differ from the override result, or this test can't detect the bug.
       const expectedTaxableWithOldHardcode = Math.round(Math.max(0, annualGrossRupees - (cappedAt(OLD_HARDCODE_CAP_MINOR) + stdDeductionRupees)) / 10) * 10;
@@ -208,7 +204,7 @@ describe("DOM-026 (2) -- tax/routes.ts: both endpoints (+ the listing's own dedu
         expect(listingRes.statusCode).toBe(200);
         const row = listingRes.json().data.find((d: { employee: string }) => d.employee === employeeId);
         expect(row).toBeDefined();
-        expect(Number(row.taxableIncome)).toBe(ytdTaxableWithOverride);
+        expect(Number(row.taxableIncome)).toBe(expectedTaxableWithOverride);
         // The listing's own deductions80C field -- a second, independent
         // hardcode of the same 150000 literal in this same handler, fixed
         // alongside the rest here (see file header).
