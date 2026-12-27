@@ -268,7 +268,7 @@ export async function idCardRoutes(app: FastifyInstance): Promise<void> {
       const dup = await queryTx(
         tx,
         `SELECT card_number FROM hrms.id_cards
-          WHERE tenant_id = $1 AND card_type = $2 AND status = active AND valid_until >= CURRENT_DATE
+          WHERE tenant_id = $1 AND card_type = $2 AND status = 'active' AND valid_until >= CURRENT_DATE
             AND (($3::uuid IS NOT NULL AND employee_id = $3::uuid)
               OR ($3::uuid IS NULL AND lower(btrim(holder_name)) = lower(btrim($4))))
           LIMIT 1`,
