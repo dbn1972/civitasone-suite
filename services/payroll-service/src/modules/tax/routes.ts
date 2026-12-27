@@ -106,6 +106,30 @@ async function resolveDeductionCapsRupees(tenantId: string, startYear: number): 
   return { sec80cCapRupees: minorToRupees(minorFromDb(cfg.sec80cCapMinor)), sec80dCapRupees: minorToRupees(minorFromDb(cfg.sec80dCapMinor)) };
 }
 
+/**
+ * Sec 192 annualisation shared by /v1/payroll/income-tax and
+ * /v1/payroll/tax/computation: salary paid so far + the latest regular
+ * monthly gross projected over the FY months after the last paid month.
+ * Both endpoints go through this so they cannot disagree on a part-paid FY.
+ */
+function annualiseSlipsMinor(
+  slips: ReadonlyArray<{ runId: string; grossMinor: unknown }>,
+  monthOfRun: ReadonlyMap<string, string>,
+  months: readonly string[],
+): bigint {
+  let paidGrossMinor = 0n;
+  let lastMonth = "";
+  let lastGrossMinor = 0n;
+  for (const slip of slips) {
+    const g = minorFromDb(slip.grossMinor as Parameters<typeof minorFromDb>[0]);
+    paidGrossMinor += g;
+    const m = monthOfRun.get(slip.runId) ?? "";
+    if (m >= lastMonth) { lastMonth = m; lastGrossMinor = g; }
+  }
+  const monthsRemaining = lastMonth ? months.filter((m) => m > lastMonth).length : 0;
+  return projectAnnualGrossMinor({ paidGrossMinor, regularMonthlyGrossMinor: lastGrossMinor, monthsRemaining });
+}
+
 export async function taxRoutes(app: FastifyInstance): Promise<void> {
   /**
    * GET /v1/payroll/income-tax?fy=2025-26&employeeId=X
@@ -136,11 +160,17 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
       .where(and(eq(payrollSlips.tenantId, ctx.tenantId), inArray(payrollSlips.runId, runIds))));
 
     // Accumulated as exact bigint paise; converted to rupees once per employee below.
-    const grossByEmployee = new Map<string, bigint>();
+    // Annualised (Sec 192) per employee via the same helper /tax/computation
+    // uses -- paid-to-date gross understated a part-paid FY's liability (#2818).
+    const monthOfRun = new Map(runs.map((r) => [r.id, r.month]));
+    const slipsByEmployee = new Map<string, typeof slips>();
     for (const slip of slips) {
       if (scopedEmployeeId && slip.employeeId !== scopedEmployeeId) continue;
-      grossByEmployee.set(slip.employeeId, (grossByEmployee.get(slip.employeeId) ?? 0n) + minorFromDb(slip.grossMinor));
+      const list = slipsByEmployee.get(slip.employeeId);
+      if (list) list.push(slip); else slipsByEmployee.set(slip.employeeId, [slip]);
     }
+    const grossByEmployee = new Map<string, bigint>();
+    for (const [emp, empSlips] of slipsByEmployee) grossByEmployee.set(emp, annualiseSlipsMinor(empSlips, monthOfRun, months));
 
     const decRows = await scopedRead((tx) => tx.select().from(taxDeclarations)
       .where(and(eq(taxDeclarations.tenantId, ctx.tenantId), eq(taxDeclarations.fy, fy))));
@@ -248,8 +278,6 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
     // inArray() query for all 12 months' runs, then one inArray() query for
     // all those runs' slips for this employee — 2 queries total regardless
     // of how many runs/slips exist in the FY.
-    let paidGrossMinor = 0n;
-
     const runs = await scopedRead((tx) => tx.select().from(payrollRuns)
       .where(and(eq(payrollRuns.tenantId, ctx.tenantId), inArray(payrollRuns.month, months))));
     const runIds = runs.map((r) => r.id);
@@ -266,16 +294,7 @@ export async function taxRoutes(app: FastifyInstance): Promise<void> {
     // gross projected over the FY months after the last paid month (a mid-year
     // joiner has fewer months; a fully paid FY projects nothing extra).
     const monthOfRun = new Map(runs.map((r) => [r.id, r.month]));
-    let lastMonth = "";
-    let lastGrossMinor = 0n;
-    for (const slip of slips) {
-      const g = minorFromDb(slip.grossMinor);
-      paidGrossMinor += g;
-      const m = monthOfRun.get(slip.runId) ?? "";
-      if (m >= lastMonth) { lastMonth = m; lastGrossMinor = g; }
-    }
-    const monthsRemaining = lastMonth ? months.filter((m) => m > lastMonth).length : 0;
-    const annualGrossMinor = projectAnnualGrossMinor({ paidGrossMinor, regularMonthlyGrossMinor: lastGrossMinor, monthsRemaining });
+    const annualGrossMinor = annualiseSlipsMinor(slips, monthOfRun, months);
     const annualGross = minorToRupees(annualGrossMinor);
 
     // Fetch declarations for exemptions under old regime
