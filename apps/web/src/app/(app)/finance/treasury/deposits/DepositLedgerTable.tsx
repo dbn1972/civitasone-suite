@@ -2,7 +2,8 @@
 
 import { DataTable } from "@/app/_components/ds";
 import { humanizeStatus } from "@/lib/formatters";
-import { formatDepositReference, type DepositEvent } from "./depositDetail";
+import type { DepositEvent } from "./depositDetail";
+import { formatDepositReference } from "./depositReference";
 
 /** Ledger of a deposit (GAP-FINANCE-TREASURY-DEPOSITS-03). A client component because DataTable's render props cannot cross the server boundary. */
 export function DepositLedgerTable({ events }: { events: DepositEvent[] }) {
