@@ -16,6 +16,9 @@ vi.mock("@/app/_data/apiClient", () => ({
 import StaffingPlanPage from "./page";
 import { mapRows, departmentCadreLabel } from "./_data";
 
+// Plan-year window is [currentYear-1, currentYear+5]; keep fixtures relative to the clock so they never rot.
+const THIS_YEAR = new Date().getFullYear();
+
 async function renderPage(searchParams?: { year?: string }) {
   return render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
@@ -30,7 +33,7 @@ function apiRow(overrides: Partial<Record<string, unknown>> = {}) {
     id: "p1",
     department: "Finance" as string | null,
     cadre: "Clerk",
-    planYear: 2025,
+    planYear: THIS_YEAR,
     sanctionedPosts: 80,
     filled: 70,
     vacant: 10,
@@ -47,7 +50,7 @@ function row(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     id: "p1",
     departmentCadre: "Finance / Clerk",
-    planYear: 2025,
+    planYear: THIS_YEAR,
     sanctionedPosts: 80,
     filled: 70,
     vacant: 10,
@@ -106,7 +109,7 @@ describe("StaffingPlanPage — role gating (GAP-HR-STAFFING-PLAN-04)", () => {
   beforeEach(() => {
     fetchJsonMock.mockReset();
     fetchJsonMock.mockResolvedValue({
-      data: { items: [row()], planYear: 2025, availableYears: [2025] },
+      data: { items: [row()], planYear: THIS_YEAR, availableYears: [THIS_YEAR] },
       source: "api",
     });
   });
@@ -170,8 +173,8 @@ describe("StaffingPlanPage — overall fill rate (GAP-HR-STAFFING-PLAN-05)", () 
     fetchJsonMock.mockResolvedValue({
       data: {
         items: [row({ sanctionedPosts: 0, filled: 0, vacant: 0 })],
-        planYear: 2025,
-        availableYears: [2025],
+        planYear: THIS_YEAR,
+        availableYears: [THIS_YEAR],
       },
       source: "api",
     });
@@ -183,8 +186,8 @@ describe("StaffingPlanPage — overall fill rate (GAP-HR-STAFFING-PLAN-05)", () 
     fetchJsonMock.mockResolvedValue({
       data: {
         items: [row({ sanctionedPosts: 80, filled: 70 })],
-        planYear: 2025,
-        availableYears: [2025],
+        planYear: THIS_YEAR,
+        availableYears: [THIS_YEAR],
       },
       source: "api",
     });
@@ -232,7 +235,7 @@ describe("StaffingPlanPage — vacancy over-threshold alert (GAP-HR-WORKFORCE-ST
           row({ id: "a", departmentCadre: "Roads / Engineer", sanctionedPosts: 100, filled: 85, vacant: 15 }),
           row({ id: "b", departmentCadre: "Parks / Clerk", sanctionedPosts: 100, filled: 95, vacant: 5 }),
         ],
-        planYear: 2025, availableYears: [2025],
+        planYear: THIS_YEAR, availableYears: [THIS_YEAR],
       },
       source: "api",
     });
@@ -243,7 +246,7 @@ describe("StaffingPlanPage — vacancy over-threshold alert (GAP-HR-WORKFORCE-ST
 
   it("shows no alert when no row is over the threshold", async () => {
     fetchJsonMock.mockResolvedValue({
-      data: { items: [row({ sanctionedPosts: 100, filled: 95, vacant: 5 })], planYear: 2025, availableYears: [2025] },
+      data: { items: [row({ sanctionedPosts: 100, filled: 95, vacant: 5 })], planYear: THIS_YEAR, availableYears: [THIS_YEAR] },
       source: "api",
     });
     await renderPage();
