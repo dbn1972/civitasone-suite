@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { signToken } from "@civitasone/auth";
 import type { FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { runWithTenant } from "@civitasone/db";
 import { buildApp } from "../src/app.js";
+import { db } from "../src/shared/db.js";
+import { assetWorkOrders } from "../src/modules/maintenance/schema.js";
 
 const ACTOR = "00000000-aaaa-4000-8000-000000000099";
 const TENANT = "11111111-aaaa-4000-8000-000000000099";
@@ -421,13 +426,33 @@ describe("Maintenance routes", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("PATCH /v1/assets/work-orders/:id/complete → 202", async () => {
+  it("PATCH /v1/assets/work-orders/:id/complete → 202 for a seeded open work order", async () => {
+    // The route now rejects a missing (404) or non-open (409) work order before enqueuing, so the
+    // happy path must target a real OPEN work order in the request's tenant.
+    const woId = randomUUID();
+    await runWithTenant(TENANT, () => db.transaction((tx) => tx.insert(assetWorkOrders).values({
+      id: woId, tenantId: TENANT, assetId: FAKE_UUID2, scheduledDate: "2024-03-15", status: "open",
+      createdBy: ACTOR, updatedBy: ACTOR,
+    })));
+    try {
+      const res = await app.inject({
+        method: "PATCH", url: `/v1/assets/work-orders/${woId}/complete`,
+        headers: authHeader(),
+        payload: { completedDate: "2024-03-20", costMinor: 5000 },
+      });
+      expect(res.statusCode).toBe(202);
+    } finally {
+      await runWithTenant(TENANT, () => db.transaction((tx) => tx.delete(assetWorkOrders).where(eq(assetWorkOrders.id, woId))));
+    }
+  });
+
+  it("PATCH /v1/assets/work-orders/:id/complete → 404 for a non-existent work order", async () => {
     const res = await app.inject({
       method: "PATCH", url: `/v1/assets/work-orders/${FAKE_UUID}/complete`,
       headers: authHeader(),
       payload: { completedDate: "2024-03-20", costMinor: 5000 },
     });
-    expect(res.statusCode).toBe(202);
+    expect(res.statusCode).toBe(404);
   });
 
   it("PATCH /v1/assets/work-orders/:id/complete → 400 empty body", async () => {
