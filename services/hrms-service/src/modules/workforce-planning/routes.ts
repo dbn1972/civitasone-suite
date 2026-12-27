@@ -238,10 +238,11 @@ export async function workforcePlanningRoutes(app: FastifyInstance): Promise<voi
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE gender = 'female')::int AS female_count,
         COUNT(*) FILTER (WHERE gender = 'male')::int AS male_count,
-        -- GAP-HR-WORKFORCE-ANALYTICS-09 (HRM manual UAT): clamp each row to a
-        -- non-negative tenure so a future date_of_joining (bad seed data) cannot
-        -- drag the average negative (-2.4y was shown on /hr/workforce/analytics).
-        (AVG(GREATEST(CURRENT_DATE - date_of_joining, 0)) / 365.25)::float8 AS avg_tenure_years
+        -- Tenure counts only plausible joining dates (>= 1950-01-01 floor, not future-dated);
+        -- impossible/future rows must not drive the average negative or to 200+ years.
+        -- (GREATEST(0, ..) is deliberately not used: it turns a NULL "no data" into 0; the filter already guarantees >= 0.)
+        (AVG(CURRENT_DATE - date_of_joining)
+          FILTER (WHERE date_of_joining <= CURRENT_DATE AND date_of_joining >= DATE '1950-01-01') / 365.25)::float8 AS avg_tenure_years
       FROM employee.hrms_employees
       WHERE tenant_id = ${ctx.tenantId} AND status != 'separated'
     `);
