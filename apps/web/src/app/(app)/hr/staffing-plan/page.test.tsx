@@ -200,14 +200,16 @@ describe("StaffingPlanPage — plan year column + selector (GAP-HR-STAFFING-PLAN
   });
 
   it("shows a year selector populated with availableYears", async () => {
+    const thisYear = new Date().getFullYear();
     fetchJsonMock.mockResolvedValue({
-      data: { items: [row({ planYear: 2025 })], planYear: 2025, availableYears: [2025, 2024] },
+      data: { items: [row({ planYear: thisYear })], planYear: thisYear, availableYears: [thisYear, thisYear - 1] },
       source: "api",
     });
     await renderPage();
     expect(screen.getByLabelText("Plan Year")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "2024" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "2025" })).toBeInTheDocument();
+    // Window is [currentYear-1, currentYear+5] (mirrors hrms planYearWindow): compute from the clock.
+    expect(screen.getByRole("option", { name: String(thisYear - 1) })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: String(thisYear) })).toBeInTheDocument();
   });
 
   it("does not show a year selector when there is no data for any year yet", async () => {

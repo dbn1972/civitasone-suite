@@ -72,7 +72,7 @@ afterAll(async () => {
 // Distinct employeeId per independently-issued card: the issue route refuses a second ACTIVE
 // card of the same type for the same employee (ID_CARD_DUPLICATE_ACTIVE, 409).
 const issueBody = (holderName: string, employeeId: string = EMPLOYEE) => ({
-  holderName, cardType: "employee", validUntil: "2027-12-31", employeeId,
+  holderName, cardType: "employee", validUntil: new Date(Date.now() + 2 * 365 * 86400000).toISOString().slice(0, 10), employeeId,
 });
 
 describe("F72 -- id-card writes go through the outbox, not the bus", () => {

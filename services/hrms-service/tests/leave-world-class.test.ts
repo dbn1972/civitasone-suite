@@ -195,6 +195,14 @@ describe("3. Leave Types & Allocations", () => {
   });
 });
 
+// In-window dates (leave date window is relative to today): base = the Monday 14+ days from now (UTC).
+const addDays = (n: number): string => {
+  const d = new Date(); d.setUTCDate(d.getUTCDate() + 14);
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 // ═══════════════════════════════════════════════════════════════
 // SECTION 4: LEAVE APPLICATION FLOW (CQRS)
 // ═══════════════════════════════════════════════════════════════
@@ -203,7 +211,7 @@ describe("4. Leave Application (CQRS Write Flow)", () => {
     const r = await app.inject({
       method: "POST", url: "/v1/hrms/leave-applications",
       headers: { ...AUTH, ...CT },
-      payload: { employeeId: "eeeeeeee-0001-0000-0000-000000000005", leaveTypeId: leaveTypeIds.clLeaveTypeId, allocId: "eeeeeeee-0001-0000-0000-000000000009", fromDate: "2026-09-10", toDate: "2026-09-11", daysApplied: 2, reason: "E2E world-class test" },
+      payload: { employeeId: "eeeeeeee-0001-0000-0000-000000000005", leaveTypeId: leaveTypeIds.clLeaveTypeId, allocId: "eeeeeeee-0001-0000-0000-000000000009", fromDate: addDays(0), toDate: addDays(1), daysApplied: 2, reason: "E2E world-class test" },
     });
     expect(r.statusCode).toBe(202);
     expect(r.json()).toHaveProperty("id");
