@@ -157,8 +157,26 @@ describe("DesignerHomeClient", () => {
     it("derives In Review from a draft with submittedBy and removes it from Drafts", () => {
       const submitted = { ...draftRow, id: "s9", submittedBy: "user-a" } as DesignerServiceRow;
       render(<DesignerHomeClient services={[draftRow, submitted]} domainPacks={samplePacks} servicesSource="api" />);
-      expect(screen.getByText("In Review").parentElement?.textContent).toContain("1");
+      // "In Review" now appears twice (the stat card and the submitted row's
+      // status pill); target the stat card (the non-pill text) for the count.
+      const inReviewCard = screen
+        .getAllByText("In Review")
+        .find((el) => !el.classList.contains("pill"));
+      expect(inReviewCard?.parentElement?.textContent).toContain("1");
       expect(screen.getByText("Drafts").parentElement?.textContent).toContain("1");
+    });
+
+    it("labels a submitted draft row 'In Review' in the status column, not 'Draft'", () => {
+      const submitted = { ...draftRow, id: "s9", submittedBy: "user-a" } as DesignerServiceRow;
+      render(<DesignerHomeClient services={[submitted]} domainPacks={samplePacks} servicesSource="api" />);
+      // Two "In Review" texts: the stat-card label (always present) and the
+      // row's status pill. A plain draft would show only the card label.
+      expect(screen.getAllByText("In Review").length).toBe(2);
+      // No "Draft" status pill is rendered for a submitted draft.
+      const draftPills = screen
+        .queryAllByText("Draft")
+        .filter((el) => el.classList.contains("pill"));
+      expect(draftPills.length).toBe(0);
     });
 
     it("counts draft with latestTestStatus=fail in attention", () => {

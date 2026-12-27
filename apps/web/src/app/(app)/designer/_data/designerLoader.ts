@@ -94,6 +94,9 @@ export interface DesignerServiceDetail {
   name: string;
   status: string;
   servicePattern: string;
+  // Maker-checker: set on a submitted draft, cleared on reject. "In review" is
+  // derived from (status === "draft" && submittedBy), not a distinct status.
+  submittedBy: string | null;
 }
 
 export async function getDesignerServiceById(id: string): Promise<LoaderResult<DesignerServiceDetail | null>> {
@@ -111,6 +114,8 @@ export async function getDesignerServiceById(id: string): Promise<LoaderResult<D
           name: str(p.name),
           status: str(p.status) || "draft",
           servicePattern: str(p.servicePattern) || "certificate",
+          submittedBy:
+            typeof p.submittedBy === "string" && p.submittedBy ? p.submittedBy : null,
         };
       },
     },

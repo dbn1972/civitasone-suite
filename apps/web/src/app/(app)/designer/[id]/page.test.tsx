@@ -21,12 +21,16 @@ function result(
   return { data, source };
 }
 
-const detail = (status: string): DesignerServiceDetail => ({
+const detail = (
+  status: string,
+  submittedBy: string | null = null,
+): DesignerServiceDetail => ({
   id: "svc1",
   serviceKey: "k",
   name: "Svc",
   status,
   servicePattern: "certificate",
+  submittedBy,
 });
 
 describe("DesignerServiceEntry (GAP-DESIGNER-HOME-02 status-aware redirect)", () => {
@@ -41,26 +45,24 @@ describe("DesignerServiceEntry (GAP-DESIGNER-HOME-02 status-aware redirect)", ()
     expect(mockRedirect).toHaveBeenCalledWith("/designer/svc1/review");
   });
 
-  it("redirects an in_review service to the review view", async () => {
-    getByIdMock.mockResolvedValue(result(detail("in_review"), "api"));
+  // The catalogue has only draft|published statuses: "in review" is a draft
+  // with submittedBy set, not a distinct status value. These cases exercise
+  // the real data the API emits — a fabricated "in_review"/"submitted" status
+  // string never occurs, so asserting on one proved nothing.
+  it("redirects a submitted draft (awaiting approval) to the review view", async () => {
+    getByIdMock.mockResolvedValue(result(detail("draft", "maker-7"), "api"));
     await DesignerServiceEntry({ params: { id: "svc1" }, searchParams: {} });
     expect(mockRedirect).toHaveBeenCalledWith("/designer/svc1/review");
   });
 
-  it("redirects a submitted service to the review view", async () => {
-    getByIdMock.mockResolvedValue(result(detail("submitted"), "api"));
-    await DesignerServiceEntry({ params: { id: "svc1" }, searchParams: {} });
-    expect(mockRedirect).toHaveBeenCalledWith("/designer/svc1/review");
-  });
-
-  it("redirects a draft service to the b1 wizard", async () => {
+  it("redirects a plain draft (never submitted) to the b1 wizard", async () => {
     getByIdMock.mockResolvedValue(result(detail("draft"), "api"));
     await DesignerServiceEntry({ params: { id: "svc1" }, searchParams: {} });
     expect(mockRedirect).toHaveBeenCalledWith("/designer/svc1/b1");
   });
 
-  it("redirects a rejected service to the b1 wizard (editable)", async () => {
-    getByIdMock.mockResolvedValue(result(detail("rejected"), "api"));
+  it("redirects a rejected draft (submittedBy cleared) to the b1 wizard (editable)", async () => {
+    getByIdMock.mockResolvedValue(result(detail("draft", null), "api"));
     await DesignerServiceEntry({ params: { id: "svc1" }, searchParams: {} });
     expect(mockRedirect).toHaveBeenCalledWith("/designer/svc1/b1");
   });
