@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatMoney, formatIndianDate } from "@/lib/formatters";
 import { rupeesToMinorString } from "@/lib/money";
@@ -64,6 +64,11 @@ export function TaxProofQueue({ canDecide, canHold }: { canDecide: boolean; canH
     return () => controller.abort();
   }, [load]);
 
+  // The post-action settle re-fetch (see act()) must not outlive the component: an un-cleared timer fired
+  // after unmount / test-environment teardown and threw "window is not defined" (unhandled rejection).
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
+
   const nameOf = (r: QueueItem) => r.employeeName ?? t("unknownEmployee");
 
   function errorText(code: string | null): string {
@@ -107,7 +112,8 @@ export function TaxProofQueue({ canDecide, canHold }: { canDecide: boolean; canH
       setMessage({ text: t(`done.${kind}`, { name: nameOf(item) }), tone: "good" });
       setAction(null);
       await load();
-      setTimeout(() => void load(), 1200);
+      clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(() => void load(), 1200);
     } catch {
       setDialogError(t("errors.generic"));
     } finally {

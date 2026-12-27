@@ -49,8 +49,11 @@ beforeAll(async () => {
   registerCaseConsumers(queue);
   app = await buildApp();
 });
-beforeEach(async () => { await wipe(TENANT); await wipe(OTHER_TENANT); useFakeOrg(); });
-afterAll(async () => { await wipe(TENANT); await wipe(OTHER_TENANT); await app.close(); await sqlClient.end(); });
+// Settle any MemoryQueue delivery still in flight from the previous test BEFORE wiping: tests that POST an
+// advocate/case without draining (e.g. the first test) leave a consumer that inserts its row AFTER the next
+// beforeEach wipe, leaking the Bar number D/1234/2011 into the next test (create -> 409 instead of 202).
+beforeEach(async () => { await drain(); await wipe(TENANT); await wipe(OTHER_TENANT); useFakeOrg(); });
+afterAll(async () => { await drain(); await wipe(TENANT); await wipe(OTHER_TENANT); await app.close(); await sqlClient.end(); });
 
 type Adv = { id: string; name: string; barEnrolmentNo: string; contact: string };
 const create = (h: Record<string, string>, p: Record<string, unknown> = ADV) => app.inject({ method: "POST", url: "/v1/legal/advocates", headers: h, payload: p });
@@ -70,6 +73,7 @@ describe("empanelled advocate master (decision #14)", () => {
     expect((await app.inject({ method: "POST", url: "/v1/legal/advocates", payload: ADV })).statusCode).toBe(401);
     expect((await create(asAdmin())).statusCode).toBe(202);
     expect((await create(tok(["super_admin"]), { ...ADV, barEnrolmentNo: "D/9/2000" })).statusCode).toBe(202);
+    await drain(); // the two consumers must commit inside this test, not leak into the next one
   });
 
   it("validates name, Bar enrolment number and contact", async () => {
