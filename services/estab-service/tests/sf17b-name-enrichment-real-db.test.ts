@@ -14,10 +14,13 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import { runWithTenant, withRawTenantGuc } from "@civitasone/db";
 
-const PORT = 53918;
-vi.hoisted(() => {
-  process.env.HRMS_SERVICE_URL = "http://127.0.0.1:53918";
+// A random port BELOW the kernel ephemeral range (32768+): the fixed 53918 sat inside it and collided with an
+// outbound socket of a concurrently running suite (EADDRINUSE -> beforeAll hook timeout).
+const { PORT } = vi.hoisted(() => {
+  const PORT = 20000 + Math.floor(Math.random() * 10000);
+  process.env.HRMS_SERVICE_URL = `http://127.0.0.1:${PORT}`;
   process.env.INTERNAL_SERVICE_SECRET = globalThis.crypto.randomUUID();
+  return { PORT };
 });
 
 import { sqlClient } from "../src/shared/db.js";

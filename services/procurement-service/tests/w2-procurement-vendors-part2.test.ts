@@ -24,8 +24,10 @@ import { isGstinChecksumValid } from "../src/modules/vendor/gstin.js";
 import { COMMANDS } from "../src/topics.js";
 import type { FastifyInstance } from "fastify";
 
-const TENANT = "11111111-eeee-4000-8000-0000000000c2";
-const OTHER_TENANT = "11111111-eeee-4000-8000-0000000000c3";
+// Unique per run: the literal 11111111-eeee-4000-8000-0000000000c2 is shared with uat-p2-po-sanction-ref.test.ts,
+// whose setup deletes this tenant's vendors mid-run (-> vendor detail 404 here, non-deterministically).
+const TENANT = randomUUID();
+const OTHER_TENANT = randomUUID();
 const ACTOR = randomUUID();
 const SECRET = process.env.JWT_SECRET as string;
 
