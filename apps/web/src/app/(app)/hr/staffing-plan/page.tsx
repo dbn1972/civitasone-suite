@@ -25,6 +25,9 @@ import { HR_STAFF_ROLES } from "@/lib/auth/workRoles";
 const STAFFING_PLAN_ROLES = HR_STAFF_ROLES;
 
 const YEAR_RE = /^\d{4}$/;
+// Mirrors hrms manpower-planning validators planYearWindow(): [currentYear-1, currentYear+5].
+const PLAN_YEAR_MIN = new Date().getFullYear() - 1;
+const PLAN_YEAR_MAX = new Date().getFullYear() + 5;
 
 export default async function StaffingPlanPage(props: { searchParams?: Promise<{ year?: string }> }) {
   const searchParams = await props.searchParams;
@@ -101,7 +104,7 @@ export default async function StaffingPlanPage(props: { searchParams?: Promise<{
               defaultValue={String(planYear ?? availableYears[0])}
               style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--line)", minHeight: 44 }}
             >
-              {availableYears.map((y) => (
+              {availableYears.filter((y) => y >= PLAN_YEAR_MIN && y <= PLAN_YEAR_MAX).map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>

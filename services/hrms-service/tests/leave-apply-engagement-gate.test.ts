@@ -54,9 +54,17 @@ const CANON = [
   { category: "consultant", eligibleForLeave: false },
 ];
 
+// In-window dates (leave date window is relative to today): base = the Monday 14+ days from now (UTC).
+const addDays = (n: number): string => {
+  const d = new Date(); d.setUTCDate(d.getUTCDate() + 14);
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 const body = {
   employeeId: EMP, leaveTypeId: LEAVE_TYPE, allocId: ALLOC,
-  fromDate: "2026-07-06", toDate: "2026-07-06", daysApplied: 1, reason: "Family function in the village",
+  fromDate: addDays(0), toDate: addDays(0), daysApplied: 1, reason: "Family function in the village",
 };
 const token = () => signToken({ sub: USER, tid: TENANT, roles: ["hr_admin"], sid: "s1" }, SECRET);
 

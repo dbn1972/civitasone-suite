@@ -122,7 +122,7 @@ describe("POST /v1/hrms/id-cards", () => {
   const payload = {
     holderName: "Test Holder",
     cardType: "employee" as const,
-    validUntil: "2027-01-01",
+    validUntil: new Date(Date.now() + 2 * 365 * 86400000).toISOString().slice(0, 10),
   };
 
   it("issues a card for hr_admin (201) and enqueues idCardIssue (outbox) for the audit consumer", async () => {
@@ -130,6 +130,8 @@ describe("POST /v1/hrms/id-cards", () => {
     // inside withTenantGuc/tx.unsafe (the RLS-GUC fix), so each queues in the
     // raw postgres.js `.unsafe()` shape (an array carrying a `.count`) rather
     // than the old direct `sqlPool.query` `{rows, rowCount}` shape.
+    H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // per-tenant advisory lock
+    H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // duplicate-active-card check (none)
     H.poolQuery.mockResolvedValueOnce(Object.assign([{ seq: 1 }], { count: 1 })); // seq lookup
     H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 0 })); // issuer name lookup
     H.poolQuery.mockResolvedValueOnce(Object.assign([], { count: 1 })); // insert
@@ -143,7 +145,7 @@ describe("POST /v1/hrms/id-cards", () => {
     const [, envelope] = H.enqueue.mock.calls[0] as unknown as [unknown, { topic: string; payload: unknown }];
     expect(envelope.topic).toBe(COMMANDS.idCardIssue);
     expect(envelope.payload).toMatchObject({
-      holderName: "Test Holder", cardType: "employee", validUntil: "2027-01-01",
+      holderName: "Test Holder", cardType: "employee", validUntil: new Date(Date.now() + 2 * 365 * 86400000).toISOString().slice(0, 10),
     });
     await app.close();
   });

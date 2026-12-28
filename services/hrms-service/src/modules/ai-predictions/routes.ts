@@ -235,9 +235,10 @@ export async function aiPredictionsRoutes(app: FastifyInstance): Promise<void> {
     `);
 
     const [avgTenure] = await withTenantGuc(ctx.tenantId, (tx) => tx`
-      SELECT ROUND(AVG(EXTRACT(YEAR FROM AGE(CURRENT_DATE, date_of_joining::date)))::numeric, 1) AS avg_years
+      SELECT GREATEST(0, ROUND(AVG(EXTRACT(YEAR FROM AGE(CURRENT_DATE, date_of_joining::date)))::numeric, 1)) AS avg_years
       FROM employee.hrms_employees
       WHERE tenant_id = ${ctx.tenantId} AND status NOT IN ('separated', 'retired')
+        AND date_of_joining <= CURRENT_DATE AND date_of_joining >= DATE '1950-01-01'
     `);
 
     const [retiringThisYear] = await withTenantGuc(ctx.tenantId, (tx) => tx`

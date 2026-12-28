@@ -1,7 +1,19 @@
 import { z } from "zod";
 
+/** Plan-year window relative to the current year: [now - BACK, now + AHEAD]. */
+export const PLAN_YEAR_YEARS_BACK = 1;
+export const PLAN_YEAR_YEARS_AHEAD = 5;
+export function planYearWindow(now: number = new Date().getFullYear()): { min: number; max: number } {
+  return { min: now - PLAN_YEAR_YEARS_BACK, max: now + PLAN_YEAR_YEARS_AHEAD };
+}
+
 export const createPlanBody = z.object({
-  planYear:           z.number().int().min(1900).max(3000),
+  planYear:           z.number().int().superRefine((y, ctx) => {
+    const w = planYearWindow();
+    if (y < w.min || y > w.max) {
+      ctx.addIssue({ code: "custom", message: "planYear must be between " + w.min + " and " + w.max });
+    }
+  }),
   unitId:             z.string().uuid(),
   cadre:              z.string().min(1).max(120),
   designationId:      z.string().uuid().optional(),

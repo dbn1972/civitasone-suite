@@ -58,6 +58,15 @@ type LeavePreview = {
 /** Server violation code for a request whose dates are all holidays/weekends (0 leave days). */
 const LEAVE_NO_WORKING_DAYS = "LEAVE_NO_WORKING_DAYS";
 
+// Mirrors services/hrms-service leave/date-window.ts (server enforces; these only guide the picker).
+const LEAVE_LOOKBACK_DAYS = 90;
+const LEAVE_LOOKAHEAD_DAYS = 365;
+function leaveWindowBound(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 type Props = {
   employees: EmployeeSummary[];
   /** Preselects this employee when arriving via a deep link (e.g. an employee
@@ -587,6 +596,8 @@ export function ApplyLeaveForm({ employees, initialEmployeeId, myEmployeeId, noL
           <Field id="leave-from" label={t("fromDateLabel")} required error={fields.fromDate.error}>
             <Input
               type="date"
+              min={leaveWindowBound(-LEAVE_LOOKBACK_DAYS)}
+              max={leaveWindowBound(LEAVE_LOOKAHEAD_DAYS)}
               value={fields.fromDate.value}
               onChange={fields.fromDate.onChange}
               onBlur={fields.fromDate.onBlur}
@@ -596,6 +607,8 @@ export function ApplyLeaveForm({ employees, initialEmployeeId, myEmployeeId, noL
           <Field id="leave-to" label={t("toDateLabel")} required error={fields.toDate.error}>
             <Input
               type="date"
+              min={leaveWindowBound(-LEAVE_LOOKBACK_DAYS)}
+              max={leaveWindowBound(LEAVE_LOOKAHEAD_DAYS)}
               value={fields.toDate.value}
               onChange={fields.toDate.onChange}
               onBlur={fields.toDate.onBlur}

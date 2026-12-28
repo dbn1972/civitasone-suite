@@ -48,9 +48,17 @@ import { buildTypeResolver } from "../src/modules/employee/engagement-policy.js"
 
 const CANON = [{ category: "pay_scale", eligibleForLeave: true }];
 
+// In-window dates (leave date window is relative to today): base = the Monday 14+ days from now (UTC).
+const addDays = (n: number): string => {
+  const d = new Date(); d.setUTCDate(d.getUTCDate() + 14);
+  while (d.getUTCDay() !== 1) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
 const body = {
   employeeId: EMP, leaveTypeId: LEAVE_TYPE, allocId: ALLOC,
-  fromDate: "2026-08-10", toDate: "2026-08-14", daysApplied: 5, reason: "Family function in the village",
+  fromDate: addDays(0), toDate: addDays(4), daysApplied: 5, reason: "Family function in the village",
 };
 const token = () => signToken({ sub: USER, tid: TENANT, roles: ["hr_admin"], sid: "s1" }, SECRET);
 
@@ -69,7 +77,7 @@ afterAll(async () => { await sqlClient.end(); });
 describe("leave apply — date overlap guard (DEF-LM-002)", () => {
   it("rejects an application overlapping an existing pending leave (422 LEAVE_OVERLAP)", async () => {
     overlapMock.mockResolvedValueOnce([
-      { id: "clash-1", status: "pending", fromDate: "2026-08-12", toDate: "2026-08-16" },
+      { id: "clash-1", status: "pending", fromDate: addDays(2), toDate: addDays(6) },
     ]);
     const app = await buildApp();
     const r = await app.inject({
@@ -86,7 +94,7 @@ describe("leave apply — date overlap guard (DEF-LM-002)", () => {
 
   it("rejects an application overlapping an existing approved leave", async () => {
     overlapMock.mockResolvedValueOnce([
-      { id: "clash-2", status: "approved", fromDate: "2026-08-01", toDate: "2026-08-11" },
+      { id: "clash-2", status: "approved", fromDate: addDays(-9), toDate: addDays(1) },
     ]);
     const app = await buildApp();
     const r = await app.inject({
@@ -113,7 +121,7 @@ describe("leave apply — date overlap guard (DEF-LM-002)", () => {
 
   it("guards the leave-requests alias route as well", async () => {
     overlapMock.mockResolvedValueOnce([
-      { id: "clash-3", status: "pending", fromDate: "2026-08-13", toDate: "2026-08-13" },
+      { id: "clash-3", status: "pending", fromDate: addDays(3), toDate: addDays(3) },
     ]);
     const app = await buildApp();
     const r = await app.inject({

@@ -129,7 +129,7 @@ describe("manual roster + reject path", () => {
 describe("approve path (crash regression)", () => {
   it("approves a plan with a recruitable vacancy without crashing, and emits a requisition", async () => {
     const c = await injectF3(app, { method: "POST", url: "/v1/hrms/manpower/plans", headers: auth(tok(MAKER)),
-      payload: { planYear: 2032, unitId: UNIT, cadre: "Approval Crash Regression", requiredStrength: 10, sanctionedStrength: 8, filledStrength: 3 } });
+      payload: { planYear: new Date().getFullYear() + 5, unitId: UNIT, cadre: "Approval Crash Regression", requiredStrength: 10, sanctionedStrength: 8, filledStrength: 3 } });
     expect(c.statusCode).toBe(201);
     const planId = c.json().id;
 
