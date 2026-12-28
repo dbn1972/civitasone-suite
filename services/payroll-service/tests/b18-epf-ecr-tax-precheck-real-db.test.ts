@@ -346,6 +346,10 @@ describe("D1: retro report for a back-dated scheme change (report only)", () => 
 });
 
 describe("D2: run creation is refused for an FY with no tax slab config", () => {
+  // An in-window FY that has no platform default slab config (defaults cover 2024-2026): nine calendar years back,
+  // so the Aug-Dec run months sit inside the F3 run-month window ([-120, +1] months) yet outside any seeded FY.
+  const FY_START = new Date(Date.now() + 5.5 * 3_600_000).getUTCFullYear() - 9;
+  const FY_LABEL = `${FY_START}-${String(FY_START + 1).slice(2)}`;
   const create = (month: string, runNo: string) => app.inject({ method: "POST", url: "/v1/payroll/runs", headers: auth,
     payload: { runNo, month, structureId: STRUCT, runType: "regular" } });
   const runCount = async (month: string) => ((await asTenant((tx) => tx.execute(sql`SELECT count(*)::int AS n FROM payroll.payroll_runs WHERE tenant_id = ${TENANT}::uuid AND month = ${month}`))) as unknown as Array<{ n: number }>)[0]!.n;
@@ -354,60 +358,60 @@ describe("D2: run creation is refused for an FY with no tax slab config", () => 
   const addSlabs = (fy: number, regime: "new" | "old") => asTenant((tx) => tx.execute(sql`INSERT INTO payroll.tax_slab_config (tenant_id, fy_start_year, regime, slabs, std_deduction, rebate_income_cap, rebate_max, surcharge_bands, created_by)
     VALUES (${TENANT}::uuid, ${fy}, ${regime}, ${slabs}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb, ${ACTOR}::uuid)`));
 
-  it("FY 2027-28 with no new-regime slabs -> 422 TAX_CONFIG_MISSING with details, no run written", async () => {
+  it(`FY ${FY_LABEL} with no new-regime slabs -> 422 TAX_CONFIG_MISSING with details, no run written`, async () => {
     feed([null, null, null]);
-    const r = await create("2027-08", "B18-TAX-1");
+    const r = await create(`${FY_START}-08`, "B18-TAX-1");
     expect(r.statusCode).toBe(422);
     expect(r.json().code).toBe("TAX_CONFIG_MISSING");
-    expect(r.json().message).toContain("FY 2027-28");
-    expect(r.json().details).toEqual({ fy: "2027-28", missingRegimes: ["new"] });
-    expect(await runCount("2027-08")).toBe(0);
+    expect(r.json().message).toContain(`FY ${FY_LABEL}`);
+    expect(r.json().details).toEqual({ fy: FY_LABEL, missingRegimes: ["new"] });
+    expect(await runCount(`${FY_START}-08`)).toBe(0);
   });
 
   it("new-regime slabs only, and nobody on the old regime -> accepted (old slabs are optional)", async () => {
-    await addSlabs(2027, "new");
+    await addSlabs(FY_START, "new");
     feed([null, null, null], ["new", "new", "new"]);
-    const r = await create("2027-08", "B18-TAX-2");
+    const r = await create(`${FY_START}-08`, "B18-TAX-2");
     expect(r.statusCode).toBe(202);
-    expect(await runCount("2027-08")).toBe(1);
+    expect(await runCount(`${FY_START}-08`)).toBe(1);
   });
 
   it("new-regime slabs only, an employee opted for the old regime (HRMS) -> 422 naming them, with details", async () => {
     feed([null, null, null], ["new", "old", "new"]);
-    const r = await create("2027-09", "B18-TAX-3");
+    const r = await create(`${FY_START}-09`, "B18-TAX-3");
     expect(r.statusCode).toBe(422);
     expect(r.json().code).toBe("TAX_CONFIG_MISSING");
     expect(r.json().message).toContain("B18-EPF-2");
-    expect(r.json().details).toEqual({ fy: "2027-28", missingRegimes: ["old"], oldRegimeEmployees: [{ employeeId: EMP[1]!.id, employeeNo: "B18-EPF-2" }] });
-    expect(await runCount("2027-09")).toBe(0);
+    expect(r.json().details).toEqual({ fy: FY_LABEL, missingRegimes: ["old"], oldRegimeEmployees: [{ employeeId: EMP[1]!.id, employeeNo: "B18-EPF-2" }] });
+    expect(await runCount(`${FY_START}-09`)).toBe(0);
   });
 
   it("the FY tax declaration decides the regime: declared old -> refused; declared new overrides HRMS old -> accepted", async () => {
     const declare = (empId: string, regime: string) => asTenant((tx) => tx.execute(sql`INSERT INTO payroll.payroll_tax_declarations (tenant_id, employee_id, fy, regime, created_by, updated_by)
-      VALUES (${TENANT}::uuid, ${empId}::uuid, ${"2027-28"}, ${regime}, ${ACTOR}::uuid, ${ACTOR}::uuid)`));
+      VALUES (${TENANT}::uuid, ${empId}::uuid, ${FY_LABEL}, ${regime}, ${ACTOR}::uuid, ${ACTOR}::uuid)`));
     feed([null, null, null], ["new", "new", "old"]);
     await declare(EMP[0]!.id, "old");
     await declare(EMP[2]!.id, "new");
-    const r1 = await create("2027-10", "B18-TAX-4");
+    const r1 = await create(`${FY_START}-10`, "B18-TAX-4");
     expect(r1.statusCode).toBe(422);
     expect(r1.json().details.oldRegimeEmployees).toEqual([{ employeeId: EMP[0]!.id, employeeNo: "B18-EPF-1" }]);
     await asTenant((tx) => tx.execute(sql`UPDATE payroll.payroll_tax_declarations SET regime = ${"new"} WHERE tenant_id = ${TENANT}::uuid AND employee_id = ${EMP[0]!.id}::uuid`));
-    const r2 = await create("2027-10", "B18-TAX-5");
+    const r2 = await create(`${FY_START}-10`, "B18-TAX-5");
     expect(r2.statusCode).toBe(202);
   });
 
   it("HRMS down while the old-regime slabs are missing -> both regimes required: 422 TAX_CONFIG_MISSING (hrmsUnavailable), not 502", async () => {
     (fetchTaxRegimes as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new HrmsUnavailableError("hrms tax-regimes unreachable"));
-    const r = await create("2027-12", "B18-TAX-8");
+    const r = await create(`${FY_START}-12`, "B18-TAX-8");
     expect(r.statusCode).toBe(422);
-    expect(r.json()).toMatchObject({ code: "TAX_CONFIG_MISSING", details: { fy: "2027-28", missingRegimes: ["old"], hrmsUnavailable: true } });
-    expect(fetchPayrollInput).not.toHaveBeenCalledWith(TENANT, "2027-12"); // SF9: the PII feed is not read for the pre-check
+    expect(r.json()).toMatchObject({ code: "TAX_CONFIG_MISSING", details: { fy: FY_LABEL, missingRegimes: ["old"], hrmsUnavailable: true } });
+    expect(fetchPayrollInput).not.toHaveBeenCalledWith(TENANT, `${FY_START}-12`); // SF9: the PII feed is not read for the pre-check
   });
 
   it("with the old-regime slabs configured too, an old-regime employee is no obstacle", async () => {
-    await addSlabs(2027, "old");
+    await addSlabs(FY_START, "old");
     feed([null, null, null], ["old", "old", "old"]);
-    const r = await create("2027-11", "B18-TAX-6");
+    const r = await create(`${FY_START}-11`, "B18-TAX-6");
     expect(r.statusCode).toBe(202);
   });
 

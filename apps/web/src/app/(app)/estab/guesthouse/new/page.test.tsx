@@ -10,7 +10,7 @@ import { istLocalToUtcIso } from "./istLocal";
 
 const ROOM_ID = "11111111-1111-1111-1111-111111111111";
 const ROOMS = [
-  { id: ROOM_ID, roomNo: "101", type: "deluxe", capacity: 2, status: "available" },
+  { id: ROOM_ID, roomNo: "101", type: "standard", capacity: 2, status: "available" },
   { id: "33333333-3333-3333-3333-333333333333", roomNo: "102", type: "standard", capacity: 1, status: "maintenance" },
 ];
 
@@ -171,9 +171,9 @@ describe("NewGuesthouseBookingPage — GUESTHOUSE-NEW-01 (the room is chosen by 
     const select = (await screen.findByLabelText(/Room\b/)) as HTMLSelectElement;
     await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
     // The clerk sees names, not ids.
-    expect(Array.from(select.options).map((o) => o.textContent)).toContain("101 · deluxe (2-bed)");
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain("101 · standard (2-bed)");
     expect(select.textContent).not.toContain(ROOM_ID);
-    fireEvent.change(select, { target: { value: screen.getByRole("option", { name: /101 · deluxe/ }).getAttribute("value") } });
+    fireEvent.change(select, { target: { value: screen.getByRole("option", { name: /101 · standard/ }).getAttribute("value") } });
     fireEvent.change(screen.getByLabelText(/Guest name/), { target: { value: "Shri A. Kumar" } });
     fireEvent.change(screen.getByLabelText(/Check-in/), { target: { value: "2026-09-01T10:00" } });
     fireEvent.change(screen.getByLabelText(/Check-out/), { target: { value: "2026-09-03T10:00" } });
@@ -241,19 +241,19 @@ describe("NewGuesthouseBookingPage — GUESTHOUSE-NEW-01/02 (pickers)", () => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/estab/rooms")) {
         return Promise.resolve(new Response(JSON.stringify({ data: [
-          { id: ROOM_ID, roomNo: "101", type: "deluxe", capacity: 2, status: "available" },
+          { id: ROOM_ID, roomNo: "101", type: "standard", capacity: 2, status: "available" },
         ] }), { status: 200 }));
       }
       return Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }));
     });
 
     render(<NewGuesthouseBookingPage />);
-    // Room field becomes a <select> listing "101 · deluxe".
+    // Room field becomes a <select> listing "101 · standard".
     await waitFor(() => {
       const roomField = screen.getByLabelText(/Room\b/);
       expect(roomField.tagName).toBe("SELECT");
       expect(roomField.textContent).toContain("101");
-      expect(roomField.textContent).toContain("deluxe");
+      expect(roomField.textContent).toContain("standard");
     });
   });
 

@@ -242,7 +242,7 @@ export function CustomFieldsManager() {
     try {
       if (row.id) await updateCustomField(row.id, row);
       else await createCustomField(row);
-      if (gen !== genRef.current) return;
+      if (gen !== genRef.current || !mountedRef.current) return;
       // The write is queued (202): say "submitted" straight away and only upgrade
       // to "saved" once a reload actually shows it, so the line never claims a
       // save over a stale list while the poll is still running.
@@ -251,9 +251,11 @@ export function CustomFieldsManager() {
       if (gen !== genRef.current) return;
       if (reflected) setMessage(t("savedMessage", { name: row.fieldName.trim() }));
     } catch (e) {
-      setError(formError.fromException("save", e).message);
+      // Leaked-promise class (cf. useSettleTimeout, #2842): a fire-and-forget save that settles
+      // after unmount must not setState on the dead fiber (unhandled rejection in CI).
+      if (mountedRef.current) setError(formError.fromException("save", e).message);
     } finally {
-      setBusyKey(null);
+      if (mountedRef.current) setBusyKey(null);
     }
   }
 
@@ -268,15 +270,17 @@ export function CustomFieldsManager() {
     setError("");
     try {
       await deleteCustomField(row.id);
+      if (!mountedRef.current) return;
       setConfirmKey(null);
       // Skip the reload if the entity type changed mid-delete (see save()).
       if (gen !== genRef.current) return;
       setMessage(`Custom field “${row.fieldName}” deleted.`);
       await load(entity, gen);
     } catch (e) {
-      setError(formError.fromException("save", e).message);
+      // Leaked-promise class (cf. useSettleTimeout, #2842): see doSave.
+      if (mountedRef.current) setError(formError.fromException("save", e).message);
     } finally {
-      setBusyKey(null);
+      if (mountedRef.current) setBusyKey(null);
     }
   }
 

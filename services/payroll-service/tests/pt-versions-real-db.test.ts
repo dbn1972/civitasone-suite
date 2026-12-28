@@ -85,6 +85,15 @@ const employee = (id: string, state: string) => ({
   statutoryPf: true, statutoryEsi: false, statutoryNps: true, stateCode: state,
 });
 
+// F3 guard: a run month must lie within [-120, +1] months of today (IST), so run months are
+// computed relative to now instead of hardcoded calendar literals that age out of the window.
+const ymOffset = (off: number): string => {
+  const d = new Date(Date.now() + 5.5 * 3_600_000);
+  const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + off;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+};
+const fyStartOfMonth = (m: string): number => { const [y, mo] = m.split("-").map(Number) as [number, number]; return mo >= 4 ? y : y - 1; };
+
 async function runMonth(tenant: string, structure: string, month: string, emps: ReturnType<typeof employee>[]): Promise<string> {
   vi.mocked(fetchPayrollInput).mockResolvedValue({ month, employees: emps, lopDays: {}, overtimeHours: {} } as unknown as Awaited<ReturnType<typeof fetchPayrollInput>>);
   const res = await app.inject({ method: "POST", url: "/v1/payroll/runs", headers: hdr(tenant), payload: { runNo: `PT-${month}-${randomUUID().slice(0, 4)}`, month, structureId: structure } });
@@ -562,10 +571,13 @@ describe("February amount (where a state's schedule has one)", () => {
     // Rs 200 a month, Rs 300 in February (Rs 200 x 11 + Rs 300 = Rs 2,500).
     const { tenant, structure } = await newTenant("MH", [{ from: 0, to: 999999999999, amt: 20000, feb: 30000 }]);
     const emp = randomUUID();
-    for (const m of ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"]) await seedFinalised(tenant, structure, emp, m, 20000);
-    const feb = await runMonth(tenant, structure, "2027-02", [employee(emp, "MH")]);
+    // The most recently completed financial year (Apr..Mar): every month is past and inside the F3 run-month window.
+    const fy = fyStartOfMonth(ymOffset(0)) - 1;
+    const histMonths = [4, 5, 6, 7, 8, 9, 10, 11, 12].map((mo) => `${fy}-${String(mo).padStart(2, "0")}`).concat(`${fy + 1}-01`);
+    for (const m of histMonths) await seedFinalised(tenant, structure, emp, m, 20000);
+    const feb = await runMonth(tenant, structure, `${fy + 1}-02`, [employee(emp, "MH")]);
     expect(await ptOf(tenant, feb, emp)).toBe(30000);
-    const mar = await runMonth(tenant, structure, "2027-03", [employee(emp, "MH")]);
+    const mar = await runMonth(tenant, structure, `${fy + 1}-03`, [employee(emp, "MH")]);
     expect(await ptOf(tenant, mar, emp)).toBe(20000);
   }, 90_000);
 });

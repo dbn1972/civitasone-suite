@@ -455,6 +455,44 @@ describe("CustomFieldsManager save reflection (GAP-CRM-CUSTOM-FIELDS-03)", () =>
     }
   });
 
+  // Leaked-promise class (cf. useSettleTimeout, #2842): the fire-and-forget save() settles after
+  // unmount. React 18 treats a post-unmount setState as a silent no-op, but in CI the jsdom
+  // window can already be torn down by then and dispatchSetState throws out of the async handler
+  // as an unhandled rejection. Simulate that dead environment deterministically by making
+  // `window.event` (read by every dispatchSetState) throw once the component is unmounted.
+  it.each([
+    ["resolves", () => Promise.resolve()],
+    ["rejects", () => Promise.reject(new Error("boom"))],
+  ])("a save that %s after unmount does not setState on the dead fiber (no unhandled rejection)", async (_n, settle) => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const stale = field({ id: "f1", fieldName: "Region" });
+    vi.mocked(cf.listCustomFields).mockResolvedValue({ data: [stale], source: "api" });
+    vi.mocked(cf.updateCustomField).mockImplementation(() => gate.then(settle));
+    render(<CustomFieldsManager />);
+    fireEvent.change(await screen.findByDisplayValue("Region"), { target: { value: "Zone" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await waitFor(() => expect(cf.updateCustomField).toHaveBeenCalled());
+    cleanup(); // unmount mid-save
+    Object.defineProperty(window, "event", {
+      configurable: true,
+      get() {
+        throw new Error("setState dispatched on an unmounted component");
+      },
+    });
+    try {
+      release();
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      Reflect.deleteProperty(window, "event");
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("an edit to the options is not reported saved while the list still shows the old options", async () => {
     vi.useFakeTimers();
     try {

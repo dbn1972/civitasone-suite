@@ -135,6 +135,11 @@ describe("PR #2459 review B1: opening YTD API (maker-checker)", () => {
 });
 
 describe("PR #2459 review B1/B2: the March 2027 run", () => {
+  // The F3 run-month guard only accepts a month at most 1 month ahead of today (IST). This block pins the March 2027
+  // run inside FY 2026-27 (absolute opening-YTD seeds and presumed-month counts), so freeze ONLY the JS Date to
+  // mid-February 2027 -- timers stay real, and the DB's own now() is untouched -- and restore it afterwards.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-02-15T06:30:00Z") }); });
+  afterAll(() => { vi.useRealTimers(); });
   beforeAll(async () => {
     // E5: approved pre-go-live opening covering only Apr-Sep (6 of the 11 earlier months) + a previous employer.
     await asTenant(async (tx) => {
