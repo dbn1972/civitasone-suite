@@ -22,7 +22,9 @@ export default function AdmitCardPage() {
     const controller = new AbortController();
     (async () => {
       try {
-        const res = await fetch(`/api/proxy/v1/hrms/assessments/attempts/${attemptId}/admit-card`, { signal: controller.signal });
+        // Scope the request to the vacancy in the URL so one vacancy's page cannot render
+        // another vacancy's attempt (the service rejects a cross-vacancy attempt with 404).
+        const res = await fetch(`/api/proxy/v1/hrms/assessments/attempts/${attemptId}/admit-card?jobOpeningId=${encodeURIComponent(id)}`, { signal: controller.signal });
         if (!res.ok) {
           const env = (await res.clone().json().catch(() => null)) as { code?: string; message?: string } | null;
           setState({ kind: "error", blocked: env?.code === "ADMIT_CARD_UNAVAILABLE" ? (env.message ?? null) : null });
@@ -35,7 +37,7 @@ export default function AdmitCardPage() {
       }
     })();
     return () => controller.abort();
-  }, [attemptId]);
+  }, [attemptId, id]);
 
   return (
     <div className="page-main" aria-labelledby="ac-heading">
