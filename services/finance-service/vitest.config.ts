@@ -4,8 +4,8 @@ import { testDbHostPort } from "../../vitest.testdb";
 
 export default defineConfig({
   test: {
-    setupFiles: ["../../packages/render/test-support/tenant-identity-setup.ts"],
     ...sharedTestTimeouts,
+    setupFiles: [...sharedTestTimeouts.setupFiles, "../../packages/render/test-support/tenant-identity-setup.ts"],
     // Several real-DB test files here (municipal-challan-integration,
     // recon-db, recon-idempotency-db, rls-isolation, distribution-lock-race,
     // masters-opening-balance-consumer, ...) write/relay through the SAME

@@ -264,11 +264,17 @@ describe("DomainPackActivatePanel (FN-17)", () => {
 
     it("an in-flight activation recorded server-side resumes polling until it completes", async () => {
       const id = "cccccccc-cccc-cccc-cccc-cccccccccccc";
-      vi.mocked(api.fetchDomainPackActivationStatus)
-        .mockResolvedValueOnce({ state: "queued", activationId: id })
-        .mockResolvedValue({ state: "completed", activationId: id, draftCount: 3 });
+      // The server keeps reporting "queued" until the test releases it, so the in-flight frame is observable
+      // regardless of timing (a one-shot "queued" followed by "completed" lasted ~one 20ms poll and findByText,
+      // which polls every 50ms, intermittently missed it). Polling must then resume and reach completion.
+      let released = false;
+      vi.mocked(api.fetchDomainPackActivationStatus).mockImplementation(async () =>
+        released ? { state: "completed", activationId: id, draftCount: 3 } : { state: "queued", activationId: id });
       render(<DomainPackActivatePanel pollIntervalMs={20} />);
       expect(await screen.findByText(/Waiting for the install job/i)).toBeInTheDocument();
+      await waitFor(() => expect(vi.mocked(api.fetchDomainPackActivationStatus).mock.calls.length).toBeGreaterThan(2)); // still polling
+      expect(screen.queryByText(/Activation completed/i)).not.toBeInTheDocument();
+      released = true;
       expect(await screen.findByText(/Activation completed/i, undefined, { timeout: 8000 })).toBeInTheDocument();
     }, 15000);
 

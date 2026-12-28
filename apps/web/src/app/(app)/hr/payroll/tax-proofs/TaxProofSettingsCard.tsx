@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { useSettleTimeout } from "@/lib/useSettleTimeout";
 import { useTranslations } from "next-intl";
 import { browserFetch, errorCodeFromResponse } from "@/lib/api/browserClient";
 import { errorKeyForCode, isValidCutoffMd, isValidFy, type RetentionSettings } from "@/lib/payroll/taxProofs";
@@ -30,6 +31,7 @@ export function TaxProofSettingsCard() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(NO_MESSAGE);
 
+  const later = useSettleTimeout();
   const load = useCallback(async () => {
     setLoadFailed(false);
     try {
@@ -87,7 +89,7 @@ export function TaxProofSettingsCard() {
       }
       setMessage({ text: t("settings.saved"), tone: "good" });
       setReason("");
-      setTimeout(() => void load(), 1000);
+      later(() => void load(), 1000);
     } catch {
       setMessage({ text: t("errors.generic"), tone: "bad" });
     } finally {

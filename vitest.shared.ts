@@ -12,7 +12,12 @@
  * which ones crossed 5s depended on scheduling. These limits still bound a
  * genuinely hung test while removing that scheduling lottery.
  */
+import { fileURLToPath } from "node:url";
+
 export const sharedTestTimeouts = {
   testTimeout: 30_000,
   hookTimeout: 60_000,
+  // Settle in-flight MemoryQueue handlers after every test (see vitest.setup.drain.ts). Configs that define their own
+  // setupFiles must spread this: `setupFiles: [...sharedTestTimeouts.setupFiles, "./their-setup.ts"]`.
+  setupFiles: [fileURLToPath(new URL("./vitest.setup.drain.ts", import.meta.url))],
 } as const;

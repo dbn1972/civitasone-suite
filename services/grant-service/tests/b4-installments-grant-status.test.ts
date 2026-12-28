@@ -157,11 +157,11 @@ describe("disbursement consumer fails closed (server is the authority)", () => {
   it("rejects releasing #2 while #1 is still pending", async () => {
     const { ids } = await seedGrant();
     const q = await boot();
-    const before = (await events("grant.disbursement.rejected")).length;
+    const before = new Set((await events("grant.disbursement.rejected")).map((r) => r.id)); // by id: the unordered SELECT is not insertion-ordered, so slice(count) picked the wrong row
     await send(q, COMMANDS.disbursementInitiate, { id: randomUUID(), tenantId: TENANT, installmentId: ids[1], mode: "PFMS", reason: "second tranche" });
     await q.stop();
     expect(await disbRows(ids[1]!)).toHaveLength(0);
-    const rejected = (await events("grant.disbursement.rejected")).slice(before);
+    const rejected = (await events("grant.disbursement.rejected")).filter((r) => !before.has(r.id));
     expect(rejected).toHaveLength(1);
     expect(JSON.stringify(rejected[0]!.payload)).toContain("OUT_OF_SEQUENCE");
     const audits = (await events("audit.event.record")).filter((r) => JSON.stringify(r.payload).includes(ids[1]!));
@@ -171,11 +171,11 @@ describe("disbursement consumer fails closed (server is the authority)", () => {
   it("rejects a release on a withdrawn grant", async () => {
     const { ids } = await seedGrant({ appStatus: "withdrawn", installments: 1 });
     const q = await boot();
-    const before = (await events("grant.disbursement.rejected")).length;
+    const before = new Set((await events("grant.disbursement.rejected")).map((r) => r.id)); // by id: the unordered SELECT is not insertion-ordered, so slice(count) picked the wrong row
     await send(q, COMMANDS.disbursementInitiate, { id: randomUUID(), tenantId: TENANT, installmentId: ids[0], mode: "PFMS", reason: "first tranche" });
     await q.stop();
     expect(await disbRows(ids[0]!)).toHaveLength(0);
-    const rejected = (await events("grant.disbursement.rejected")).slice(before);
+    const rejected = (await events("grant.disbursement.rejected")).filter((r) => !before.has(r.id));
     expect(rejected).toHaveLength(1);
     expect(JSON.stringify(rejected[0]!.payload)).toContain("GRANT_NOT_ACTIVE");
   });

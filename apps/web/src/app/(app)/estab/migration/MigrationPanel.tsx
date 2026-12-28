@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { useSettleTimeout } from "@/lib/useSettleTimeout";
 import Link from "next/link";
 import { z } from "zod";
 import { useTranslations } from "next-intl";
@@ -54,6 +55,7 @@ export function MigrationPanel() {
   const fldPagesId = useId();
   const fldScanId = useId();
 
+  const later = useSettleTimeout();
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setLoadError(false);
@@ -128,7 +130,7 @@ export function MigrationPanel() {
       setMessage("Legacy file registered.");
       setForm({ ...EMPTY });
       setFieldErrors({});
-      setTimeout(() => void load(), 800);
+      later(() => void load(), 800);
     } catch (err) {
       // GAP-ESTAB-MIGRATION-02: never expose raw server body (browserJson
       // uses userFacingErrorFromResponse internally via browserFetch).
@@ -137,7 +139,7 @@ export function MigrationPanel() {
     } finally {
       setSaving(false);
     }
-  }, [pending, load]);
+  }, [pending, load, later]);
 
   return (
     <div style={{ display: "grid", gap: 18, marginTop: 18 }}>
