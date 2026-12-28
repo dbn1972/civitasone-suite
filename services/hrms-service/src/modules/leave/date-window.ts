@@ -4,12 +4,15 @@
  * (e.g. 1990-01-01 or 2099-01-05) is refused server-side with LEAVE_DATE_OUT_OF_WINDOW.
  * Overridable per deployment via LEAVE_LOOKBACK_DAYS / LEAVE_LOOKAHEAD_DAYS env vars.
  */
-function envDays(name: string, fallback: number): number {
-  const n = Number(process.env[name]);
-  return Number.isInteger(n) && n >= 0 ? n : fallback;
+/** Positive-integer env var, else `fallback`. Empty/blank, zero, negative, fractional and non-numeric all fall back. */
+export function envDays(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
-export const LEAVE_LOOKBACK_DAYS = envDays("LEAVE_LOOKBACK_DAYS", 90);
+export const LEAVE_LOOKBACK_DAYS = envDays("LEAVE_LOOKBACK_DAYS", 365);
 export const LEAVE_LOOKAHEAD_DAYS = envDays("LEAVE_LOOKAHEAD_DAYS", 365);
 export const LEAVE_DATE_OUT_OF_WINDOW = "LEAVE_DATE_OUT_OF_WINDOW";
 
