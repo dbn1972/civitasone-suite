@@ -70,6 +70,16 @@ async function stepStatus(stageId: string, tenant = TENANT) {
   return (res.json() as Array<{ id: string; status: string; errorMessage?: string }>).find((s) => s.id === stageId);
 }
 
+// activate() only 202s: the record command and the Stage 3 row command are separate async deliveries. The
+// citizen outcome moves the record AND the Stage 3 row, but only a row that already exists, so publishing it
+// after the record alone (the stage row can still be in flight on a slow runner) left the step un-updated and
+// the later `until(step.status === ...)` timed out. Wait for BOTH to be committed before the outcome.
+async function accepted_and_staged(id: string, stageId: string): Promise<void> {
+  await until(async () => ((await status()).body.activation?.id === id ? true : undefined));
+  await until(async () => ((await stepStatus(stageId)) ? true : undefined));
+  await drainAllQueues();
+}
+
 beforeAll(async () => {
   app = await buildApp();
   registerStageConsumers(queue);
@@ -92,7 +102,7 @@ describe("domain-pack activation record + status endpoint (owner decision #28)",
 
   it("citizen completed event -> record completed with draft ids AND the Stage 3 row completed", async () => {
     const { id, stageId } = await activate();
-    await until(async () => ((await status()).body.activation?.id === id ? true : undefined));
+    await accepted_and_staged(id, stageId);
     const drafts = [randomUUID(), randomUUID(), randomUUID()];
     await publishCompleted(TENANT, { activationId: id, stageId, outcome: "completed", draftIds: drafts });
     const rec = await until(async () => { const a = (await status()).body.activation; return a?.status === "completed" ? a : undefined; });
@@ -103,7 +113,7 @@ describe("domain-pack activation record + status endpoint (owner decision #28)",
 
   it("citizen failed event -> record failed with a reason AND the Stage 3 row failed with its message", async () => {
     const { id, stageId } = await activate();
-    await until(async () => ((await status()).body.activation?.id === id ? true : undefined));
+    await accepted_and_staged(id, stageId);
     await publishCompleted(TENANT, { activationId: id, stageId, outcome: "failed", reason: "no_drafts_imported" });
     const rec = await until(async () => { const a = (await status()).body.activation; return a?.status === "failed" ? a : undefined; });
     expect(rec.failureReason).toBe("no_drafts_imported");
@@ -113,7 +123,7 @@ describe("domain-pack activation record + status endpoint (owner decision #28)",
 
   it("a redelivered completion event does not re-apply, and a stale event cannot move a terminal record", async () => {
     const { id, stageId } = await activate();
-    await until(async () => ((await status()).body.activation?.id === id ? true : undefined));
+    await accepted_and_staged(id, stageId);
     const mid = randomUUID();
     await publishCompleted(TENANT, { activationId: id, stageId, outcome: "completed", draftIds: [randomUUID()] }, mid);
     await until(async () => ((await status()).body.activation?.status === "completed" ? true : undefined));
@@ -127,7 +137,7 @@ describe("domain-pack activation record + status endpoint (owner decision #28)",
 
   it("is tenant-scoped: another tenant sees no activation and cannot complete this one", async () => {
     const { id, stageId } = await activate();
-    await until(async () => ((await status()).body.activation?.id === id ? true : undefined));
+    await accepted_and_staged(id, stageId);
     expect((await status(OTHER_TENANT)).body.activation).toBeNull();
     await publishCompleted(OTHER_TENANT, { activationId: id, stageId, outcome: "completed", draftIds: [randomUUID()] });
     await drainAllQueues();

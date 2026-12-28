@@ -17,6 +17,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { subscribeConsumers } from "../src/worker.js";
 import { queue } from "../src/shared/infra.js";
+import { drainAllQueues } from "../../../vitest.drain";
 import { sqlClient } from "../src/shared/db.js";
 import { canonicalOrderContent } from "../src/modules/order-issuance/dsc-verify.js";
 
@@ -137,15 +138,21 @@ describe.skipIf(!RUN)("court-service FULL-LIFECYCLE walkthrough (e2e, real stack
   });
 
   it("6. submits the order for approval → pending_approval", async () => {
+    await drainAllQueues(); // settle step 5's cascades so `version` below is the committed one
     const cur = (await GET(`/v1/court/orders/${orderId}`)).json;
     expect(await PATCH(`/v1/court/orders/${orderId}/submit-for-approval`, MAKER, { expectedVersion: cur.version })).toBe(202);
     expect(await waitFor(async () => (await GET(`/v1/court/orders/${orderId}`)).json?.status === "pending_approval")).toBe(true);
   });
 
   it("7. a DIFFERENT officer approves + issues (maker-checker satisfied) → issued", async () => {
+    // Settle every in-flight handler (step 6's submit + its cascades) BEFORE reading the version the checker
+    // approves against: the consumer rejects with VERSION_CONFLICT (non-retryable -> DLQ, never issued) if anything
+    // bumps the order between the read and the approve. Draining makes that window deterministic.
+    await drainAllQueues();
     const cur = (await GET(`/v1/court/orders/${orderId}`)).json;
     const dsc = await signOrderDsc(orderId);
     expect(await PATCH(`/v1/court/orders/${orderId}/approve-issue`, CHECKER, { dscSignature: dsc, issuedDate: "2026-08-16", expectedVersion: cur.version })).toBe(202);
+    await drainAllQueues(); // the approve-issue consumer has run to completion (or DLQ'd) before we assert
     expect(await waitFor(async () => (await GET(`/v1/court/orders/${orderId}`)).json?.status === "issued")).toBe(true);
   });
 

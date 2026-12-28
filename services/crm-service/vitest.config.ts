@@ -5,7 +5,7 @@ import { testDbHostPort } from "../../vitest.testdb";
 export default defineConfig({
   test: {
     ...sharedTestTimeouts,
-    setupFiles: ["./tests/setup-internal-secret.ts"],
+    setupFiles: [...sharedTestTimeouts.setupFiles, "./tests/setup-internal-secret.ts"],
     env: {
       JWT_ALGORITHM: "HS256",
       JWT_SECRET: "test_secret_for_civitasone_32chr",

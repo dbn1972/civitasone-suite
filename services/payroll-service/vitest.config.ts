@@ -7,7 +7,7 @@ import { testDbHostPort } from "../../vitest.testdb";
 export default defineConfig({
   test: {
     ...sharedTestTimeouts,
-    setupFiles: [
+    setupFiles: [...sharedTestTimeouts.setupFiles, 
       "./tests/setup-tax-config.ts",
       // #2464 (b19 D-15): tenant-service answers "no documentIdentity" for throwaway tenants.
       "./tests/setup-tenant-identity.ts",
