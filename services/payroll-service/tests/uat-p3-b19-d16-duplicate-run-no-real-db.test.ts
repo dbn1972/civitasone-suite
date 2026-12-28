@@ -22,6 +22,16 @@ import { registerPayrollConsumers } from "../src/modules/payroll/consumer.js";
 import { HttpError } from "../src/shared/context.js";
 import { COMMANDS } from "../src/topics.js";
 
+// F3 guard: a run month must lie within [-120, +1] months of today (IST), so run months are
+// computed relative to now instead of hardcoded calendar literals that age out of the window.
+const ymOffset = (off: number): string => {
+  const d = new Date(Date.now() + 5.5 * 3_600_000);
+  const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + off;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+};
+const fyStartOfMonth = (m: string): number => { const [y, mo] = m.split("-").map(Number) as [number, number]; return mo >= 4 ? y : y - 1; };
+const M = (n: number): string => ymOffset(-n);
+
 const memQueue = queue as unknown as MemoryQueue;
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
 const TENANT = randomUUID();
@@ -48,7 +58,7 @@ beforeAll(async () => {
     // Bundle 17-19 merge: createRun now refuses an FY with no new-regime slabs (b18 D2, 422 TAX_CONFIG_MISSING)
     // before it looks at the run number, so the FYs of the months below get slabs for this tenant.
     // Both regimes, so the pre-check never has to ask HRMS (unreachable here) who opted for the old one.
-    for (const fy of [2031, 2032]) for (const regime of ["new", "old"]) {
+    for (const fy of new Set([1,2,3,4,5,6].map((n) => fyStartOfMonth(M(n))))) for (const regime of ["new", "old"]) {
       await tx.execute(sql`INSERT INTO payroll.tax_slab_config (tenant_id, fy_start_year, regime, slabs, std_deduction, rebate_income_cap, rebate_max, surcharge_bands, created_by)
         VALUES (${TENANT}::uuid, ${fy}, ${regime}, ${JSON.stringify([{ from: 0, to: null, rate: 0 }])}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb, ${OFFICER}::uuid)`);
     }
@@ -74,18 +84,18 @@ async function seedRun(runNo: string, month: string): Promise<string> {
 
 describe("D-16: POST /v1/payroll/runs with a run number already used by the tenant", () => {
   it("regular run (a different month, so no period clash): 409 DUPLICATE_RUN_NO, not 500", async () => {
-    await seedRun("D16-REG-1", "2032-01");
+    await seedRun("D16-REG-1", M(1));
     const res = await app.inject({ method: "POST", url: "/v1/payroll/runs", headers: auth,
-      payload: { runNo: "D16-REG-1", month: "2032-02", structureId: STRUCT, runType: "regular" } });
+      payload: { runNo: "D16-REG-1", month: M(2), structureId: STRUCT, runType: "regular" } });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "DUPLICATE_RUN_NO", message: "run number D16-REG-1 is already used" });
     expect(await runsWithNo("D16-REG-1")).toHaveLength(1);
   });
 
   it("off-cycle (supplementary) run: the same synchronous 409 before anything is published", async () => {
-    await seedRun("D16-SUP-1", "2032-03");
+    await seedRun("D16-SUP-1", M(3));
     const res = await app.inject({ method: "POST", url: "/v1/payroll/runs", headers: auth,
-      payload: { runNo: "D16-SUP-1", month: "2032-03", structureId: STRUCT, runType: "supplementary" } });
+      payload: { runNo: "D16-SUP-1", month: M(3), structureId: STRUCT, runType: "supplementary" } });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "DUPLICATE_RUN_NO", message: "run number D16-SUP-1 is already used" });
     await memQueue.drain();
@@ -99,14 +109,14 @@ describe("D-16: POST /v1/payroll/runs with a run number already used by the tena
     // blocks on the unique index until this commits, then fails with 23505.
     const winner = runWithTenant(TENANT, () => db.transaction(async (tx) => {
       await tx.insert(payrollRuns).values({
-        id: randomUUID(), tenantId: TENANT, runNo: "D16-RACE-1", month: "2032-04", structureId: STRUCT,
+        id: randomUUID(), tenantId: TENANT, runNo: "D16-RACE-1", month: M(4), structureId: STRUCT,
         runType: "regular", status: "processing", createdBy: OFFICER, updatedBy: OFFICER,
       });
       parked.resolve();
       await release.promise;
     }));
     await parked.promise;
-    const loser = runWithTenant(TENANT, () => commands.createRun(ctx(), { runNo: "D16-RACE-1", month: "2032-05", structureId: STRUCT, runType: "regular" }))
+    const loser = runWithTenant(TENANT, () => commands.createRun(ctx(), { runNo: "D16-RACE-1", month: M(5), structureId: STRUCT, runType: "regular" }))
       .then(() => null, (e: unknown) => e);
     await new Promise((r) => setTimeout(r, 300));
     release.resolve();
@@ -122,13 +132,13 @@ describe("D-16: POST /v1/payroll/runs with a run number already used by the tena
 
 describe("D-16: the run-create consumer treats a run-number unique violation as terminal", () => {
   it("acks the message (no retry, no DLQ), writes no run row and records a failure audit", async () => {
-    await seedRun("D16-CONS-1", "2032-06");
+    await seedRun("D16-CONS-1", M(6));
     const id = randomUUID();
     const correlationId = randomUUID();
     const dlqBefore = memQueue.dlq.length;
     await queue.publish(COMMANDS.runCreate, {
       messageId: id, type: COMMANDS.runCreate, tenantId: TENANT, actorId: OFFICER, correlationId, schemaVersion: "1.0",
-      payload: { id, tenantId: TENANT, runNo: "D16-CONS-1", month: "2032-06", structureId: STRUCT, runType: "supplementary", status: "draft" },
+      payload: { id, tenantId: TENANT, runNo: "D16-CONS-1", month: M(6), structureId: STRUCT, runType: "supplementary", status: "draft" },
     });
     await memQueue.drain();
     expect(memQueue.dlq.slice(dlqBefore).filter((d) => d.msg.messageId === id)).toEqual([]);
@@ -146,7 +156,7 @@ describe("D-16: the run-create consumer treats a run-number unique violation as 
     // Redelivery of the same message is a no-op (still processed once, one audit row).
     await queue.publish(COMMANDS.runCreate, {
       messageId: id, type: COMMANDS.runCreate, tenantId: TENANT, actorId: OFFICER, correlationId, schemaVersion: "1.0",
-      payload: { id, tenantId: TENANT, runNo: "D16-CONS-1", month: "2032-06", structureId: STRUCT, runType: "supplementary", status: "draft" },
+      payload: { id, tenantId: TENANT, runNo: "D16-CONS-1", month: M(6), structureId: STRUCT, runType: "supplementary", status: "draft" },
     });
     await memQueue.drain();
     expect(memQueue.dlq.slice(dlqBefore).filter((d) => d.msg.messageId === id)).toEqual([]);

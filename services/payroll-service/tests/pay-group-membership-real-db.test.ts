@@ -42,6 +42,17 @@ import type { FastifyInstance } from "fastify";
 import type { RequestContext } from "@civitasone/types";
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
+// F3 guard: a run month must lie within [-120, +1] months of today (IST), so run months are
+// computed relative to now instead of hardcoded calendar literals that age out of the window.
+const ymOffset = (off: number): string => {
+  const d = new Date(Date.now() + 5.5 * 3_600_000);
+  const t = d.getUTCFullYear() * 12 + d.getUTCMonth() + off;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
+};
+const fyStartOfMonth = (m: string): number => { const [y, mo] = m.split("-").map(Number) as [number, number]; return mo >= 4 ? y : y - 1; };
+const RACE_MONTH = ymOffset(0);
+const INACTIVE_MONTH = ymOffset(-1);
+
 const TENANT = randomUUID();
 const TENANT2 = randomUUID(); // no pay groups at all: legacy behaviour
 const ACTOR = randomUUID();
@@ -163,9 +174,10 @@ beforeAll(async () => {
       await tx.execute(sql`INSERT INTO payroll.payroll_structures (id, tenant_id, name, is_default, status, created_by, updated_by) VALUES (${st}::uuid, ${t}::uuid, 'PG', true, 'active', ${ACTOR}::uuid, ${ACTOR}::uuid)`);
       // UAT b18 D2: run creation needs a tax slab config for the FY; FY 2027-28
       // (the 2028-02 run below) has no platform default, so seed one per tenant.
-      for (const regime of ["new", "old"]) {
+      // Only FYs with no platform default (> 2026) need a per-tenant seed; the run months below are relative to now.
+      for (const fy of new Set([fyStartOfMonth(RACE_MONTH), fyStartOfMonth(INACTIVE_MONTH)])) if (fy > 2026) for (const regime of ["new", "old"]) {
         await tx.execute(sql`INSERT INTO payroll.tax_slab_config (tenant_id, fy_start_year, regime, slabs, std_deduction, rebate_income_cap, rebate_max, surcharge_bands)
-          VALUES (${t}::uuid, 2027, ${regime}, ${JSON.stringify([{ from: 0, to: null, rate: 0 }])}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb)`);
+          VALUES (${t}::uuid, ${fy}, ${regime}, ${JSON.stringify([{ from: 0, to: null, rate: 0 }])}::jsonb, 75000, 1200000, 60000, ${"[]"}::jsonb)`);
       }
     }, t);
   }
@@ -565,10 +577,14 @@ describe("pay-group payroll runs", () => {
   }, 90_000);
 
   it("concurrent legacy + pay-group runs for one period: no employee is ever in two non-failed regular runs", async () => {
-    month("2027-02");
+    month(RACE_MONTH);
+    // RACE_MONTH is relative to today, so an earlier test in this file may already have a regular run (and its
+    // employee claims) for it; retire those first so this test races on a genuinely clean period.
+    await q(sql`UPDATE payroll.payroll_runs SET status = 'cancelled' WHERE month = ${RACE_MONTH} AND run_type = 'regular' AND status NOT IN ('failed', 'cancelled')`);
+    await q(sql`DELETE FROM payroll.payroll_run_employee_claims WHERE month = ${RACE_MONTH}`);
     const [legacy, group] = await Promise.all([
-      post("/v1/payroll/runs", { runNo: `R-RACE-L-${SUFFIX}`, month: "2027-02", structureId: STRUCTURE }),
-      post("/v1/payroll/runs", { runNo: `R-RACE-G-${SUFFIX}`, month: "2027-02", structureId: STRUCTURE, payGroupId: GA }),
+      post("/v1/payroll/runs", { runNo: `R-RACE-L-${SUFFIX}`, month: RACE_MONTH, structureId: STRUCTURE }),
+      post("/v1/payroll/runs", { runNo: `R-RACE-G-${SUFFIX}`, month: RACE_MONTH, structureId: STRUCTURE, payGroupId: GA }),
     ]);
     const ids: string[] = [];
     if (legacy.statusCode === 202) ids.push(body(legacy).id);
@@ -579,10 +595,10 @@ describe("pay-group payroll runs", () => {
     const dupes = await q(sql`
       SELECT s.employee_id::text, COUNT(*)::int AS n FROM payroll.payroll_slips s
         JOIN payroll.payroll_runs r ON r.id = s.run_id
-       WHERE r.month = '2027-02' AND r.run_type = 'regular' AND r.status NOT IN ('failed', 'cancelled')
+       WHERE r.month = ${RACE_MONTH} AND r.run_type = 'regular' AND r.status NOT IN ('failed', 'cancelled')
        GROUP BY s.employee_id HAVING COUNT(*) > 1`);
     expect(dupes).toEqual([]);
-    const ok = await q(sql`SELECT 1 FROM payroll.payroll_runs WHERE month = '2027-02' AND status NOT IN ('failed','cancelled') AND run_type = 'regular'`);
+    const ok = await q(sql`SELECT 1 FROM payroll.payroll_runs WHERE month = ${RACE_MONTH} AND status NOT IN ('failed','cancelled') AND run_type = 'regular'`);
     expect(ok.length).toBeGreaterThanOrEqual(1);
   }, 120_000);
 
@@ -694,10 +710,10 @@ describe("unassigned report and inactive groups", () => {
 describe("pay-group run creation vs deactivation", () => {
   it("a group deactivated before its run row is written is refused (409), not run", async () => {
     const GH = await createGroup(`Racy ${SUFFIX}`);
-    expect((await assign(GH, E7, "2028-02-01")).statusCode).toBe(202);
+    expect((await assign(GH, E7, `${INACTIVE_MONTH}-01`)).statusCode).toBe(202);
     await until(() => assignments(E7.id), (r) => r.some((x) => x.pay_group_id === GH));
     await asTenant((tx) => tx.execute(sql`UPDATE payroll.pay_groups SET status = 'archived' WHERE id = ${GH}::uuid`));
-    const res = await post("/v1/payroll/runs", { runNo: `R-RACY-${SUFFIX}`, month: "2028-02", structureId: STRUCTURE, payGroupId: GH });
+    const res = await post("/v1/payroll/runs", { runNo: `R-RACY-${SUFFIX}`, month: INACTIVE_MONTH, structureId: STRUCTURE, payGroupId: GH });
     expect(res.statusCode).toBe(409);
     expect(body(res).code).toBe("PAY_GROUP_INACTIVE");
   });

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { PageHeader, RefreshErrorState } from "../../../../../../_components/ds";
+import { PageHeader, RefreshErrorState, EmptyState } from "../../../../../../_components/ds";
+import { payComponentsLoadState } from "./payComponentsPageState";
 import { PermissionDenied } from "../../../../../../_components/PermissionDenied";
 import { fetchJson } from "@/app/_data/apiClient";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
@@ -33,12 +34,21 @@ export default async function StructureComponentsPage({ params }: { params: Prom
     },
   });
   if (res.source === "error" || !res.data) {
-    // 404 (flag off, or no such structure) is indistinguishable from an outage here; the flag-off case must not look broken.
-    if (res.source !== "error") notFound();
+    // The flag-off case must not look broken. The API answers 404 PAY_COMPONENTS_DISABLED
+    // while S8_PAY_COMPONENTS_ENABLED is off, which fetchJson surfaces as source:"error"
+    // (status 404, errorCode PAY_COMPONENTS_DISABLED) -- so the old `if (res.source !== "error")`
+    // notFound() branch never fired and every flag-off / missing-structure case fell through to a
+    // generic load error. payComponentsLoadState tells the three apart.
+    const loadState = payComponentsLoadState(res);
+    if (loadState === "not-found") notFound();
     return (
       <div className="page-main wrap">
         <PageHeader title={t("title")} subtitle={t("subtitle")} back="/hr/payroll/structures" backLabel={t("backLabel")} />
-        <RefreshErrorState error={toHumanError("load", { area: "pay components" })} backHref="/hr/payroll/structures" />
+        {loadState === "feature-off" ? (
+          <EmptyState icon="\ud83d\udd12" title={t("featureOffTitle")} message={t("featureOffMessage")} />
+        ) : (
+          <RefreshErrorState error={toHumanError("load", { area: "pay components" })} backHref="/hr/payroll/structures" />
+        )}
       </div>
     );
   }
