@@ -4,6 +4,7 @@ import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS, CONSUMED_EVENTS } from "../../topics.js";
 import * as auditRepo from "../audit/repo.js";
+import { resolveAuditParaNo } from "./audit-para.js";
 import * as pfmsRepo from "../pfms/repo.js";
 import { checkBatchSendable } from "../pfms/consumer.js";
 import { isProductionDeployment } from "../pfms/dsc-client.js";
@@ -347,13 +348,13 @@ export function registerIntegrationConsumers(queue: Queue): void {
    */
   queue.subscribe(CONSUMED_EVENTS.auditParaPendingRecovery, async (msg) => {
     const p = msg.payload as {
-      paraId: string; deptRef: string; amountInvolvedMinor: number | string;
+      paraId: string; paraNo?: string; deptRef: string; amountInvolvedMinor: number | string;
     };
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const inserted = await auditRepo.insertAuditParaIfAbsent(tx, {
         id: randomUUID(), tenantId: msg.tenantId,
-        paraNo: `AUDIT-${p.paraId}`,
+        paraNo: resolveAuditParaNo(p),
         source: "internal", dept: p.deptRef,
         moneyValueMinor: BigInt(p.amountInvolvedMinor),
         currency: "INR", status: "open",

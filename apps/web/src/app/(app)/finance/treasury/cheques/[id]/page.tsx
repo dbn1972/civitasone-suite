@@ -1,5 +1,6 @@
 import { PageHeader, StatGrid, StatCard, StatusPill, Card, EmptyState, LoadErrorState } from "@/app/_components/ds";
-import { getFinanceActorNames, getFinanceChequeById } from "@/app/_data/loaders";
+import { getFinanceChequeById } from "@/app/_data/loaders";
+import { resolveActorLabels } from "@/lib/finance/actorLabels";
 import { RevealableValue } from "@/app/_components/ds/RevealableValue";
 import { formatMoney, formatIndianDate } from "@/lib/formatters";
 import { getSessionRoles } from "@/lib/auth/roleGuard";
@@ -54,7 +55,7 @@ export default async function ChequeDetailPage(props: { params: Promise<{ id: st
   }
 
   const roles = getSessionRoles();
-  const names = await getFinanceActorNames([
+  const names = await resolveActorLabels([
     cheque.issuedBy, cheque.presentedBy, cheque.clearedBy, cheque.bouncedBy, cheque.cancelledBy, cheque.lastRepresentedBy, cheque.staledBy,
   ]);
   const timeline = buildChequeTimeline(cheque, names);

@@ -1,3 +1,4 @@
+export { formatDepositReference } from "./depositReference";
 import { fetchJson, type LoaderResult } from "@/app/_data/apiClient";
 
 /**
@@ -33,6 +34,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : typeof v === "number" || typeof v === "bigint" ? String(v) : d);
 const strOrNull = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+
 
 /** Maps the `{ data: deposit }` payload; null when it is not a deposit (so a bad payload is an error, not an empty page). */
 export function mapDepositDetail(payload: unknown): DepositDetail | null {

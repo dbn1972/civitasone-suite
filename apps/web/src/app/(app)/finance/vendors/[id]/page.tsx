@@ -1,7 +1,8 @@
 import { PageHeader, StatGrid, StatCard, StatusPill, Card, DataTable, EmptyState, LoadErrorState } from "@/app/_components/ds";
 import { RevealableValue } from "@/app/_components/ds/RevealableValue";
 import { maskAccount, maskPan } from "@/app/_components/ds/Masked";
-import { getFinanceActorNames, getFinanceVendorById } from "@/app/_data/loaders";
+import { getFinanceVendorById } from "@/app/_data/loaders";
+import { resolveActorLabels } from "@/lib/finance/actorLabels";
 import { formatIndianDate, formatMoney } from "@/lib/formatters";
 import { bankLine, billTotals, minorOf } from "./vendorBills";
 import { VendorStatusAction } from "../VendorStatusAction";
@@ -110,7 +111,7 @@ export default async function VendorDetailPage(props: { params: Promise<{ id: st
   const createdBy = typeof v.createdBy === "string" ? v.createdBy : null;
   const approvedBy = typeof v.approvedBy === "string" ? v.approvedBy : null;
   const pendingRaw = v.pendingBankChange && typeof v.pendingBankChange === "object" ? (v.pendingBankChange as Record<string, string>) : null;
-  const names = await getFinanceActorNames([createdBy, approvedBy, pendingRaw?.proposedBy]);
+  const names = await resolveActorLabels([createdBy, approvedBy, pendingRaw?.proposedBy]);
   const canReveal = canWrite(roles, VENDOR_PII_REVEAL_ROLES);
   const isPending = status.toLowerCase() === "pending";
   const isDecided = status.toLowerCase() === "active" || status.toLowerCase() === "inactive";

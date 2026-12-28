@@ -169,7 +169,7 @@ export function registerParaConsumers(queue: Queue): void {
       await enqueue(tx, {
         topic: EVENTS.paraPendingRecovery, eventType: EVENTS.paraPendingRecovery,
         tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-        payload: { paraId: p.paraId, deptRef: para.deptRef, amountInvolvedMinor: (para.amountInvolvedMinor ?? 0n).toString() },
+        payload: { paraId: p.paraId, paraNo: para.paraNo, deptRef: para.deptRef, amountInvolvedMinor: (para.amountInvolvedMinor ?? 0n).toString() },
       });
       await audit(tx, msg, "pending_recovery", "para", p.paraId);
     });

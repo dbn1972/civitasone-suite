@@ -13,6 +13,8 @@ vi.mock("@/lib/sync/resource", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const sessionRoles = vi.fn<() => string[]>(() => ["finance_officer"]);
 vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => sessionRoles() }));
+const actorLabelsMock = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<Record<string, string>> => ({})));
+vi.mock("@/lib/finance/actorLabels", () => ({ resolveActorLabels: (...a: unknown[]) => actorLabelsMock(...a) }));
 
 import SanctionsPage from "./page";
 
@@ -23,7 +25,7 @@ const okSummary = (over: Partial<{ total: number; active: number; pending: numbe
 const errSummary = () => ({ data: { total: 0, active: 0, pending: 0, approved: 0, approvedMinor: "0" }, source: "error" as const, status: 500 });
 
 describe("SanctionsPage (GAP-FINANCE-BUDGET-SANCTIONS-01/-02)", () => {
-  beforeEach(() => { getSanctions.mockReset(); getSanctionsSummary.mockReset().mockResolvedValue(okSummary()); });
+  beforeEach(() => { getSanctions.mockReset(); getSanctionsSummary.mockReset().mockResolvedValue(okSummary()); actorLabelsMock.mockReset().mockResolvedValue({}); });
 
   it("failed summary: — cards + retry state, no ₹0.00 or zero counts", async () => {
     getSanctions.mockResolvedValue({ data: [], source: "error", status: 500 });
@@ -45,6 +47,21 @@ describe("SanctionsPage (GAP-FINANCE-BUDGET-SANCTIONS-01/-02)", () => {
     getSanctions.mockResolvedValue({ data: [], source: "api" });
     render(await SanctionsPage());
     expect(screen.getByRole("link", { name: "+ New Sanction" })).toHaveAttribute("href", "/finance/budget/sanctions/new");
+  });
+
+  // Defect: the register showed "Unknown officer" on every row (server-side identity fallback)
+  // while the detail page resolved the name. The register now resolves the maker id web-side
+  // (like the detail page); an unresolved id reads "Name not available", never a uuid.
+  it("resolves the maker id to a real name on the register, never 'Unknown officer'", async () => {
+    actorLabelsMock.mockResolvedValue({ "11111111-1111-4111-8111-111111111111": "Asha Rao, Accounts Officer" });
+    getSanctions.mockResolvedValue({ data: [{
+      id: "s1", sanctionNo: "W7-SAN-2026-0012", subject: "Laptops", amount: "14445763",
+      sanctionedBy: "Unknown officer", sanctionedById: "11111111-1111-4111-8111-111111111111",
+      date: "2026-10-28", status: "approved", majorHead: "2059",
+    }], source: "api" });
+    render(await SanctionsPage());
+    expect(screen.getByText("Asha Rao, Accounts Officer")).toBeInTheDocument();
+    expect(screen.queryByText("Unknown officer")).toBeNull();
   });
 });
 

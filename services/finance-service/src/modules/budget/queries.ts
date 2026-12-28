@@ -250,6 +250,10 @@ export async function listSanctionSummaries(tenantId: string, limit: number, off
       // H3: string to avoid 2^53 precision loss on large government sanction amounts.
       amount: row.amountMinor.toString(),
       sanctionedBy: officerNames.get(row.createdBy) ?? UNKNOWN_OFFICER,
+      // UX-R5: ship the maker id so the register can resolve a real name web-side
+      // (like the detail page) instead of trusting this server-side fallback,
+      // which reads "Unknown officer" whenever the identity lookup is unavailable.
+      sanctionedById: row.createdBy,
       date: todayIST(new Date(row.createdAt as unknown as string)),
       status: mapSanctionStatus(row.status),
       majorHead: head?.code ?? row.headId,

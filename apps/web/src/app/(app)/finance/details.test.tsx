@@ -17,6 +17,8 @@ const loaders = vi.hoisted(() => ({
   getFinancePaymentContext: vi.fn(),
 }));
 vi.mock("@/app/_data/loaders", () => loaders);
+const actorLabelsMock = vi.hoisted(() => ({ resolveActorLabels: vi.fn() }));
+vi.mock("@/lib/finance/actorLabels", () => actorLabelsMock);
 vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -41,6 +43,7 @@ describe("detail pages: a failed load is not 'not found' (FAILMASK)", () => {
   beforeEach(() => {
     Object.values(loaders).forEach((m) => m.mockReset());
     loaders.getFinanceActorNames.mockResolvedValue({});
+    actorLabelsMock.resolveActorLabels.mockResolvedValue({});
     loaders.getFinancePaymentContext.mockResolvedValue({ data: { beneficiary: null, bill: null, approvedBy: null, events: [] }, source: "api" });
   });
 
@@ -77,7 +80,7 @@ describe("detail pages: a failed load is not 'not found' (FAILMASK)", () => {
 });
 
 describe("vendor detail masks PAN and account number (GAP-FINANCE-VENDORS-DETAIL-01)", () => {
-  beforeEach(() => { loaders.getFinanceVendorById.mockReset(); loaders.getFinanceActorNames.mockResolvedValue({}); });
+  beforeEach(() => { loaders.getFinanceVendorById.mockReset(); loaders.getFinanceActorNames.mockResolvedValue({}); actorLabelsMock.resolveActorLabels.mockResolvedValue({}); });
   it("never prints the full PAN or bank account", async () => {
     loaders.getFinanceVendorById.mockResolvedValue({
       data: { name: "Acme", pan: "ABCDE1234F", bankAccount: "123456789012", ifsc: "HDFC0001", bankName: "HDFC", status: "active", bills: [] },

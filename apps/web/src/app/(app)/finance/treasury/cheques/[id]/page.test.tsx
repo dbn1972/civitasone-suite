@@ -8,8 +8,8 @@ const getNames = vi.hoisted(() => vi.fn());
 const roles = vi.hoisted(() => ({ current: [] as string[] }));
 vi.mock("@/app/_data/loaders", () => ({
   getFinanceChequeById: (...a: unknown[]) => getFinanceChequeById(...a),
-  getFinanceActorNames: (...a: unknown[]) => getNames(...a),
 }));
+vi.mock("@/lib/finance/actorLabels", () => ({ resolveActorLabels: (...a: unknown[]) => getNames(...a) }));
 vi.mock("@/lib/auth/roleGuard", () => ({ getSessionRoles: () => roles.current }));
 vi.mock("./InstrumentActions", () => ({
   InstrumentActions: (p: { canCancel: boolean; canRepresent: boolean; canStale: boolean }) => (
