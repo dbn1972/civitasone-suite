@@ -1,3 +1,16 @@
+---
+title: "Coverage-Debt Ratchet-Up Backlog"
+doc_type: register
+status: approved
+owner: "Platform Engineering"
+segments: []
+version: 0.1.0
+last_updated: 2026-12-29
+grounded_in:
+  - .github/workflows/ci.yml
+  - docs/ci/flake-baseline.md
+---
+
 # Coverage-debt backlog
 
 On 2026-12-29 the main-push **Coverage Gate** was chronically red. Root cause (measured, not

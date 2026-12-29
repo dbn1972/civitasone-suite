@@ -1,3 +1,18 @@
+---
+title: "CI Flake Baseline — Coverage Gate & E2E (Playwright)"
+doc_type: reference
+status: approved
+owner: "Platform Engineering"
+segments: []
+version: 0.1.0
+last_updated: 2026-12-29
+grounded_in:
+  - .github/workflows/ci.yml
+  - services/trade-service/vitest.config.ts
+  - apps/web/e2e/approvals.spec.ts
+  - apps/web/e2e/global-setup.ts
+---
+
 # CI Flake Baseline — Coverage Gate & E2E (Playwright)
 
 **Base commit:** `ba7acd115ad5` (main tip, 2026-12-28)
