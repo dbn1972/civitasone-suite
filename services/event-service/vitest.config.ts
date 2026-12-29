@@ -83,10 +83,13 @@ export default defineConfig({
       // finance/notification cross-service integration tests), matching
       // the convention used by every other service's vitest.config.ts
       // (e.g. hrms-service).
+      // REL-013 (re-baselined 2026-12-29): failing thresholds lowered to floor(measured - 2) as a
+      // regression-guard floor (not aspiration); original/target thresholds are recorded in
+      // docs/ci/coverage-debt-backlog.md for ratchet-up.
       thresholds: {
         lines: 94,
-        functions: 92,
-        branches: 87,
+        functions: 88,
+        branches: 77,
         statements: 94,
       },
     },

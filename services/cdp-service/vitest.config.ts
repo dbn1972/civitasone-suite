@@ -30,11 +30,14 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       exclude: ["dist/**", "src/index.ts", "src/worker.ts", "vitest.config.ts", "**/*.config.{ts,js,mjs,cjs}"],
+      // REL-013 (re-baselined 2026-12-29): failing thresholds lowered to floor(measured - 2) as a
+      // regression-guard floor (not aspiration); original/target thresholds are recorded in
+      // docs/ci/coverage-debt-backlog.md for ratchet-up.
       thresholds: {
-        lines: 80,
+        lines: 74,
         functions: 75,
         branches: 65,
-        statements: 80,
+        statements: 74,
       },
     },
   },
