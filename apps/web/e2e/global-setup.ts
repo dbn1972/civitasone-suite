@@ -13,6 +13,18 @@ function daysFromToday(n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/**
+ * ISO instant at noon IST, N IST-calendar days from today (IST). The approvals inbox counts
+ * "Raised N days ago" / "Due in N days" in IST calendar days (inboxModel istDay), so seeds for those
+ * are anchored on the IST day, not the runner's UTC date; otherwise a run after ~18:30 UTC is off by one.
+ */
+function istNoonFromToday(n: number): string {
+  const DAY = 86_400_000;
+  const IST = 5.5 * 3_600_000;
+  const istToday = Math.floor((Date.now() + IST) / DAY);
+  return new Date((istToday + n) * DAY + 12 * 3_600_000 - IST).toISOString();
+}
+
 // Fixtures keyed by path (query strings stripped at request time)
 const FIXTURES: Record<string, unknown> = {
   // Audit trail — auditEventsListSchema expects array of auditEventApiSchema objects
@@ -1489,9 +1501,9 @@ FIXTURES['/api/v1/hrms/employees/emp-001'] = FIXTURES['/api/v1/hrms/employees/EM
 
 /** workflow-service GET /v1/workflow/tasks: 17 pending tasks, served 15 at a time (limit/offset). */
 const WORKFLOW_TASKS: Array<Record<string, unknown>> = [
-  { id: 'b2000000-0000-4000-8000-000000000001', name: 'Leave approval - Ravi Kumar', refType: 'leave_app', refId: 'b3000000-0000-4000-8000-000000000001', dueAt: `${daysFromToday(-2)}T00:00:00.000Z` },
-  { id: 'b2000000-0000-4000-8000-000000000002', name: 'Purchase order PO-2026-0042', refType: 'procurement_po', refId: 'b3000000-0000-4000-8000-000000000002', dueAt: `${daysFromToday(3)}T00:00:00.000Z` },
-  { id: 'b2000000-0000-4000-8000-000000000003', name: 'Bill approval - Stationery supply', refType: 'finance_bill', refId: 'b3000000-0000-4000-8000-000000000003', dueAt: `${daysFromToday(5)}T00:00:00.000Z` },
+  { id: 'b2000000-0000-4000-8000-000000000001', name: 'Leave approval - Ravi Kumar', refType: 'leave_app', refId: 'b3000000-0000-4000-8000-000000000001', dueAt: istNoonFromToday(-2) },
+  { id: 'b2000000-0000-4000-8000-000000000002', name: 'Purchase order PO-2026-0042', refType: 'procurement_po', refId: 'b3000000-0000-4000-8000-000000000002', dueAt: istNoonFromToday(3) },
+  { id: 'b2000000-0000-4000-8000-000000000003', name: 'Bill approval - Stationery supply', refType: 'finance_bill', refId: 'b3000000-0000-4000-8000-000000000003', dueAt: istNoonFromToday(5) },
   ...Array.from({ length: 14 }, (_, i) => ({
     id: `b2000000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`,
     name: `Estab file movement ${i + 1}`,
@@ -1511,7 +1523,7 @@ const WORKFLOW_TASKS: Array<Record<string, unknown>> = [
   instanceName: t.name,
   requesterId: null,
   // When the item was raised (the inbox ages rows by this, not by the current step).
-  raisedAt: `${daysFromToday(-3)}T05:00:00.000Z`,
+  raisedAt: istNoonFromToday(-3),
   version: 1,
   ...t,
 }));
@@ -1534,7 +1546,7 @@ const INBOX_SUMMARIES: Array<Record<string, unknown>> = WORKFLOW_TASKS.map((t) =
   fields: t.refType === "leave_app" ? [{ key: "leaveType", value: "Earned Leave" }, { key: "days", value: "3" }] : [],
   maker: { name: "Anita Verma", designation: "Section Officer" },
   stage: { level: 2, of: 3, step: "Deputy Secretary Approval" },
-  raisedAt: `${daysFromToday(-3)}T05:00:00.000Z`,
+  raisedAt: istNoonFromToday(-3),
 }));
 
 /** ai-agent-service GET /v1/ai/chat: { data, meta: { total } }, filtered by ?status= and capped by ?limit=. */
