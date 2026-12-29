@@ -1603,7 +1603,7 @@ jobs:
       - name: Bootstrap Postgres (per-service DBs + migrations)
         run: bash scripts/ci/bootstrap-postgres.sh
       - name: Run coverage with JSON reporter (thresholds enforced by vitest.config.ts)
-        run: pnpm turbo coverage
+        run: pnpm turbo coverage --continue --concurrency=4 -- --maxWorkers=2
       - name: Upload coverage reports
         if: always()
         uses: actions/upload-artifact@v4

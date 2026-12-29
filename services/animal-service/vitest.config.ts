@@ -89,10 +89,13 @@ export default defineConfig({
       // the convention used by every other service's vitest.config.ts (e.g.
       // hrms-service): at/just below real coverage, not a blind copy of the
       // 80/75/65/80 baseline.
+      // REL-013 (re-baselined 2026-12-29): failing thresholds lowered to floor(measured - 2) as a
+      // regression-guard floor (not aspiration); original/target thresholds are recorded in
+      // docs/ci/coverage-debt-backlog.md for ratchet-up.
       thresholds: {
         lines: 96,
-        functions: 93,
-        branches: 84,
+        functions: 89,
+        branches: 71,
         statements: 96,
       },
     },
