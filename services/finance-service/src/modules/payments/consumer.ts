@@ -26,6 +26,7 @@ import { vendorExists } from "../masters/repo.js";
 import * as pfmsRepo from "../pfms/repo.js";
 import { getPeriodStatusTx } from "../period-close/repo.js";
 import * as allocRepo from "../budget/allocation-repo.js";
+import { syncApLedger } from "../subledger/consumer.js";
 import { fyFromDate, nextDocNo } from "../hoa/voucher.js";
 import type { Deduction, PaymentRow } from "./schema.js";
 import { enqueueSpineJournal } from "../gl/spine.js";
@@ -166,7 +167,10 @@ export function registerPaymentsConsumers(queue: Queue): void {
       const ddoToCheck = resolvedDdoCode;
       asRefusal(PfmsValidationError, () => assertValidDdoCode(ddoToCheck));
     }
-    const hasMismatch = !p.poRef || !p.grnRef;
+    // POLICY (pending owner confirmation): a genuinely PO-less bill (contingent / establishment expenditure) bypasses the
+    // 3-way match and goes straight to "pending". Only a PO-based bill with the GRN missing is held for the 3-way match.
+    // Previously `!poRef || !grnRef` parked every non-PO bill on_hold forever (no release route exists).
+    const hasMismatch = !!p.poRef && !p.grnRef;
     // C3: derive the period from the bill's OWN posting/value date, not wall-clock.
     // The bill carries an optional billDate (YYYY-MM-DD); when absent we fall back
     // to today (the create date), mirroring gl/consumer.ts which uses the document date.
@@ -307,14 +311,16 @@ export function registerPaymentsConsumers(queue: Queue): void {
       if (sanction) {
         const ok = await budgetRepo.incrementSanctionUtilisedGuarded(tx, sanction.id, netMinor, msg.actorId);
         if (!ok) {
-          throw new Error(`SANCTION_EXHAUSTED: bill ${netMinor} paise exceeds sanction balance for ${p.sanctionRef}`);
+          // Deterministic refusal -> NonRetryableError so reportBillRefusal emits finance.bill.rejected (a plain Error was
+          // retried to the DLQ and the bill stayed "pending" / 404 forever).
+          throw new NonRetryableError(`SANCTION_EXHAUSTED: bill ${netMinor} paise exceeds sanction balance for ${p.sanctionRef}`);
         }
       }
       if (hasMismatch) {
         await enqueue(tx, {
           topic: EVENTS.billMismatch, eventType: EVENTS.billMismatch,
           tenantId: msg.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
-          payload: { billId: p.id, billNo, reason: "missing po_ref or grn_ref" },
+          payload: { billId: p.id, billNo, reason: "missing grn_ref for the referenced po_ref" },
         });
       }
       await audit(tx, msg, "create", "bill", p.id);
@@ -410,7 +416,9 @@ export function registerPaymentsConsumers(queue: Queue): void {
           grnAmt = grnAmt ?? match.grnAmountMinor;
         }
       }
-      if (poAmt != null && grnAmt != null) {
+      if (!bill.poRef) {
+        // Non-PO bill (see hasMismatch policy note in billCreate): no 3-way match to enforce.
+      } else if (poAmt != null && grnAmt != null) {
         const tol = resolveThreeWayTolerancePct();
         assertThreeWayMatch(bill.poRef, bill.grnRef, {
           poAmountMinor: poAmt, grnAmountMinor: grnAmt, invoiceMinor: bill.grossMinor,
@@ -490,6 +498,10 @@ export function registerPaymentsConsumers(queue: Queue): void {
           sourceKey: `bill:${p.id}`, type: "bill", postingDate: billDate, lines,
           ...(gstMeta ? { extra: gstMeta } : {}),
         });
+        // AP sub-ledger: one open row per passed bill (idempotent), cleared on payment release below.
+        await syncApLedger(tx as unknown as Parameters<typeof syncApLedger>[0], p.tenantId, {
+          event: "billed", billId: p.id, vendorId: bill.vendorId, netMinor: bill.netMinor, billDate,
+        });
         // UAT L2-N6 review: on the ACCRUAL basis a bill drafted from an accepted GRN also clears the GRNI its stock
         // receipt credited (Dr GRNI / Cr this bill head, for the stocked value) -- see gl/grni-clearing.ts. Cash basis
         // (the default): nothing; the bill alone books the expenditure against the budget head.
@@ -531,6 +543,13 @@ export function registerPaymentsConsumers(queue: Queue): void {
         throw err;
       }
       await repo.updateBill(tx, p.id, { status: "rejected", updatedBy: msg.actorId });
+      // Release the commitments billCreate registered (C1 allocation committed_minor, C2 sanction utilised_minor), in this
+      // SAME tx. Double-release is impossible: markProcessed above filters redelivery and assertBillRejectable refuses a
+      // bill that is already rejected (and one that is passed/paid, whose commitment has been settled).
+      const relDate = bill.billDate ?? todayIST(new Date(bill.createdAt));
+      const relAlloc = await allocRepo.findAllocationTx(tx, p.tenantId, bill.headId, fyFromDate(relDate));
+      if (relAlloc) await allocRepo.releaseCommittedGuarded(tx, relAlloc.id, bill.netMinor);
+      if (bill.sanctionRef) await budgetRepo.releaseSanctionUtilisedGuarded(tx, bill.sanctionRef, bill.netMinor, msg.actorId);
       await audit(tx, msg, "reject", "bill", p.id);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "bill", p.id));
@@ -649,6 +668,9 @@ export function registerPaymentsConsumers(queue: Queue): void {
       await enqueueSpineJournal(tx, {
         tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
         sourceKey: `payment:${p.id}`, type: "payment", postingDate: payDate, lines: payLines,
+      });
+      await syncApLedger(tx as unknown as Parameters<typeof syncApLedger>[0], p.tenantId, {
+        event: "paid", billId: p.billId, vendorId: bill.vendorId, netMinor: bill.netMinor, billDate: payDate,
       });
       // P1-2: cash book (IGFRS cash basis) — payment release is cash OUT of bank.
       // Idempotent on (tenant, reference); redelivery is a no-op.

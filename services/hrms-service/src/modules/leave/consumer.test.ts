@@ -894,6 +894,8 @@ describe("leave_request_detail cache invalidation", () => {
     await q.publish(COMMANDS.leaveApprove, makeMsg(COMMANDS.leaveApprove, { id: APP.id, tenantId: TENANT, approvedBy: ACTOR }));
     await settle();
     expect(invalidatedResources()).toContainEqual([TENANT, "leave_request_detail"]);
+    // D1: whole-resource sweep so cached list pages (keyed by limit/offset) are not stale.
+    expect(invalidatedResources()).toContainEqual([TENANT, "leave_apps_emp"]);
     await q.stop();
   });
 
@@ -903,6 +905,8 @@ describe("leave_request_detail cache invalidation", () => {
     await q.publish(COMMANDS.leaveReject, makeMsg(COMMANDS.leaveReject, { id: APP.id, tenantId: TENANT, rejectedBy: ACTOR, reason: "no" }));
     await settle();
     expect(invalidatedResources()).toContainEqual([TENANT, "leave_request_detail"]);
+    // D1: whole-resource sweep so cached list pages (keyed by limit/offset) are not stale.
+    expect(invalidatedResources()).toContainEqual([TENANT, "leave_apps_emp"]);
     await q.stop();
   });
 

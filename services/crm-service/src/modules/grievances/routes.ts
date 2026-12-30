@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { scopedRead } from "../../shared/db.js";
+import { isActiveTenantUser } from "../../shared/identity-client.js";
 import { listQuery, windowOf, listEnvelope } from "../../shared/list-query.js";
 import { maskList, maskRecord, maskPiiQuery, rolesForRead } from "../../shared/pii-reveal.js";
 import { emitWithAudit } from "../../shared/route-audit.js";
@@ -234,6 +235,13 @@ export async function grievanceRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, CRM_ROLES);
     const { id } = idParam.parse(req.params);
     const body = assignBody.parse(req.body);
+    const active = await isActiveTenantUser(ctx.tenantId, body.assignedTo);
+    if (active === undefined) {
+      throw new HttpError(503, "IDENTITY_UNAVAILABLE", "could not verify the officer; try again");
+    }
+    if (!active) {
+      throw new HttpError(422, "INVALID_ASSIGNEE", "assignedTo must be an active user in this tenant");
+    }
     const ifMatch = ifMatchVersion(req);
     const versionF = ifMatch !== undefined ? sql`AND version = ${ifMatch}` : sql``;
 

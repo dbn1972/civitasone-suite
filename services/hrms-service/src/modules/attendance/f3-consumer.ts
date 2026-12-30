@@ -120,6 +120,7 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
     let invalidateRegList = false;
     // Approving a regularisation upserts hrms_attendance, so the cached tenant-wide list is stale too (CLOS3-S5-19).
     let invalidateAttendanceList = false;
+    let empMonthKey: string | null = null;
     try {
       await db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;
@@ -223,6 +224,9 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
             });
             invalidateRegList = true;
             invalidateAttendanceList = true;
+            // getAttendanceByEmpAndMonth reads a per-employee-month key that
+            // the "attendance" resource sweep does not cover; invalidated after commit.
+            empMonthKey = `${updated.employeeId}:${String(updated.date).slice(0, 7)}`;
             break;
           }
           case "attendance_routes__1": {
@@ -374,6 +378,9 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
       }
       if (invalidateAttendanceList) {
         await cache.invalidateResource(p.tenantId, "attendance");
+      }
+      if (empMonthKey) {
+        await cache.invalidate(cache.makeKey(p.tenantId, "attendance_emp_month", empMonthKey));
       }
     } catch (err) {
       log.error({ err, op, messageId: msg.messageId }, "f3RouteWrite failed");

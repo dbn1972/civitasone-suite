@@ -9,6 +9,9 @@ import { submitUcBody, complianceReportBody, idParam } from "./validators.js";
 import * as commands from "./commands.js";
 import * as queries from "./queries.js";
 import * as repo from "./repo.js";
+import { assertUcWithinDisbursed } from "./domain.js";
+import * as disbursementRepo from "../disbursement/repo.js";
+import { db } from "../../shared/db.js";
 
 const GRANT_ROLES  = ["grant_officer", "grant_admin", "super_admin", "finance_officer"];
 const READER_ROLES = [...GRANT_ROLES, "audit_officer"];
@@ -19,6 +22,10 @@ export async function utilisationRoutes(app: FastifyInstance): Promise<void> {
     requireRole(ctx, GRANT_ROLES);
     const { id: applicationId } = idParam.parse(req.params);
     const body = submitUcBody.parse(req.body);
+    // Synchronous pre-check: the consumer rejects an over-utilised UC asynchronously (no row, no caller feedback).
+    const disbursed = await disbursementRepo.sumDisbursedForApplication(db, applicationId, ctx.tenantId);
+    const over = assertUcWithinDisbursed(disbursed, BigInt(body.utilisedMinor));
+    if (over) throw new HttpError(422, over.code, over.message);
     return sendAccepted(reply, acceptedResponseSchema, await commands.submitUc(ctx, applicationId, body));
   });
 

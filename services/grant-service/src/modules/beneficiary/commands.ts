@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
+import { idempotentId } from "@civitasone/auth";
 import { queue, cache } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { maskAadhaar } from "./domain.js";
@@ -8,7 +9,7 @@ import type { CreateBeneficiaryBody, LinkBankBody, SeedAadhaarBody } from "./val
 export type Accepted = { id: string; status: string; correlationId: string };
 
 export async function createBeneficiary(ctx: RequestContext, body: CreateBeneficiaryBody): Promise<Accepted> {
-  const id = randomUUID();
+  const id = idempotentId(ctx); // same X-Idempotency-Key => same id => exactly-once
   await queue.publish(COMMANDS.beneficiaryCreate, {
     messageId: id, type: COMMANDS.beneficiaryCreate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",

@@ -118,6 +118,20 @@ export async function addCommittedGuarded(tx: Exec, id: string, deltaMinor: bigi
 }
 
 /**
+ * Release a commitment (bill rejected before it was passed): committed_minor -= delta, floored at 0 so a
+ * redelivery or an already-drained row can never drive it negative. Single atomic UPDATE.
+ */
+export async function releaseCommittedGuarded(tx: Exec, id: string, deltaMinor: bigint): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    UPDATE budget.finance_budget_allocation
+       SET committed_minor = GREATEST(committed_minor - ${deltaMinor}, 0), updated_at = now()
+     WHERE id = ${id}
+    RETURNING id
+  `);
+  return (rows as unknown as unknown[]).length > 0;
+}
+
+/**
  * M2: settle a committed appropriation into actual on payment release. Moves
  * `amountMinor` from committed_minor to actual_minor in a single atomic guarded
  * UPDATE — same locking discipline as addCommittedGuarded. The guard
