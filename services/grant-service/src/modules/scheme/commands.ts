@@ -8,7 +8,7 @@ import type { CreateSchemeBody, CreateCriterionBody, UpdateSchemeBody, CloseSche
 export type Accepted = { id: string; status: string; correlationId: string };
 
 export async function createScheme(ctx: RequestContext, body: CreateSchemeBody): Promise<Accepted> {
-  const id = randomUUID();
+  const id = idempotentId(ctx); // same X-Idempotency-Key => same id => consumer markProcessed dedupes (exactly-once)
   await queue.publish(COMMANDS.schemeCreate, {
     messageId: id, type: COMMANDS.schemeCreate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",

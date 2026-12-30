@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { RequestContext } from "@civitasone/types";
 import { idempotentId } from "@civitasone/auth";
 import { queue, cache } from "../../shared/infra.js";
@@ -19,7 +18,7 @@ export async function submitApplication(ctx: RequestContext, schemeId: string, b
   if (!scheme) throw new HttpError(404, "SCHEME_NOT_FOUND", "scheme not found");
   const closed = schemeWindowViolation(scheme, new Date());
   if (closed) throw new HttpError(409, closed.code, closed.message);
-  const id = randomUUID();
+  const id = idempotentId(ctx); // same X-Idempotency-Key => same id => exactly-once
   // grantNo is allocated gaplessly inside the consumer transaction (per-tenant, per-FY counter).
   await queue.publish(COMMANDS.applicationSubmit, {
     messageId: id, type: COMMANDS.applicationSubmit,
