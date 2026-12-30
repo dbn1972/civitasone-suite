@@ -223,6 +223,9 @@ export function registerF3_attendance_Consumers(queue: Queue): void {
             });
             invalidateRegList = true;
             invalidateAttendanceList = true;
+            // getAttendanceByEmpAndMonth reads a per-employee-month key that
+            // the "attendance" resource sweep does not cover.
+            await cache.invalidate(cache.makeKey(p.tenantId, "attendance_emp_month", `${updated.employeeId}:${String(updated.date).slice(0, 7)}`));
             break;
           }
           case "attendance_routes__1": {

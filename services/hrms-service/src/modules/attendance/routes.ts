@@ -186,9 +186,14 @@ async function assertManagerOwnsReport(ctx: RequestContext, ownerEmployeeId: str
  * Unconditional -- a conflict-of-interest guard, not a tenant policy.
  */
 async function assertNotOwnRegularisation(ctx: RequestContext, regularisationId: string): Promise<void> {
-  const rows = await scopedRead((tx) => tx.select({ employeeId: hrmsAttendanceRegularisations.employeeId })
+  const rows = await scopedRead((tx) => tx.select({ employeeId: hrmsAttendanceRegularisations.employeeId, createdBy: hrmsAttendanceRegularisations.createdBy })
     .from(hrmsAttendanceRegularisations)
     .where(and(eq(hrmsAttendanceRegularisations.id, regularisationId), eq(hrmsAttendanceRegularisations.tenantId, ctx.tenantId))).limit(1));
+  // Maker-checker: whoever RAISED the request (e.g. an hr_officer filing on
+  // an employee's behalf) must not decide it either (approve or reject).
+  if (rows[0]?.createdBy && rows[0].createdBy === ctx.actorId) {
+    throw new HttpError(403, "SELF_APPROVAL_FORBIDDEN", "Maker-checker: you cannot decide a regularisation you raised.");
+  }
   const owner = rows[0]?.employeeId;
   if (owner && (await isSelfApproval(ctx, owner))) {
     throw new HttpError(403, "SELF_APPROVAL_FORBIDDEN", "you cannot decide your own regularisation request");

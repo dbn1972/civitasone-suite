@@ -454,7 +454,7 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
       throw err;
     }
     await cache.invalidate(cache.makeKey(msg.tenantId, "leave_app", p.id));
-    if (employeeId) await cache.invalidate(cache.makeKey(msg.tenantId, "leave_apps_emp", employeeId));
+    await cache.invalidateResource(msg.tenantId, "leave_apps_emp");
     // Resource-wide: page keys include limit/offset/scope.
     await cache.invalidateResource(msg.tenantId, "leave_request_detail");
   });
@@ -494,7 +494,7 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
       await closeWorkflowForRef(tx, msg, "leave_app", p.id, "reject", p.reason);
     });
     await cache.invalidate(cache.makeKey(msg.tenantId, "leave_app", p.id));
-    if (employeeId) await cache.invalidate(cache.makeKey(msg.tenantId, "leave_apps_emp", employeeId));
+    await cache.invalidateResource(msg.tenantId, "leave_apps_emp");
     await cache.invalidateResource(msg.tenantId, "leave_request_detail");
   });
 
