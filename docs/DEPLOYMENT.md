@@ -1,9 +1,10 @@
 ---
 doc_type: guide
-status: draft
+status: approved
 owner: Platform/SRE
 version: 0.2.1
-last_updated: 2026-12-02
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - docs/DEPLOYMENT.md (v0.1.0)
   - docs/design/CLOUD-ARCH.md
