@@ -9,6 +9,7 @@ overrides:
   postcss: ^8.5.18
   nanoid: ^3.3.18
   nodemailer: ^10.0.6
+  node-forge: ^1.7.0
   svgo: ^4.1.0
   htmlnano>svgo: ^4.1.0
   brace-expansion@1: ^1.1.18
@@ -656,8 +657,8 @@ importers:
         specifier: ^4.4.0
         version: 4.4.0
       node-forge:
-        specifier: 1.4.1
-        version: 1.4.1
+        specifier: ^1.7.0
+        version: 1.7.0
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
@@ -1732,8 +1733,8 @@ importers:
         specifier: ^5.4.1
         version: 5.11.1
       node-forge:
-        specifier: 1.4.1
-        version: 1.4.1
+        specifier: ^1.7.0
+        version: 1.7.0
       pino:
         specifier: ^8.21.0
         version: 8.21.0
@@ -4242,8 +4243,8 @@ importers:
         specifier: ^5.4.1
         version: 5.11.1
       node-forge:
-        specifier: 1.4.1
-        version: 1.4.1
+        specifier: ^1.7.0
+        version: 1.7.0
       openpgp:
         specifier: ^6.3.2
         version: 6.3.2
@@ -6514,11 +6515,11 @@ packages:
 
   '@esbuild-kit/core-utils@3.3.2':
     resolution: {integrity: sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ==}
-    deprecated: 'Merged into tsx: https://tsx.hirok.io'
+    deprecated: 'Merged into tsx: https://tsx.is'
 
   '@esbuild-kit/esm-loader@2.6.5':
     resolution: {integrity: sha512-FxEMIkJKnodyA1OaCUoEvbYRkoZlLZ4d/eXFu9Fh8CbBBgP5EmZxrfTRyN0qpXZ4vOvqnE5YdRdcrmUUXuU+dA==}
-    deprecated: 'Merged into tsx: https://tsx.hirok.io'
+    deprecated: 'Merged into tsx: https://tsx.is'
 
   '@esbuild/aix-ppc64@0.19.12':
     resolution: {integrity: sha512-bmoCYyWdEL3wDQIVbcyzRyeKLgk2WtWLTWz1ZIAZF/EGbNOwSA6ew3PftJ1PqMiOOGu0OyFMzG53L0zqIpPeNA==}
@@ -11758,6 +11759,7 @@ packages:
   marked-terminal@7.3.0:
     resolution: {integrity: sha512-t4rBvPsHc57uE/2nJOLmMbZCQ4tgAccAED3ngXQqW6g+TxA488JzJ+FK3lQkzBQOI1mRV/r/Kq+1ZlJ4D0owQw==}
     engines: {node: '>=16.0.0'}
+    deprecated: Contains a bug, please upgrade to 7.3.1
     peerDependencies:
       marked: '>=1 <16'
 
@@ -12112,8 +12114,8 @@ packages:
       encoding:
         optional: true
 
-  node-forge@1.4.1:
-    resolution: {integrity: sha512-w5/MfWaeMrpR/5ba6fZyAUTLSuE6aYz7H/3cYrqwZEmf5eQS3IaaLgJt4MBv7HglGFWmV22K8h4U18RJQmw/ow==}
+  node-forge@1.7.0:
+    resolution: {integrity: sha512-eE8X2Vwr9PRJiSjqY5fNwHJDOd5YWiCYv9x72Ur0NnK5NtqfMdgoKePqTZLgz59fOwdEzM/a/S9IK83AXN08XQ==}
     engines: {node: '>= 6.13.0'}
 
   node-int64@0.4.0:
@@ -12558,6 +12560,7 @@ packages:
 
   po-parser@2.2.0:
     resolution: {integrity: sha512-NdTrKgh0oO7+y+RFX8KKhOB438x/j94UGXEFzl/7pHH0JjWSn42iJ9tgmPksIO6n1JKDHmNDcejPJfKspljB9g==}
+    deprecated: Moved to @eloqnt/po-parser, which continues from 2.2.1 with the same API
 
   possible-typed-array-names@1.1.0:
     resolution: {integrity: sha512-/+5VFTchJDoVj3bhoqi6UeymcD00DAwb1nJwamzPvHEszJ4FpF6SNNbUbOS8yI56qHzdV8eK0qEfOSiodkTdxg==}
@@ -21756,7 +21759,7 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  node-forge@1.4.1: {}
+  node-forge@1.7.0: {}
 
   node-int64@0.4.0: {}
 
