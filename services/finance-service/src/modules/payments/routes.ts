@@ -23,7 +23,7 @@ import { actorsQuery } from "./validators.js";
 import { assertProvisionHttp, attachBudgetWarnings } from "../budget/provision.js";
 import { todayIST } from "../../shared/ist-date.js";
 import { idempotentCreate } from "../../shared/idempotency.js";
-import { findHeadByIdAndTenant, hasChildHeadsTx } from "../budget/repo.js";
+import { findHeadByIdAndTenant, hasChildHeadsTx, findSanctionByIdAndTenant } from "../budget/repo.js";
 import { nonGovtBillHeadRefusal } from "./bill-head.js";
 import { assertValidHoAWithMaster } from "../hoa/domain.js";
 import { HoaError } from "../../shared/hoa.js";
@@ -254,6 +254,15 @@ export async function paymentsRoutes(app: FastifyInstance): Promise<void> {
     const vendor = await mastersRepo.getVendorById(ctx.tenantId, body.vendorId);
     if (vendor && !vendor.isActive) throw new HttpError(409, "VENDOR_INACTIVE", "vendor is deactivated; reactivate it before lodging bills");
     await assertBillHeadUsable(ctx.tenantId, body.headId, billGovt);
+    // D1: a bill that exceeds its referenced sanction's remaining balance is refused up front (422) instead of a 202 the
+    // consumer could only refuse later. The consumer's guarded UPDATE stays authoritative for concurrent races.
+    if (body.sanctionRef) {
+      const sanction = await findSanctionByIdAndTenant(body.sanctionRef, ctx.tenantId);
+      const net = body.grossMinor - body.deductions.reduce((s, d) => s + BigInt(d.amountMinor), 0n);
+      if (sanction && BigInt(sanction.amountMinor) - BigInt(sanction.utilisedMinor) < net) {
+        throw new HttpError(422, "SANCTION_EXHAUSTED", `bill net ${net} paise exceeds the available balance of sanction ${sanction.sanctionNo ?? sanction.id}`);
+      }
+    }
     // UAT b24: an unconfigured DDO used to be a 202 that dead-lettered UNKNOWN_DDO in the worker.
     if (billGovt) await assertBillDdoConfigured(ctx.tenantId, body.ddoCode);
     // UAT T-EDGE TE-09: one bill per X-Idempotency-Key (same body replays, other body 422).

@@ -369,6 +369,17 @@ export async function incrementSanctionUtilisedGuarded(tx: Exec, id: string, net
   return (rows as unknown as unknown[]).length > 0;
 }
 
+/** Release a sanction's utilisation (bill rejected before it was passed): utilised_minor -= net, floored at 0. */
+export async function releaseSanctionUtilisedGuarded(tx: Exec, id: string, netMinor: bigint, updatedBy: string): Promise<boolean> {
+  const rows = await tx.execute(sql`
+    UPDATE budget.finance_sanctions
+       SET utilised_minor = GREATEST(utilised_minor - ${netMinor}, 0), updated_by = ${updatedBy}, updated_at = now()
+     WHERE id = ${id}
+    RETURNING id
+  `);
+  return (rows as unknown as unknown[]).length > 0;
+}
+
 /**
  * DOM-007: atomic, race-safe budget utilisation for GL posting. Mirrors
  * incrementSanctionUtilisedGuarded exactly (same guarded-UPDATE shape) but
