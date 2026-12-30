@@ -1,11 +1,12 @@
 ---
 title: "Stock and Assets"
 doc_type: manual
-status: draft
+status: in-review
 owner: Platform Docs
 segments: []
 version: 1.1.0
-last_updated: 2026-12-01
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - docs/specs/inventory/FRS.md
   - docs/specs/assets/FRS.md
