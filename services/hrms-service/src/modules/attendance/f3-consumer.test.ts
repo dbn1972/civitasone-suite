@@ -17,12 +17,13 @@
  * consumer-driven write goes through a queue wrapped the same way
  * production's queue-service does.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { eq, and, sql } from "drizzle-orm";
 import { MemoryQueue, type Queue, type Handler } from "@civitasone/queue";
 import { runWithTenant, withTenantConsumer } from "@civitasone/db";
 import { db } from "../../shared/db.js";
+import { cache } from "../../shared/infra.js";
 import { hrmsEmployees } from "../employee/schema.js";
 import {
   hrmsAttendance, hrmsAttendanceRegularisations, hrmsOvertimeRequests,
@@ -147,6 +148,7 @@ describe("Bug 2 — attendance regularisation approval actually corrects hrms_at
       const before = await getAttendance(tenantId, employeeId, date);
       expect(before?.status).toBe("absent");
 
+      const invalidateSpy = vi.spyOn(cache, "invalidate");
       const q = await buildQueue();
       await q.publish(COMMANDS.f3RouteWrite, {
         messageId: randomUUID(), type: COMMANDS.f3RouteWrite,
@@ -161,6 +163,9 @@ describe("Bug 2 — attendance regularisation approval actually corrects hrms_at
 
       const after = await getAttendance(tenantId, employeeId, date);
       expect(after?.status).toBe("present");
+      // D1: the per-employee-month read key is invalidated after commit.
+      expect(invalidateSpy).toHaveBeenCalledWith(cache.makeKey(tenantId, "attendance_emp_month", `${employeeId}:${date.slice(0, 7)}`));
+      invalidateSpy.mockRestore();
       // Note: upsertAttendance's ON CONFLICT DO UPDATE set list (attendance/
       // repo.ts, pre-existing/unchanged here) only touches status/inTime/
       // outTime/lateMins/updatedAt — not source — so correcting an EXISTING
