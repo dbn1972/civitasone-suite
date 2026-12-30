@@ -1,11 +1,12 @@
 ---
 title: "CivitasOne Administrator Guide: Setting Up and Running Your Office"
 doc_type: manual
-status: draft
+status: in-review
 owner: Platform Docs
 segments: [govt_dept, psu, section8, msme, education]
 version: 0.1.0
-last_updated: 2026-12-01
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - docs/specs/admin/FRS.md
   - docs/specs/tenant/FRS.md

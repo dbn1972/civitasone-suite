@@ -1,11 +1,12 @@
 ---
 title: "CivitasOne Training Curriculum"
 doc_type: tutorial
-status: draft
+status: in-review
 owner: Platform Docs
 segments: []
 version: 1.0.0
-last_updated: 2026-12-01
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - docs/user-manual/00-INDEX.md
   - docs/user-manual/01-GETTING-STARTED.md through 19-MUNICIPAL-REVENUE-REFUNDS.md
