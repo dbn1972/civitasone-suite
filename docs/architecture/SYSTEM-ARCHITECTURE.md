@@ -1,11 +1,12 @@
 ---
 title: "CivitasOne System Architecture (Consolidated SAD)"
 doc_type: architecture
-status: draft
+status: approved
 owner: Architecture
 segments: []
 version: 1.0.0
-last_updated: 2026-12-01
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - docs/design/SAD.md
   - docs/design/HLD.md
