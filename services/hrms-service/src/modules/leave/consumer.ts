@@ -353,7 +353,6 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
 
   queue.subscribe(COMMANDS.leaveApprove, async (msg) => {
     const p = msg.payload as { id: string; tenantId: string; approvedBy: string };
-    let employeeId = "";
     let fromDate = "";
     let toDate = "";
     try {
@@ -362,7 +361,6 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
         const app = await repo.findLeaveAppByIdTx(tx, p.id, p.tenantId);
         if (!app) throw new Error(`leave app ${p.id} not found`);
         assertLeaveAppStatusTransition(app.status, "approved");
-        employeeId = app.employeeId;
         fromDate = app.fromDate;
         toDate = app.toDate;
         // UAT 05-leave D1: re-enforce the balance check at APPROVE time. Apply-time
@@ -461,7 +459,6 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
 
   queue.subscribe(COMMANDS.leaveReject, async (msg) => {
     const p = msg.payload as { id: string; tenantId: string; rejectedBy: string; reason: string };
-    let employeeId = "";
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const app = await repo.findLeaveAppByIdTx(tx, p.id, p.tenantId);
@@ -477,7 +474,6 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
         return;
       }
       assertLeaveAppStatusTransition(app.status, "rejected");
-      employeeId = app.employeeId;
       await repo.updateLeaveApp(tx, p.id, { status: "rejected", rejectionReason: p.reason?.trim() || null, updatedBy: msg.actorId });
       await enqueue(tx, {
         topic: NOTIFICATION_SEND, eventType: NOTIFICATION_SEND,
