@@ -74,6 +74,9 @@ const FORWARD_HEADERS = [
   // grandfathers a leave request queued before its 20-character reason minimum existed. A client can
   // forge it, which only skips that one length check -- never an authz or tenant decision.
   "x-queued-at",
+  // Optimistic concurrency (ETag): without these crm-service's If-Match check silently no-ops via the gateway.
+  "if-match",
+  "if-none-match",
 ] as const;
 
 // Actively strip these from every inbound request before forwarding, regardless of FORWARD_HEADERS.

@@ -12,10 +12,13 @@
  * DB-backed, HTTP round-trip. The grievance routes write directly (non-CQRS), the
  * established pattern on this branch, so no queue drain is needed.
  */
-import { describe, it, expect, afterAll, beforeAll } from "vitest";
+import { describe, it, expect, afterAll, beforeAll, vi } from "vitest";
 import { signToken } from "@civitasone/auth";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
+
+// grievance assign now verifies the assignee with identity-service; stub it as active.
+vi.mock("../src/shared/identity-client.js", () => ({ isActiveTenantUser: vi.fn(async () => true) }));
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
 const TENANT = "aaaaaaaa-1111-4000-8000-0000000f3002";
