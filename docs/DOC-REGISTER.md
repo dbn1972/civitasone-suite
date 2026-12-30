@@ -3,8 +3,9 @@ doc_type: register
 title: Documentation Register & Gap Report
 status: draft
 owner: Platform Docs
-version: 0.3.2
-last_updated: 2026-12-01
+version: 0.3.3
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - "ls docs/ (top-level, ~75 entries)"
   - "for d in product compliance architecture api runbooks operations reference design qa audits gap-closure gap-ledger standards; ls docs/$d"
@@ -15,6 +16,36 @@ grounded_in:
 ---
 
 # Documentation Register & Gap Report
+
+## v0.3.3 refresh to signed build `ba7acd11` (2026-12-30) — supersedes blocks below on conflict
+
+This version reconciles the deliverable doc set against the UAT-signed build **`ba7acd11`** (full `ba7acd115ad521549b298d7c71f21b725569d412`, 2026-12-28). Where this block conflicts with any block or table row below, **this block wins**. Grounded in a worktree of `origin/main` @ `f73da12ac` and in repo source (`services/*`, `ecosystem.config.js`, `docs/api/openapi.yaml`).
+
+### Authoritative fleet counts (re-derived from source, 2026-12-30)
+- **68** directory entries under `services/` (includes `adapters`, which has no `package.json` — a shared container dir).
+- **67** service directories carry a `package.json`.
+- **66** DB-backed services = distinct `civitas_*` names in `ecosystem.config.js` (`queue-service` has none).
+- ~**134** PM2 processes in the pilot (66 HTTP + 66 workers + queue + web); 1388 Drizzle tables; 1733 migration files.
+- Both "67 service directories" and "68 service directories" appear in the docs and are each internally honest (different derivations, each stated at use) — not a contradiction.
+
+### RETRACTION — the 2026-12-02 DEPLOYMENT.md gap note below is now STALE
+The note under "Genuinely remaining" saying *"`docs/DEPLOYMENT.md` still carries stale '32 services/databases' counts"* is itself out of date. Verified 2026-12-30: `docs/DEPLOYMENT.md` on `origin/main` already carries accurate counts (67 service dirs / 66 databases / ~134 PM2) plus an explicit fleet-count caveat. That doc-currency follow-up is **CLOSED**.
+
+### This refresh wave (merged to main)
+- **#2848** architecture — `docs/architecture/SYSTEM-ARCHITECTURE.md` re-stamped (`last_updated` 2026-12-30, `build_ref: ba7acd11`), status **draft → approved**. Legacy `docs/ARCHITECTURE.md` / `docs/PLATFORM-ARCHITECTURE.md` (no front-matter, already accurate, already superseded-bannered to SYSTEM-ARCHITECTURE.md) and the ADR set (left untouched; statuses range over Accepted / Accepted-partially-implemented, with ADR-0012 a Proposed target).
+- **#2850** install + deployment — `docs/DEPLOYMENT.md`, `docs/INSTALLATION.md`, `docs/design/INSTALL-GUIDE.md` re-stamped and moved to **approved**; `docs/INSTALLATION-OPERATIONS-GUIDE.md` re-stamped but left **draft** (it is the legacy guide, superseded by canonical `INSTALLATION.md`). All counts verified already-correct (no numbers changed).
+- **#2849** manuals — the 23 `docs/user-manual/` chapters plus `docs/admin-guide/ADMINISTRATOR-GUIDE.md` re-stamped, status **draft → in-review** (NOT approved: these are experiential end-user/admin manuals whose step-by-step accuracy is gated on owner / UAT module sign-off; final approval is owner-gated).
+- **#2847** api — `docs/API-GUIDE.md` stale "33 Fastify microservices" / "full suite is 33 services" corrected to the authoritative counts (66 DB-backed across 67 dirs) + a documented-build line; `docs/api/API-REFERENCE.md` re-stamped and moved to **approved** after correcting stale static-scan coverage numbers (it now states 4221 path keys / 5312 operations across 66 services, no request/response schemas). `docs/api/openapi.yaml` left unchanged (recently regenerated, counts accurate, no-schemas limitation already honestly labelled in its `info.description`).
+
+### Approval-pass outcome (register item 4, partially addressed)
+- **Moved to `approved`** (source-verified technical deliverables, no unresolved core-claim assumptions): SYSTEM-ARCHITECTURE.md, api/API-REFERENCE.md, INSTALLATION.md, design/INSTALL-GUIDE.md, DEPLOYMENT.md. (Each may carry disclosed, clearly-labelled open assumptions about unbuilt AWS target state; those are scoped and non-blocking.)
+- **Moved to `in-review`** (owner/UAT-gated functional accuracy): the 23 user-manual chapters + ADMINISTRATOR-GUIDE.md.
+- **Left `draft`**: INSTALLATION-OPERATIONS-GUIDE.md (legacy). **Left untouched**: the ADR set (mixed Accepted / partially-implemented statuses; ADR-0012 is a Proposed target).
+
+### Still open (owner/engineering-gated)
+- **OpenAPI schema enrichment** (register items 1 & 5): `openapi.yaml` remains path/method/tag-only with no request/response schemas. Enrichment is an engineering task (static zod extraction or spec authoring), deferred; the honest limitation label stays in the file.
+- **Commercial-pack sign-offs & currency caveats** (register item 5): pricing, CERT-In primary source, on-call tooling liveness, shard provisioning — await their named owners.
+- Final owner approval of the user/admin manuals (lift `in-review` → `approved`) pending the UAT sign-off packet.
 
 ## v0.3 reconciliation (2026-12-01) — supersedes stale rows below
 
