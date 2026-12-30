@@ -147,7 +147,7 @@ describe("D3: non-PO bills are not parked on hold", () => {
     await send(q, COMMANDS.billCreate, MAKER, noPo.payload, noPo.billId);
     expect((await bill(noPo.billId))?.status).toBe("pending");
 
-    await send(q, COMMANDS.billApprove, CHECKER, { id: noPo.billId, tenantId: TENANT, expectedStage: "section" }, `${noPo.billId}-a`);
+    await send(q, COMMANDS.billApprove, CHECKER, { id: noPo.billId, tenantId: TENANT, expectedStage: "section" }, noPo.billId);
     const after = await bill(noPo.billId);
     expect(after?.stage).toBe("accounts");
     expect(after?.status).toBe("pending");
