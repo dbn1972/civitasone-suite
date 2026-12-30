@@ -1,11 +1,12 @@
 # CivitasOne Suite — API Guide
 
 CivitasOne Suite is an ERP platform for Indian Government departments, PSUs, Section-8
-companies, cooperatives, and small offices. It is built as **33 Fastify microservices**
+companies, cooperatives, and small offices. It is built as **66 DB-backed Fastify microservices** (67 service directories; the `queue` adapter has no database)
 fronted by a single **API gateway** (port `8080`), with a Next.js 14 web app and a
 Flutter (Android) mobile client as first-class consumers of this same API.
 
 - **Version:** `v0.1.0`
+- **Documented build:** `ba7acd11` (2026-12-30)
 - **License:** AGPL-3.0
 - **API style:** REST + CQRS. Reads return data; writes are asynchronous commands.
 - **Auth:** OAuth 2.0 / OIDC via Keycloak 24 (RS256 bearer JWTs).
@@ -77,7 +78,7 @@ is proxied to the **finance** service (`:3007`) as:
 GET /v1/invoices
 ```
 
-Representative service map (full suite is 33 services):
+Representative service map (full suite is 66 DB-backed services across 67 service directories):
 
 | Service      | Port | Example resources                         |
 |--------------|------|-------------------------------------------|
