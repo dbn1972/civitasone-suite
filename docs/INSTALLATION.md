@@ -1,11 +1,12 @@
 ---
 title: "How to Install CivitasOne"
 doc_type: how-to
-status: draft
+status: approved
 owner: Platform/SRE
 segments: []
 version: 0.1.0
-last_updated: 2026-12-02
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - install.sh
   - infra/docker-compose.prod.yml

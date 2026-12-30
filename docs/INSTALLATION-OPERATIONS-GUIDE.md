@@ -5,7 +5,8 @@ status: draft
 owner: Platform/SRE
 segments: []
 version: 1.0.0
-last_updated: 2026-12-01
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - install.sh
   - docs/design/INSTALL-GUIDE.md

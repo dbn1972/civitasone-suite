@@ -1,11 +1,12 @@
 ---
 title: "CivitasOne — Installation & Deployment Guide"
 doc_type: ops_guide
-status: in-review
+status: approved
 owner: Platform/SRE
 segments: []
 version: 0.1.1
-last_updated: 2026-12-02
+last_updated: 2026-12-30
+build_ref: ba7acd11
 grounded_in:
   - install.sh
   - infra/docker-compose.prod.yml
