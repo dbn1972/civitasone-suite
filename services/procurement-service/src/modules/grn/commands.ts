@@ -8,7 +8,7 @@ import { HttpError } from "../../shared/context.js";
 import { precheckGrnStock } from "../../shared/inventory-client.js";
 import * as repo from "./repo.js";
 import * as poRepo from "../po/repo.js";
-import { canAmendGrn, canInspectGrn, assertDistinctReceiverInspector, assertWithinOpenQty, DomainError, needsReceivingStore, normalizePoItemRef } from "./domain.js";
+import { isPoReceivable, canAmendGrn, canInspectGrn, assertDistinctReceiverInspector, assertWithinOpenQty, DomainError, needsReceivingStore, normalizePoItemRef } from "./domain.js";
 import type { CreateGrnBody, AmendGrnBody, AcceptGrnBody } from "./validators.js";
 
 export type Accepted = { id: string; status: string; correlationId: string };
@@ -33,6 +33,12 @@ export async function createGrn(ctx: RequestContext, input: CreateGrnBody): Prom
   const po = await poRepo.findPoById(poId, ctx.tenantId);
   if (!po || po.tenantId !== ctx.tenantId) {
     throw new HttpError(404, "PO_NOT_FOUND", "referenced purchase order not found");
+  }
+  // A GRN may only be raised against a PO that has cleared approval; receiving
+  // against a draft/pending/rejected/cancelled/closed PO would let a three-way
+  // match complete on a never-approved order.
+  if (!isPoReceivable(po.status)) {
+    throw new HttpError(409, "PO_NOT_APPROVED", `goods cannot be received against a purchase order in status '${po.status}'; it must be approved first`);
   }
   if (po.vendorId && input.vendorId && po.vendorId !== input.vendorId) {
     throw new HttpError(422, "VENDOR_PO_MISMATCH", "GRN vendor does not match the purchase order's vendor");

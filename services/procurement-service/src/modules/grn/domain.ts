@@ -204,3 +204,13 @@ export function inferItemType(itemCode: string, poItemType?: string | null): str
 export function needsReceivingStore(lines: Array<{ itemCode: string; acceptedQty: number; poItemType?: string | null | undefined }>): boolean {
   return lines.some((l) => l.acceptedQty > 0 && inferItemType(l.itemCode, l.poItemType) !== "fixed_asset");
 }
+
+/**
+ * PO statuses (see po/domain.ts PoStatus) in which goods may be received:
+ * approved, dispatched, and gem_placed (a GeM order is placed already-approved).
+ * draft/pending/rejected/cancelled/closed are not receivable.
+ */
+export const RECEIVABLE_PO_STATUSES: readonly string[] = ["approved", "dispatched", "gem_placed"];
+export function isPoReceivable(status: string): boolean {
+  return RECEIVABLE_PO_STATUSES.includes(status);
+}
