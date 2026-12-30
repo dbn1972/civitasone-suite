@@ -6,6 +6,7 @@ import * as allocRepo from "../budget/allocation-repo.js";
 import { fyFromDate } from "../hoa/voucher.js";
 import { enqueueSpineJournal } from "../gl/spine.js";
 import type { JournalLine } from "../gl/schema.js";
+import { syncApLedger } from "../subledger/consumer.js";
 import * as repo from "./repo.js";
 import type { PaymentRow } from "./schema.js";
 import { todayIST } from "../../shared/ist-date.js";
@@ -41,6 +42,9 @@ export async function reversePostedPayment(
 
   // Same payDate / FY derivation as paymentInitiate.
   const payDate = bill.billDate ?? todayIST(new Date(bill.createdAt));
+  await syncApLedger(tx as unknown as Parameters<typeof syncApLedger>[0], ctx.tenantId, {
+    event: "reopened", billId: bill.id, vendorId: bill.vendorId, netMinor: bill.netMinor, billDate: payDate,
+  });
   const amount = BigInt(payment.amountMinor);
 
   // Un-settle actual -> committed, guarded so actual can never go negative.

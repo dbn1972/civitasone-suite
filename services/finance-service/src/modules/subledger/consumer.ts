@@ -43,6 +43,37 @@ export async function syncArLedger(
     WHERE NOT EXISTS (SELECT 1 FROM gl.finance_ar_ledger WHERE tenant_id = ${tenantId}::uuid AND demand_id = ${p.invoiceId}::uuid)`);
 }
 
+/**
+ * AP sub-ledger projection. gl.finance_ap_ledger had no writer, so the AP aging / reconciliation views were always
+ * empty while the AP control account held every passed bill. One row per bill (bill_id), idempotent in either order:
+ *   billed   - the bill passed the final accounts stage: open row at the net (no-op if a row already exists)
+ *   paid     - payment released: paid_minor = amount, balance 0, status 'paid'
+ *   reopened - payment reversed (eOffice rejection): paid 0, balance = amount, status 'open'
+ * Runs in the caller's transaction (same tx as the GL spine journal), under the per-tenant lock the AR side uses.
+ */
+export async function syncApLedger(
+  tx: ExecTx, tenantId: string,
+  p: { event: "billed" | "paid" | "reopened"; billId: string; vendorId: string; netMinor: bigint; billDate: string },
+): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ap-ledger:${tenantId}`}))`);
+  if (p.event === "billed") {
+    await tx.execute(sql`
+      INSERT INTO gl.finance_ap_ledger (tenant_id, vendor_id, bill_id, bill_date, amount_minor, paid_minor, balance_minor, status)
+      SELECT ${tenantId}::uuid, ${p.vendorId}::uuid, ${p.billId}::uuid, ${p.billDate}::date, ${p.netMinor}::bigint, 0, ${p.netMinor}::bigint, 'open'
+      WHERE NOT EXISTS (SELECT 1 FROM gl.finance_ap_ledger WHERE tenant_id = ${tenantId}::uuid AND bill_id = ${p.billId}::uuid)`);
+    return;
+  }
+  if (p.event === "paid") {
+    await tx.execute(sql`
+      UPDATE gl.finance_ap_ledger SET paid_minor = amount_minor, balance_minor = 0, status = 'paid'
+      WHERE tenant_id = ${tenantId}::uuid AND bill_id = ${p.billId}::uuid AND status <> 'paid'`);
+    return;
+  }
+  await tx.execute(sql`
+    UPDATE gl.finance_ap_ledger SET paid_minor = 0, balance_minor = amount_minor, status = 'open'
+    WHERE tenant_id = ${tenantId}::uuid AND bill_id = ${p.billId}::uuid AND status = 'paid'`);
+}
+
 export function registerSubledgerConsumers(queue: Queue): void {
   queue.subscribe("finance.subledger.refresh", async (msg) => {
     const p = msg.payload as { tenantId: string; side?: "ap" | "ar" };
