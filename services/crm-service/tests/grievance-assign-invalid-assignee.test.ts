@@ -34,7 +34,7 @@ beforeEach(() => vi.mocked(isActiveTenantUser).mockReset());
 async function create(app: Awaited<ReturnType<typeof buildApp>>): Promise<string> {
   const res = await app.inject({
     method: "POST", url: "/v1/crm/grievances", headers: headers(),
-    payload: { subject: "Streetlight out", description: "Lamp 14 dark for a week", channel: "WEB", citizenName: "Asha Rao" },
+    payload: { subject: "Streetlight out", description: "Lamp 14 dark for a week", category: "Street Lighting", citizenName: "Asha Rao" },
   });
   expect(res.statusCode).toBe(201);
   return res.json().data.id as string;
