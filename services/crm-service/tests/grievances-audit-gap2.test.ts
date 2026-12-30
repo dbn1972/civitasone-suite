@@ -15,10 +15,13 @@
  * DB-backed HTTP round-trip.
  */
 import { randomUUID } from "node:crypto";
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, vi } from "vitest";
 import { signToken } from "@civitasone/auth";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
+
+// grievance assign now verifies the assignee with identity-service; stub it as active.
+vi.mock("../src/shared/identity-client.js", () => ({ isActiveTenantUser: vi.fn(async () => true) }));
 
 const SECRET = process.env.JWT_SECRET ?? "test_secret_for_civitasone_32chr";
 const TENANT = randomUUID();
