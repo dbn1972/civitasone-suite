@@ -96,7 +96,15 @@ describe("expiry sweeper (cross-tenant, RLS-safe)", () => {
   it("publishes one contract.expiry.check per active contract on a milestone day, across tenants", async () => {
     const { queue, published } = recorder();
     await runExpirySweep(queue);
-    const checks = published.filter((p) => p.topic === COMMANDS.contractExpiryCheck);
+    // Filter to this file's own contractIds: the sweep is cross-tenant
+    // (BYPASSRLS), so on a shared DB it also sees other test files' fixtures
+    // (e.g. contract-expiry-summary.test.ts seeds milestone-dated active rows).
+    // The exact equality below, over own ids only, still enforces that
+    // EXP-B29 (day+29), EXP-D30 (draft) and EXP-EXP (expired) are absent.
+    const ownIds = new Set<string>(Object.values(ids));
+    const checks = published.filter(
+      (p) => p.topic === COMMANDS.contractExpiryCheck && ownIds.has(p.msg.payload.contractId as string),
+    );
     const byContract = new Map(checks.map((p) => [p.msg.payload.contractId as string, p]));
     expect([...byContract.keys()].sort()).toEqual([ids.a30, ids.c7, ids.other30].sort());
     expect(byContract.get(ids.a30)!.msg.tenantId).toBe(T1);
@@ -108,8 +116,13 @@ describe("expiry sweeper (cross-tenant, RLS-safe)", () => {
   it("is idempotent: the messageId is deterministic per contract+expiry+milestone", async () => {
     const r1 = recorder(); const r2 = recorder();
     await runExpirySweep(r1.queue); await runExpirySweep(r2.queue);
-    const a = r1.published.map((p) => p.msg.messageId).sort();
-    const b = r2.published.map((p) => p.msg.messageId).sort();
+    // Own ids only: other test files' fixtures may appear/disappear between the two sweeps.
+    const ownIds = new Set<string>(Object.values(ids));
+    const own = (r: { published: Published[] }) => r.published
+      .filter((p) => ownIds.has(p.msg.payload.contractId as string))
+      .map((p) => p.msg.messageId).sort();
+    const a = own(r1);
+    const b = own(r2);
     expect(a).toEqual(b);
     expect(a).toContain(expiryMessageId(ids.a30, day(30), 30));
   });
