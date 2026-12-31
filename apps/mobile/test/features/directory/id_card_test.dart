@@ -32,7 +32,11 @@ void main() {
       },
       'cardId': 'card-001',
       'issuedAt': '2024-01-01T00:00:00.000Z',
-      'validUntil': '2026-12-31T00:00:00.000Z',
+      // Anchor to now so the "valid card" fixture never silently expires on a
+      // real-date CI run (was a hard-coded 2026-12-31, which went EXPIRED on
+      // that date and failed the VALID-badge test).
+      'validUntil':
+          DateTime.now().toUtc().add(const Duration(days: 365)).toIso8601String(),
       'qrPayload': 'signed-jwt-token',
     },
   };

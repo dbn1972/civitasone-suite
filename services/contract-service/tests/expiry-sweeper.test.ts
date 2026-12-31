@@ -13,7 +13,7 @@ import { eq, and } from "drizzle-orm";
 import { MemoryQueue } from "@civitasone/queue";
 import type { Queue, Handler } from "@civitasone/queue";
 import { runWithTenant, withTenantConsumer } from "@civitasone/db";
-import { db } from "../src/shared/db.js";
+import { db, sqlClient } from "../src/shared/db.js";
 import { contractContracts } from "../src/modules/contracts/schema.js";
 import { outboxMessages, processed } from "../src/shared/outbox.js";
 import { COMMANDS, EVENTS } from "../src/topics.js";
@@ -26,8 +26,15 @@ const T1 = "e1e1e1e1-4242-4000-8000-000000000001";
 const T2 = "e2e2e2e2-4242-4000-8000-000000000002";
 const ACTOR = "00000000-4242-4000-8000-0000000000aa";
 
+// Anchor "today" to the DB's CURRENT_DATE - the same reference
+// contracts.sweep_expiring_contracts() uses for days_remaining (expiry -
+// CURRENT_DATE). Computing offsets from JS new Date() (UTC) drifts by a day
+// whenever the DB session's date differs from UTC (timezone, or a run across a
+// date boundary), landing a non-milestone seed on a milestone - a date-relative
+// flake that fires on year-end dates like Dec 31.
+let TODAY = new Date(); // replaced in beforeAll with the DB's CURRENT_DATE
 const day = (offset: number): string => {
-  const d = new Date();
+  const d = new Date(TODAY);
   d.setUTCDate(d.getUTCDate() + offset);
   return d.toISOString().slice(0, 10);
 };
@@ -69,6 +76,8 @@ function recorder(): { queue: Queue; published: Published[] } {
 const settle = () => drainAllQueues();
 
 beforeAll(async () => {
+  const [{ today }] = await sqlClient<{ today: string }[]>`select to_char(CURRENT_DATE, 'YYYY-MM-DD') as today`;
+  TODAY = new Date(`${today}T00:00:00Z`);
   await wipe();
   await seed(T1, ids.a30, "EXP-A30", day(30), "active");
   await seed(T1, ids.b29, "EXP-B29", day(29), "active");
@@ -87,7 +96,15 @@ describe("expiry sweeper (cross-tenant, RLS-safe)", () => {
   it("publishes one contract.expiry.check per active contract on a milestone day, across tenants", async () => {
     const { queue, published } = recorder();
     await runExpirySweep(queue);
-    const checks = published.filter((p) => p.topic === COMMANDS.contractExpiryCheck);
+    // Filter to this file's own contractIds: the sweep is cross-tenant
+    // (BYPASSRLS), so on a shared DB it also sees other test files' fixtures
+    // (e.g. contract-expiry-summary.test.ts seeds milestone-dated active rows).
+    // The exact equality below, over own ids only, still enforces that
+    // EXP-B29 (day+29), EXP-D30 (draft) and EXP-EXP (expired) are absent.
+    const ownIds = new Set<string>(Object.values(ids));
+    const checks = published.filter(
+      (p) => p.topic === COMMANDS.contractExpiryCheck && ownIds.has(p.msg.payload.contractId as string),
+    );
     const byContract = new Map(checks.map((p) => [p.msg.payload.contractId as string, p]));
     expect([...byContract.keys()].sort()).toEqual([ids.a30, ids.c7, ids.other30].sort());
     expect(byContract.get(ids.a30)!.msg.tenantId).toBe(T1);
@@ -99,8 +116,13 @@ describe("expiry sweeper (cross-tenant, RLS-safe)", () => {
   it("is idempotent: the messageId is deterministic per contract+expiry+milestone", async () => {
     const r1 = recorder(); const r2 = recorder();
     await runExpirySweep(r1.queue); await runExpirySweep(r2.queue);
-    const a = r1.published.map((p) => p.msg.messageId).sort();
-    const b = r2.published.map((p) => p.msg.messageId).sort();
+    // Own ids only: other test files' fixtures may appear/disappear between the two sweeps.
+    const ownIds = new Set<string>(Object.values(ids));
+    const own = (r: { published: Published[] }) => r.published
+      .filter((p) => ownIds.has(p.msg.payload.contractId as string))
+      .map((p) => p.msg.messageId).sort();
+    const a = own(r1);
+    const b = own(r2);
     expect(a).toEqual(b);
     expect(a).toContain(expiryMessageId(ids.a30, day(30), 30));
   });
