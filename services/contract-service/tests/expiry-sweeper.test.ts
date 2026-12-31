@@ -13,7 +13,7 @@ import { eq, and } from "drizzle-orm";
 import { MemoryQueue } from "@civitasone/queue";
 import type { Queue, Handler } from "@civitasone/queue";
 import { runWithTenant, withTenantConsumer } from "@civitasone/db";
-import { db } from "../src/shared/db.js";
+import { db, sqlClient } from "../src/shared/db.js";
 import { contractContracts } from "../src/modules/contracts/schema.js";
 import { outboxMessages, processed } from "../src/shared/outbox.js";
 import { COMMANDS, EVENTS } from "../src/topics.js";
@@ -26,8 +26,15 @@ const T1 = "e1e1e1e1-4242-4000-8000-000000000001";
 const T2 = "e2e2e2e2-4242-4000-8000-000000000002";
 const ACTOR = "00000000-4242-4000-8000-0000000000aa";
 
+// Anchor "today" to the DB's CURRENT_DATE - the same reference
+// contracts.sweep_expiring_contracts() uses for days_remaining (expiry -
+// CURRENT_DATE). Computing offsets from JS new Date() (UTC) drifts by a day
+// whenever the DB session's date differs from UTC (timezone, or a run across a
+// date boundary), landing a non-milestone seed on a milestone - a date-relative
+// flake that fires on year-end dates like Dec 31.
+let TODAY = new Date(); // replaced in beforeAll with the DB's CURRENT_DATE
 const day = (offset: number): string => {
-  const d = new Date();
+  const d = new Date(TODAY);
   d.setUTCDate(d.getUTCDate() + offset);
   return d.toISOString().slice(0, 10);
 };
@@ -69,6 +76,8 @@ function recorder(): { queue: Queue; published: Published[] } {
 const settle = () => drainAllQueues();
 
 beforeAll(async () => {
+  const [{ today }] = await sqlClient<{ today: string }[]>`select to_char(CURRENT_DATE, 'YYYY-MM-DD') as today`;
+  TODAY = new Date(`${today}T00:00:00Z`);
   await wipe();
   await seed(T1, ids.a30, "EXP-A30", day(30), "active");
   await seed(T1, ids.b29, "EXP-B29", day(29), "active");
