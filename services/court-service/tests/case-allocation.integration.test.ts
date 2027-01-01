@@ -289,6 +289,74 @@ describe("conflict-of-interest rule", () => {
   });
 });
 
+describe("hard blocks: casing, server-sourced parties, case row wins, provenance", () => {
+  it("an UPPERCASE conflicted officer in the candidate list is still excluded; uppercase duplicates are rejected", async () => {
+    const RELATIVE = randomUUID(); const BLOCKED = randomUUID(); const OK = randomUUID();
+    await app.inject({ method: "POST", url: "/v1/court/allocation-conflicts", headers: judge(), payload: { officerId: BLOCKED, subjectKind: "party", subjectRef: RELATIVE, reason: "Brother-in-law of the respondent" } });
+    await drainAllQueues();
+    const caseId = await newCase(T, "RJJP01-CASE-0000001");
+    const res = await allocate(caseId, { method: "workload_balancing", partyIds: [RELATIVE.toUpperCase()],
+      candidates: [cand(BLOCKED.toUpperCase(), { currentWorkload: 1 }), cand(OK, { currentWorkload: 50 })] });
+    expect(res.statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await activeAlloc(T, caseId)).officer_id).toBe(OK);
+    const dup = await allocate(await newCase(T, "RJJP01-CASE-0000002"), { method: "random", candidates: [cand(OFF_A), cand(OFF_A.toUpperCase())] });
+    expect(dup.statusCode).toBe(400);
+  });
+
+  it("a party conflict is enforced from the case's OWN party rows even when the caller omits partyIds", async () => {
+    const PARTY_ROW = randomUUID(); const BLOCKED = randomUUID(); const OK = randomUUID();
+    const caseId = await newCase(T, "RJJP01-CASE-0000003");
+    await asTenant(T, (sql) => sql`INSERT INTO court.case_parties (id, tenant_id, case_id, party_role) VALUES (${PARTY_ROW}, ${T}, ${caseId}, 'petitioner')`);
+    await app.inject({ method: "POST", url: "/v1/court/allocation-conflicts", headers: judge(), payload: { officerId: BLOCKED, subjectKind: "party", subjectRef: PARTY_ROW, reason: "Former client of the officer" } });
+    await drainAllQueues();
+    const res = await allocate(caseId, { method: "workload_balancing", candidates: [cand(BLOCKED, { currentWorkload: 1 }), cand(OK, { currentWorkload: 50 })] });
+    expect(res.statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await activeAlloc(T, caseId)).officer_id).toBe(OK);
+    const [d] = await decisions(T, caseId);
+    expect(d.inputs.facts.partyIds).toContain(PARTY_ROW);
+    expect(d.inputs.factsProvenance).toMatchObject({ partyIds: "server_sourced_case_parties_union_caller_supplied", advocateIds: "caller_supplied_unverified", conflictCheckComplete: true });
+  });
+
+  it("an advocate-kind rule that could not be evaluated (no advocateIds) is FLAGGED on the decision, not passed as clean", async () => {
+    const ADV = randomUUID(); const A1 = randomUUID(); const A2 = randomUUID();
+    await app.inject({ method: "POST", url: "/v1/court/allocation-conflicts", headers: judge(), payload: { officerId: A1, subjectKind: "advocate", subjectRef: ADV, reason: "Appeared with the advocate as co-counsel" } });
+    await drainAllQueues();
+    const caseId = await newCase(T, "RJJP01-CASE-0000004");
+    await allocate(caseId, { method: "workload_balancing", candidates: [cand(A1, { currentWorkload: 1 }), cand(A2, { currentWorkload: 5 })] });
+    await drainAllQueues();
+    const [d] = await decisions(T, caseId);
+    expect(d.inputs.factsProvenance).toMatchObject({ advocateConflictRulesUnevaluable: 1, conflictCheckComplete: false });
+    const caseId2 = await newCase(T, "RJJP01-CASE-0000005");
+    await allocate(caseId2, { method: "workload_balancing", advocateIds: [ADV.toUpperCase()], candidates: [cand(A1, { currentWorkload: 1 }), cand(A2, { currentWorkload: 5 })] });
+    await drainAllQueues();
+    expect((await activeAlloc(T, caseId2)).officer_id).toBe(A2);
+  });
+
+  it("the case row's case type wins over a caller-supplied caseTypeCode", async () => {
+    const caseId = await newCase(T, "RJJP01-CASE-0000006", "CIVIL_SUIT");
+    await allocate(caseId, { method: "workload_balancing", caseTypeCode: "OTHER_TYPE", candidates: [cand(OFF_A)] });
+    await drainAllQueues();
+    expect((await decisions(T, caseId))[0].inputs.facts.caseTypeCode).toBe("CIVIL_SUIT");
+  });
+
+  it("a transfer to an UPPERCASE recused officer is refused", async () => {
+    const caseId = await newCase(T, "RJJP01-CASE-0000007");
+    const r = await allocate(caseId, { method: "workload_balancing", candidates: [cand(OFF_A, { currentWorkload: 1 }), cand(OFF_B, { currentWorkload: 2 })] });
+    await drainAllQueues();
+    await app.inject({ method: "POST", url: `/v1/court/allocations/${r.json().allocationId}/recuse`, headers: judge(), payload: {
+      reason: "Prior association", method: "workload_balancing", expectedVersion: 1, candidates: [cand(OFF_A), cand(OFF_B)] } });
+    await drainAllQueues();
+    const cur = await activeAlloc(T, caseId);
+    expect(cur.officer_id).toBe(OFF_B);
+    const res = await app.inject({ method: "POST", url: `/v1/court/allocations/${cur.id}/transfer`, headers: judge(), payload: {
+      toOfficerId: OFF_A.toUpperCase(), reason: "rebalance", orderRef: "Order 9", expectedVersion: cur.version } });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe("ALLOCATION_CONFLICT_OF_INTEREST");
+  });
+});
+
 describe("transfer order", () => {
   let caseId = ""; let allocId = "";
   it("reassigns to another court/officer with reason + authorising order, superseding the old allocation", async () => {
@@ -399,8 +467,10 @@ describe("immutable, hash-chained, verifiable audit trail (§41)", () => {
     expect(ds[1].prev_hash).toBe(ds[0].decision_hash);
     for (const d of ds) {
       const v = await app.inject({ method: "GET", url: `/v1/court/allocation-decisions/${d.id}/verify`, headers: registrar() });
-      expect(v.json()).toMatchObject({ hashOk: true, reproducible: true });
+      expect(v.json()).toMatchObject({ hashOk: true, reproducible: true, chainOk: true, seqOk: true });
     }
+    const trail = await app.inject({ method: "GET", url: `/v1/court/cases/${caseId}/allocation-trail`, headers: registrar() });
+    expect(trail.json().chain).toEqual({ length: 2, intact: true, brokenAt: [] });
   });
 });
 

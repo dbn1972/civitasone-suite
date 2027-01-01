@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { ALLOCATION_METHODS, ALLOCATION_STATUSES, CONFLICT_SUBJECT_KINDS } from "./domain.js";
 
-const uuid = z.string().uuid();
+/** Lower-cased at the boundary so identity comparisons (conflict / recusal blocks, uniqueness) are case-insensitive. */
+const uuid = z.string().uuid().transform((s) => s.toLowerCase());
 const code = z.string().trim().min(1).max(64);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const nullableUuid = uuid.nullish().transform((v) => v ?? null);

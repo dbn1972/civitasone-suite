@@ -7,7 +7,7 @@ import { enqueue } from "../../shared/outbox.js";
 import * as configRepo from "../config-registry/repo.js";
 import * as repo from "./repo.js";
 import {
-  ALLOCATION_METHODS, ALLOCATION_RULE_NAMESPACE, GENESIS, decisionHash, deriveDecisionId, isAllocationMethod,
+  ALLOCATION_METHODS, ALLOCATION_RULE_NAMESPACE, GENESIS, decisionHash, lc, deriveDecisionId, isAllocationMethod,
   type AllocationMethod, type Candidate, type CaseFacts, type DecisionKind, type DecisionRecord, type Exclusions,
   explicitBlockReasons, type ConflictRuleInput, type ConflictSubjectKind, type SelectionResult, type CandidateEvaluation,
 } from "./domain.js";
@@ -54,11 +54,43 @@ export async function buildExclusionsTx(
 export function buildFacts(
   caseId: string, c: { courtId: string | null; caseType: string | null },
   b: Pick<CaseFacts, "territorialCode" | "subjectCode" | "specialisationCodes" | "valuePaise" | "partyIds" | "advocateIds"> & { caseTypeCode: string | null },
+  serverPartyIds: string[] = [],
 ): CaseFacts {
   return {
-    caseId, courtId: c.courtId, caseTypeCode: b.caseTypeCode ?? c.caseType ?? null, territorialCode: b.territorialCode,
+    caseId, courtId: c.courtId, caseTypeCode: c.caseType ?? b.caseTypeCode ?? null, territorialCode: b.territorialCode, /* the case row wins over the caller */
     subjectCode: b.subjectCode, specialisationCodes: [...b.specialisationCodes].sort(), valuePaise: b.valuePaise,
-    partyIds: [...b.partyIds].sort(), advocateIds: [...b.advocateIds].sort(),
+    partyIds: [...new Set([...b.partyIds, ...serverPartyIds].map(lc))].sort(), advocateIds: [...new Set(b.advocateIds.map(lc))].sort(),
+  };
+}
+
+/**
+ * Party ids for conflict matching are sourced SERVER-SIDE from `court.case_parties` (unioned with any
+ * caller-supplied ids). Advocates have NO id in court-service (case_parties carries only advocate name /
+ * Bar id), so advocate-kind conflict rules can only match caller-supplied ids — see `factsProvenance`.
+ */
+export async function casePartyIdsTx(tx: repo.Writer, tenantId: string, caseId: string): Promise<string[]> {
+  return repo.listCasePartyIdsTx(tx, tenantId, caseId);
+}
+
+/** Server-side party union for facts that were built elsewhere (consumer re-derivation, transfer, approval). */
+export async function withServerPartiesTx(tx: repo.Writer, tenantId: string, facts: CaseFacts): Promise<CaseFacts> {
+  const server = await repo.listCasePartyIdsTx(tx, tenantId, facts.caseId);
+  return { ...facts, partyIds: [...new Set([...facts.partyIds, ...server].map(lc))].sort() };
+}
+
+/**
+ * Recorded on EVERY decision so a conflict check can never pass as more complete than it was:
+ *  - party ids: server-sourced from case_parties (+ caller ids);
+ *  - advocate ids: caller-supplied only (no server source exists) — if active advocate-kind rules exist for
+ *    the officers considered and no advocate ids were supplied, those rules were NOT evaluable.
+ */
+export function factsProvenance(facts: CaseFacts, ex: Exclusions): Record<string, unknown> {
+  const advocateRules = ex.conflictRules.filter((r) => r.subjectKind === "advocate").length;
+  return {
+    partyIds: "server_sourced_case_parties_union_caller_supplied",
+    advocateIds: "caller_supplied_unverified",
+    advocateConflictRulesUnevaluable: facts.advocateIds.length === 0 ? advocateRules : 0,
+    conflictCheckComplete: !(facts.advocateIds.length === 0 && advocateRules > 0),
   };
 }
 
@@ -149,9 +181,10 @@ export async function factsForAllocationTx(
   const base: CaseFacts = logged ?? {
     caseId, courtId: null, caseTypeCode: null, territorialCode: null, subjectCode: null, specialisationCodes: [], valuePaise: null, partyIds: [], advocateIds: [],
   };
+  const server = await repo.listCasePartyIdsTx(tx, tenantId, caseId);
   return {
     ...base,
-    partyIds: [...new Set([...base.partyIds, ...extra.partyIds])].sort(),
-    advocateIds: [...new Set([...base.advocateIds, ...extra.advocateIds])].sort(),
+    partyIds: [...new Set([...base.partyIds, ...extra.partyIds, ...server].map(lc))].sort(),
+    advocateIds: [...new Set([...base.advocateIds, ...extra.advocateIds].map(lc))].sort(),
   };
 }

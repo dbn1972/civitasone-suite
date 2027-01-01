@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   ALLOCATION_METHODS, selectOfficer, drawIndex, evaluateCandidates, decisionHash, verifyDecision, canonicalJson, GENESIS,
   assertAllocationChecker, assertAllocationTransition, AllocationDomainError, roundRobinPoolKey,
-  deriveAllocationId, explicitBlockReasons,
+  deriveAllocationId, explicitBlockReasons, verifyChainLink,
   type Candidate, type CaseFacts, type Exclusions, type DecisionRecord, type AllocationMethod,
 } from "../src/modules/case-allocation/domain.js";
 
@@ -230,5 +230,37 @@ describe("lifecycle + maker-checker", () => {
   it("allocation ids are deterministic per (tenant, case, attempt)", () => {
     expect(deriveAllocationId("t", CASE, 0)).toBe(deriveAllocationId("t", CASE, 0));
     expect(deriveAllocationId("t", CASE, 0)).not.toBe(deriveAllocationId("t", CASE, 1));
+  });
+});
+
+describe("UUID case-insensitivity: hard blocks cannot be bypassed by casing", () => {
+  const UP = (id: string) => id.toUpperCase();
+  it("an uppercase-stored rule / recusal still blocks a lowercase candidate, and vice versa", () => {
+    const cs = [cand(O.sharma, { currentWorkload: 1 }), cand(O.verma, { currentWorkload: 2 })];
+    const ex: Exclusions = { conflictRules: [{ officerId: UP(O.sharma), subjectKind: "party", subjectRef: UP(PARTY_RAMESH), reason: "x" }], recusedOfficerIds: [], defaultWorkloadLimit: null };
+    expect(sel("workload_balancing", cs, { f: facts({ partyIds: [PARTY_RAMESH] }), ex }).chosenOfficerId).toBe(O.verma);
+    const ex2: Exclusions = { ...noEx, recusedOfficerIds: [UP(O.sharma)] };
+    expect(sel("workload_balancing", cs, { ex: ex2 }).chosenOfficerId).toBe(O.verma);
+    const csUp = [cand(UP(O.sharma), { currentWorkload: 1 }), cand(UP(O.verma), { currentWorkload: 2 })];
+    expect(sel("workload_balancing", csUp, { ex: { ...noEx, recusedOfficerIds: [O.sharma] } }).chosenOfficerId).toBe(UP(O.verma));
+    expect(explicitBlockReasons(UP(O.sharma), facts({ caseId: UP(CASE) }), { ...noEx, conflictRules: [{ officerId: O.sharma, subjectKind: "case", subjectRef: CASE, reason: "x" }], recusedOfficerIds: [O.sharma] }))
+      .toEqual(["CONFLICT_OF_INTEREST", "RECUSED_FROM_CASE"]);
+  });
+  it("a manual pick in a different case is still validated against the blocks", () => {
+    const ex: Exclusions = { ...noEx, recusedOfficerIds: [UP(O.verma)] };
+    expect(() => sel("manual_with_approval", [cand(O.verma)], { manual: UP(O.verma), ex })).toThrow(/excluded/);
+  });
+});
+
+describe("chain linkage is checked AS a chain", () => {
+  it("seq 1 must link to GENESIS; seq N to the predecessor's hash with contiguous seq", () => {
+    expect(verifyChainLink(1, GENESIS, undefined)).toEqual({ chainOk: true, seqOk: true });
+    expect(verifyChainLink(1, "a".repeat(64), undefined).chainOk).toBe(false);
+    expect(verifyChainLink(2, "h1", { caseSeq: 1, decisionHash: "h1" })).toEqual({ chainOk: true, seqOk: true });
+    // a rewritten-and-rehashed predecessor no longer matches this row's prev_hash
+    expect(verifyChainLink(2, "h1", { caseSeq: 1, decisionHash: "h1-rewritten" }).chainOk).toBe(false);
+    // gap / missing predecessor
+    expect(verifyChainLink(3, "h2", undefined)).toEqual({ chainOk: false, seqOk: false });
+    expect(verifyChainLink(3, "h2", { caseSeq: 1, decisionHash: "h2" }).seqOk).toBe(false);
   });
 });

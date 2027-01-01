@@ -1,6 +1,6 @@
 import { eq, and, asc, desc, inArray, sql } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
-import { cases } from "../case-registry/schema.js";
+import { cases, caseParties } from "../case-registry/schema.js";
 import {
   courtCaseAllocation, courtAllocationDecision, courtAllocationSequence, courtAllocationRecusal, courtConflictRule,
 } from "./schema.js";
@@ -16,6 +16,12 @@ export async function getCaseBasicsTx(tx: Writer, tenantId: string, caseId: stri
   const rows = await tx.select({ id: cases.id, courtId: cases.courtId, caseType: cases.caseType })
     .from(cases).where(and(eq(cases.tenantId, tenantId), eq(cases.id, caseId))).limit(1);
   return rows[0];
+}
+
+export async function listCasePartyIdsTx(tx: Writer, tenantId: string, caseId: string): Promise<string[]> {
+  const rows = await tx.select({ id: caseParties.id }).from(caseParties)
+    .where(and(eq(caseParties.tenantId, tenantId), eq(caseParties.caseId, caseId)));
+  return rows.map((r: { id: string }) => r.id);
 }
 
 // ─── Allocations ────────────────────────────────────────────────────────────────
@@ -70,7 +76,14 @@ export async function latestDecisionForCaseTx(tx: Writer, tenantId: string, case
 }
 
 export async function insertDecision(tx: Writer, row: typeof courtAllocationDecision.$inferInsert): Promise<void> {
-  await tx.insert(courtAllocationDecision).values(row).onConflictDoNothing({ target: courtAllocationDecision.id });
+  // Plain INSERT on purpose: two tx that computed the same case_seq must FAIL LOUDLY on the unique
+  // (tenant, case, case_seq) constraint — a silent no-op would fork/skip the hash chain.
+  await tx.insert(courtAllocationDecision).values(row);
+}
+
+export async function getDecisionByCaseSeq(tenantId: string, caseId: string, caseSeq: number): Promise<DecisionRow | undefined> {
+  return scopedRead(async (tx) => (await tx.select().from(courtAllocationDecision).where(and(
+    eq(courtAllocationDecision.tenantId, tenantId), eq(courtAllocationDecision.caseId, caseId), eq(courtAllocationDecision.caseSeq, caseSeq))).limit(1))[0]);
 }
 
 export async function getDecisionTx(tx: Writer, tenantId: string, id: string): Promise<DecisionRow | undefined> {

@@ -67,7 +67,7 @@ export async function allocateCase(ctx: RequestContext, input: AllocateBody) {
     if (await repo.getActiveAllocationForCaseTx(tx, ctx.tenantId, b.caseId)) {
       throw httpError("ALLOCATION_ALREADY_EXISTS", "the case already has an active allocation — use transfer or recusal");
     }
-    const facts = service.buildFacts(b.caseId, c, b);
+    const facts = service.buildFacts(b.caseId, c, b, await service.casePartyIdsTx(tx, ctx.tenantId, b.caseId));
     await precheckSelection(tx, ctx, { caseId: b.caseId, method: b.method, candidates: b.candidates, facts, manualOfficerId: b.manualOfficerId ?? null });
     return { facts, attempt: await repo.countAllocationsForCaseTx(tx, ctx.tenantId, b.caseId) };
   });
@@ -131,7 +131,7 @@ export async function recuseAllocation(ctx: RequestContext, id: string, input: R
   await scopedRead(async (tx) => {
     const c = await repo.getCaseBasicsTx(tx, ctx.tenantId, cur.caseId);
     if (!c) throw httpError("CASE_NOT_FOUND", `Case not found: ${cur.caseId}`);
-    const facts = service.buildFacts(cur.caseId, c, b);
+    const facts = service.buildFacts(cur.caseId, c, b, await service.casePartyIdsTx(tx, ctx.tenantId, cur.caseId));
     await precheckSelection(tx, ctx, {
       caseId: cur.caseId, method: b.method, candidates: b.candidates, facts, manualOfficerId: b.manualOfficerId ?? null, extraRecused: [cur.officerId],
     });
