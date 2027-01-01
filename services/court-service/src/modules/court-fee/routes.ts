@@ -73,7 +73,7 @@ export async function courtFeeRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, READ_ROLES);
     const q = listAssessmentsQuery.parse(req.query);
-    const items = await repo.listAssessments(ctx.tenantId, { caseId: q.caseId, status: q.status, limit: q.limit });
+    const items = await repo.listAssessments(ctx.tenantId, { caseId: q.caseId, status: q.status, courtId: q.courtId === "any" ? undefined : q.courtId, limit: q.limit });
     return reply.send({ items: items.map(assessmentView), count: items.length });
   });
   app.get("/v1/court/fees/assessments/:id", async (req, reply) => {

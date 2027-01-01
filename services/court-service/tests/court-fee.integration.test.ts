@@ -231,6 +231,43 @@ describe("compute preview + assess (server-authoritative BigInt paise)", () => {
   });
 });
 
+describe("review hardening", () => {
+  it("a computed fee beyond BIGINT is refused with 422 at preview and assess (never wedges the worker)", async () => {
+    expect((await post("/v1/court/fees/schedules", { feeType: "penalty", label: "Penalty — 100% of claim", calcMethod: "ad_valorem", baseMinor: "1", rateBps: 10000, effectiveFrom: "2020-01-01" })).statusCode).toBe(202);
+    await drainAllQueues();
+    const big = "9223372036854775807";
+    expect((await get(`/v1/court/fees/compute?feeType=penalty&claimValueMinor=${big}`)).statusCode).toBe(422);
+    expect((await post("/v1/court/fees/assessments", { feeType: "penalty", claimValueMinor: big }, clerk())).statusCode).toBe(422);
+    expect((await get("/v1/court/fees/compute?feeType=penalty&claimValueMinor=1000")).json().breakdown.totalMinor).toBe("1001");
+  });
+  it("re-assessing the same filing with different inputs is 409; same inputs return the STORED gross", async () => {
+    const refId = randomUUID();
+    const a = await post("/v1/court/fees/assessments", { feeType: "appeal", caseType: "revenue_appeal", refType: "appeal", refId, claimValueMinor: "25000000" }, clerk());
+    expect(a.statusCode).toBe(202); expect(a.json().grossMinor).toBe("250000");
+    await drainAllQueues();
+    const same = await post("/v1/court/fees/assessments", { feeType: "appeal", caseType: "revenue_appeal", refType: "appeal", refId, claimValueMinor: "25000000" }, clerk());
+    expect(same.statusCode).toBe(202); expect(same.json().grossMinor).toBe("250000");
+    const diff = await post("/v1/court/fees/assessments", { feeType: "appeal", caseType: "revenue_appeal", refType: "appeal", refId, claimValueMinor: "50000000" }, clerk());
+    expect(diff.statusCode).toBe(409);
+    expect((await get(`/v1/court/fees/assessments/${a.json().assessmentId}`)).json().grossMinor).toBe("250000");
+  });
+  it("two overlapping schedule creates for the same scope leave exactly one active row", async () => {
+    const base = { feeType: "cost", label: "Costs — adjournment", baseMinor: "20000" };
+    const [r1, r2] = await Promise.all([
+      post("/v1/court/fees/schedules", { ...base, effectiveFrom: "2020-01-01" }),
+      post("/v1/court/fees/schedules", { ...base, effectiveFrom: "2021-01-01" }),
+    ]);
+    expect([r1.statusCode, r2.statusCode]).toEqual([202, 202]);
+    await drainAllQueues().catch(() => undefined);
+    expect((await rows(T, (sql) => sql`SELECT id FROM court.court_fee_schedule WHERE tenant_id = ${T} AND fee_type = 'cost' AND active`)).length).toBe(1);
+  });
+  it("assessment list honours the courtId filter", async () => {
+    const other = randomUUID();
+    expect((await get(`/v1/court/fees/assessments?courtId=${other}`)).json().count).toBe(0);
+    expect((await get(`/v1/court/fees/assessments?courtId=${COURT}`)).json().count).toBeGreaterThan(0);
+  });
+});
+
 describe("payment + e-receipt + reconciliation", () => {
   let aid = ""; let pay1 = ""; let pay2 = "";
   it("records a part payment → partially_paid, receipt CF/<FY>/000001, paid + receipt_issued events", async () => {
