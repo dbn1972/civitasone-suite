@@ -129,6 +129,21 @@ export const COMMANDS = {
   deactivateVacation:         "court.calendar.vacation.deactivate",
   /** payload: { id, courtId?, weeklyOffDays, rolloverEnabled, expectedVersion? } — upsert weekly-off config */
   upsertCalendarConfig:       "court.calendar.config.upsert",
+  /** §31 court fee management — ALL money fields are decimal-digit STRINGS of whole paise (BigInt is not JSON-safe) */
+  /** payload: { id, feeType, caseType?, courtId?, action?, label, calcMethod, baseMinor, unitMinor, rateBps, minMinor, maxMinor?, effectiveFrom, effectiveTo? } */
+  createFeeSchedule:          "court.fee.schedule.create",
+  /** payload: { id, expectedVersion, label?, calcMethod?, baseMinor?, unitMinor?, rateBps?, minMinor?, maxMinor?, effectiveTo?, active? } */
+  amendFeeSchedule:           "court.fee.schedule.amend",
+  /** payload: { id, caseId?, refType, refId?, feeType, caseType?, courtId?, action?, quantity, claimValueMinor?, asOf } — server recomputes the fee */
+  assessFee:                  "court.fee.assess",
+  /** payload: { paymentId, assessmentId, amountMinor, mode, paymentRef, treasuryRef?, paidAt } — record a payment + issue the e-receipt */
+  recordFeePayment:           "court.fee.payment.record",
+  /** payload: { paymentId, statementMinor, treasuryRef?, expectedVersion } — reconcile a payment against the treasury/bank statement */
+  reconcileFeePayment:        "court.fee.payment.reconcile",
+  /** payload: { id, assessmentId, kind: exemption|waiver|refund, basis, reason, amountMinor?, paymentId? } — maker request */
+  requestFeeAdjustment:       "court.fee.adjustment.request",
+  /** payload: { id, decision: approved|rejected, remarks?, expectedVersion } — checker decision (decider != requester) */
+  decideFeeAdjustment:        "court.fee.adjustment.decide",
 } as const;
 
 /**
@@ -235,6 +250,22 @@ export const EVENTS = {
   calendarVacationDeactivated:"court.calendar.vacation_deactivated",
   /** payload: { configId, courtId, weeklyOffDays, rolloverEnabled } */
   calendarConfigSaved:        "court.calendar.config_saved",
+  /** §31 payload: { scheduleId, feeType, caseType, courtId, action, calcMethod, effectiveFrom, effectiveTo, active, mode: created|amended } (paise as strings) */
+  feeScheduleSaved:           "court.fee.schedule_saved",
+  /** payload: { assessmentId, caseId, feeType, scheduleId, grossMinor, netMinor } (paise as strings) */
+  feeAssessed:                "court.fee.assessed",
+  /** payload: { assessmentId, paymentId, caseId, amountMinor, mode, paymentRef, treasuryRef, receiptNo, paidAt, assessmentStatus } — the treasury/revenue hand-off fact */
+  feePaid:                    "court.fee.paid",
+  /** payload: { paymentId, assessmentId, receiptNo, amountMinor, mode, issuedAt } */
+  feeReceiptIssued:           "court.fee.receipt_issued",
+  /** payload: { assessmentId, adjustmentId, caseId, basis, approvedMinor, netMinor } */
+  feeExempted:                "court.fee.exempted",
+  /** payload: { assessmentId, adjustmentId, caseId, basis, approvedMinor, netMinor } */
+  feeWaived:                  "court.fee.waived",
+  /** payload: { assessmentId, adjustmentId, paymentId, caseId, basis, approvedMinor, treasuryRef } — treasury refund hand-off fact */
+  feeRefunded:                "court.fee.refunded",
+  /** payload: { paymentId, assessmentId, reconciliationStatus: matched|mismatched, paymentMinor, statementMinor, treasuryRef } */
+  feeReconciled:              "court.fee.reconciled",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to
