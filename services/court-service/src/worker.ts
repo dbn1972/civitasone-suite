@@ -61,6 +61,7 @@ import { registerAdjournmentConsumers } from "./modules/adjournment/consumer.js"
 import { registerWorkingCalendarConsumers } from "./modules/working-calendar/consumer.js";
 import { registerCourtOfficerConsumers } from "./modules/court-officer/consumer.js";
 import { registerCourtRoomConsumers } from "./modules/court-room/consumer.js";
+import { registerCourtFeeConsumers } from "./modules/court-fee/consumer.js";
 import { purgeExpiredChallenges } from "./modules/public-lookup/repo.js";
 
 const log = pino({ name: "court-worker" });
@@ -130,6 +131,7 @@ const MODULE_REGISTRARS: ModuleRegistrar[] = [
   registerCourtOfficerConsumers,
   registerCourtRoomConsumers,
   registerAdjournmentConsumers,
+  registerCourtFeeConsumers,
   // registerCauseListConsumers,
   // registerHearingConsumers,
   // registerOrderConsumers,

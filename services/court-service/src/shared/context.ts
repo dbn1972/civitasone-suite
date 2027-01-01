@@ -93,6 +93,17 @@ export const ERROR_CODES = {
   ADJOURNMENT_VERSION_CONFLICT: 409,
   ADJOURNMENT_INVALID: 422,
   ADJOURNMENT_DUPLICATE_OPEN: 409,
+  // Court fee management (§31).
+  FEE_NOT_FOUND: 404,
+  FEE_VERSION_CONFLICT: 409,
+  FEE_INVALID: 422,
+  FEE_SCHEDULE_NOT_FOUND: 422,
+  FEE_SCHEDULE_OVERLAP: 409,
+  FEE_NOTHING_DUE: 422,
+  FEE_OVERPAYMENT: 422,
+  FEE_REFUND_EXCEEDS: 422,
+  FEE_ADJUSTMENT_EXCEEDS: 422,
+  FEE_INVALID_TRANSITION: 422,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).
