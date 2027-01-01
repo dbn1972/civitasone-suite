@@ -124,9 +124,10 @@ export function registerAdjournmentConsumers(
       if (cur.version !== p.expectedVersion) {
         throw new NonRetryableError(`ADJOURNMENT_VERSION_CONFLICT: adjournment ${cur.id} expected v${p.expectedVersion}, found v${cur.version}`);
       }
-      const cost = BigInt(p.costImposedMinor ?? "0");
+      let cost = 0n;
       try {
-        assertAdjournmentChecker(cur.requestedByActor, msg.actorId);
+        cost = BigInt(p.costImposedMinor ?? "0");
+        assertAdjournmentChecker(cur.requestedByActor, cur.updatedBy, msg.actorId);
         assertAdjournmentTransition(cur.status, p.decision);
         assertCostAllowed(p.decision, cost);
         if (p.decision === "approved") {
@@ -143,7 +144,7 @@ export function registerAdjournmentConsumers(
           entity: "adjournment",
         });
         await service.emit(tx, ctx, EVENTS.adjournmentRejected, {
-          adjournmentId: cur.id, caseId: cur.caseId, hearingId: cur.hearingId, officerRemarks: p.officerRemarks ?? null,
+          adjournmentId: cur.id, caseId: cur.caseId, hearingId: cur.hearingId,
         }, { action: "reject_adjournment", resourceType: RESOURCE, resourceId: cur.id });
         return;
       }

@@ -28,8 +28,10 @@ describe("adjournment domain — vocabulary & lifecycle", () => {
     expect(() => assertAdjournmentTransition("rejected", "approved")).toThrow(/ADJOURNMENT_INVALID_TRANSITION/);
   });
   it("maker-checker: the requester cannot decide", () => {
-    expect(() => assertAdjournmentChecker("a", "a")).toThrow(/MAKER_CHECKER_VIOLATION/);
-    expect(() => assertAdjournmentChecker("a", "b")).not.toThrow();
+    expect(() => assertAdjournmentChecker("a", "a", "a")).toThrow(/MAKER_CHECKER_VIOLATION/);
+    expect(() => assertAdjournmentChecker("a", "a", "b")).not.toThrow();
+    expect(() => assertAdjournmentChecker("a", "c", "c")).toThrow(/MAKER_CHECKER_VIOLATION/); // last amender
+    expect(() => assertAdjournmentChecker("a", null, "b")).not.toThrow();
   });
   it("only scheduled/adjourned hearings can carry an adjournment", () => {
     expect(() => assertHearingAdjournable("scheduled")).not.toThrow();
