@@ -4,6 +4,7 @@ import { COMMANDS } from "../../topics.js";
 import { deterministicId, COURT_NAMESPACE } from "../court-registry/domain.js";
 import { deriveAppealId, assertTransition, type AppealStatus } from "./domain.js";
 import { getAppealForPrecheck } from "./repo.js";
+import { assertAppealWithinLimitation } from "../limitation-sla/commands.js";
 import { httpError, assertVersionAndTransition } from "../../shared/context.js";
 import {
   fileAppealBody, type FileAppealBody,
@@ -24,6 +25,10 @@ export async function fileAppeal(
   const body = fileAppealBody.parse(input);
   const appealType = body.appealType ?? "appeal";
   const appealId = deriveAppealId(ctx.tenantId, body.originalCaseId, appealType, body.filedDate);
+
+  // §25.1: synchronous limitation pre-check → an honest 422 LIMITATION_BARRED instead of a 202
+  // that would later dead-letter. The consumer re-checks inside its tx (authoritative backstop).
+  await assertAppealWithinLimitation(ctx, { originalCaseId: body.originalCaseId, appealType, filedOn: body.filedDate });
 
   await queue.publish(COMMANDS.fileAppeal, {
     messageId: appealId,

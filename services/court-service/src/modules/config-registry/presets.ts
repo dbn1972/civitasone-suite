@@ -12,7 +12,29 @@ import { deriveConfigId } from "./domain.js";
  * onboarding (revenue / consumer / tribunal) into a single call that fans out
  * idempotent config.set commands (deterministic per (tenant, namespace, key)).
  */
-export type PresetEntry = { namespace: string; configKey: string; label: string };
+export type PresetEntry = {
+  namespace: string; configKey: string; label: string;
+  /** Config value to store; defaults to `{ label }` (enum-style namespaces). Rule namespaces
+   *  (limitation_period, reserved_order_limit) seed their structured value here. */
+  value?: Record<string, unknown>;
+};
+
+/**
+ * §9.4/§24/§25.1/§47 limitation + reserved-order SEED DEFAULTS applied with every vertical. They are
+ * editable tenant config (PUT the same key to change them) and mirror the documented code
+ * fallbacks in limitation-sla/domain.ts (DEFAULT_LIMITATION_RULES, DEFAULT_RESERVED_MAX_DAYS);
+ * marked `default: true` so an operator can tell a seeded default from a deliberate setting.
+ */
+const LIMITATION_SLA_DEFAULTS: readonly PresetEntry[] = [
+  { namespace: "limitation_period", configKey: "default.appeal_order_date", label: "Appeal: 30 days from order (default)",
+    value: { periodDays: 30, condonable: true, maxCondonationDays: null, default: true } },
+  { namespace: "limitation_period", configKey: "default.revision_order_date", label: "Revision: 90 days from order (default)",
+    value: { periodDays: 90, condonable: true, maxCondonationDays: null, default: true } },
+  { namespace: "limitation_period", configKey: "default.review_order_date", label: "Review: 30 days from order (default)",
+    value: { periodDays: 30, condonable: true, maxCondonationDays: null, default: true } },
+  { namespace: "reserved_order_limit", configKey: "default", label: "Reserved order: pronounce within 90 days (default)",
+    value: { maxDays: 90, default: true } },
+];
 
 export const VERTICAL_PRESETS: Record<string, readonly PresetEntry[]> = {
   // Revenue / land administration courts (Tehsildar, SDM, Collector).
@@ -26,6 +48,7 @@ export const VERTICAL_PRESETS: Record<string, readonly PresetEntry[]> = {
     { namespace: "case_type", configKey: "revenue_appeal", label: "Revenue Appeal" },
     { namespace: "case_type", configKey: "land_acquisition", label: "Land Acquisition" },
     { namespace: "case_type", configKey: "tenancy", label: "Tenancy" },
+    ...LIMITATION_SLA_DEFAULTS,
   ],
   // Consumer dispute redressal commissions (District / State).
   consumer: [
@@ -36,6 +59,7 @@ export const VERTICAL_PRESETS: Record<string, readonly PresetEntry[]> = {
     { namespace: "order_type", configKey: "final_order", label: "Final Order" },
     { namespace: "order_type", configKey: "interim", label: "Interim Order" },
     { namespace: "order_type", configKey: "dismissal", label: "Dismissal" },
+    ...LIMITATION_SLA_DEFAULTS,
   ],
   // Administrative / statutory tribunals and appellate authorities.
   tribunal: [
@@ -45,6 +69,7 @@ export const VERTICAL_PRESETS: Record<string, readonly PresetEntry[]> = {
     { namespace: "case_type", configKey: "review", label: "Review" },
     { namespace: "case_type", configKey: "misc_application", label: "Miscellaneous Application" },
     { namespace: "order_type", configKey: "final_order", label: "Final Order" },
+    ...LIMITATION_SLA_DEFAULTS,
   ],
 };
 
@@ -104,7 +129,7 @@ export async function applyPreset(ctx: RequestContext, presetName: string): Prom
       payload: {
         namespace: e.namespace,
         configKey: e.configKey,
-        value: { label: e.label },
+        value: e.value ?? { label: e.label },
         label: e.label,
         id: configId,
         tenantId: ctx.tenantId,

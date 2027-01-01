@@ -14,6 +14,21 @@ import { randomUUID } from "node:crypto";
 // --- inbox dedupe state, keyed by messageId (mirrors markProcessed semantics) ---
 const processedIds = new Set<string>();
 
+// startDisposalSla's persistence is covered in limitation-sla-service.test.ts; here it keeps the
+// real sla_timer → date derivation (config mocked below) so the disposal-target assertions still bite.
+vi.mock("../src/modules/limitation-sla/service.js", async () => {
+  const { addDaysIso } = await import("../src/modules/limitation-sla/domain.js");
+  const { resolveDisposalDays, DEFAULT_DISPOSAL_DAYS } = await import("../src/modules/case-registry/domain.js");
+  const cfg = await import("../src/modules/config-registry/repo.js");
+  return {
+    startDisposalSla: vi.fn(async (tx: unknown, i: { tenantId: string; caseType: string; filingDate: string }) => {
+      const v = await (cfg.getConfigValueOnTx as (...a: unknown[]) => Promise<unknown>)(tx, i.tenantId, "sla_timer", i.caseType);
+      const slaDays = resolveDisposalDays(v, DEFAULT_DISPOSAL_DAYS);
+      return { targetDate: addDaysIso(i.filingDate, slaDays), slaDays };
+    }),
+  };
+});
+
 vi.mock("../src/shared/db.js", () => ({
   scopedRead: async (fn: (tx: unknown) => Promise<unknown>) => fn({ __tx: true }),
   // transaction just runs the callback with a dummy tx handle.

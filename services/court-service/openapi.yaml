@@ -1157,6 +1157,7 @@ paths:
                 filedDate: { type: string }
       responses:
         '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '422': { $ref: '#/components/responses/ErrorResponse' }  # LIMITATION_BARRED (§25.1): filed after the limitation period with no approved condonation/waiver; error.details = dueDate, delayDays, condonable, clockId
   /v1/court/cases/{id}/appeals:
     get:
       tags: [appeal]
@@ -1730,3 +1731,176 @@ paths:
         '401': { $ref: '#/components/responses/ErrorResponse' }
         '404': { $ref: '#/components/responses/ErrorResponse' }
         '429': { $ref: '#/components/responses/ErrorResponse' }
+  # ─────────────────────────── limitation-sla ───────────────────────────
+  # §9.4/§24/§25.1 limitation clocks, delay condonation (maker-checker), disposal SLA, reserved orders.
+  # Durations are tenant config (config-registry namespaces limitation_period / sla_timer /
+  # reserved_order_limit), never hardcoded.
+  /v1/court/cases/{id}/limitation:
+    post:
+      tags: [limitation-sla]
+      summary: Compute/refresh a case's limitation clock
+      description: >-
+        triggerDate defaults to the date of the case's latest issued order for the appeal/revision/review
+        kinds; it is REQUIRED for filing_cause_of_action. 422 LIMITATION_NOT_APPLICABLE when no rule is
+        configured/enabled or no trigger date can be found.
+      x-roles: [registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [triggerKind]
+              properties:
+                triggerKind: { type: string, enum: [filing_cause_of_action, appeal_order_date, revision_order_date, review_order_date] }
+                triggerDate: { type: string, format: date }
+      responses:
+        '202': { description: Accepted (clockId, triggerDate, periodDays), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/cases/{id}/limitation-sla:
+    get:
+      tags: [limitation-sla]
+      summary: Limitation clocks, condonations, disposal SLA and reserved orders of a case
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: asOf, in: query, required: false, description: Evaluation date (YYYY-MM-DD); default today in IST, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  caseId: { type: string, format: uuid }
+                  asOf: { type: string, format: date }
+                  targetDisposalDate: { type: string, format: date, nullable: true }
+                  limitation: { type: array, items: { type: object, additionalProperties: true } }
+                  condonations: { type: array, items: { type: object, additionalProperties: true } }
+                  sla: { type: array, items: { type: object, additionalProperties: true } }
+                  reservedOrders: { type: array, items: { type: object, additionalProperties: true } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/cases/{id}/sla/transition:
+    post:
+      tags: [limitation-sla]
+      summary: Manually pause or resume a case's disposal SLA (e.g. a stay order)
+      x-roles: [registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [pause, resume] }
+                reason: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/limitation/{id}/condonation:
+    post:
+      tags: [limitation-sla]
+      summary: File an application to condone delay against a limitation clock
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, description: Limitation clock id, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, daysSought]
+              properties:
+                reason: { type: string }
+                daysSought: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted (condonationId), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/condonations/{id}/decide:
+    patch:
+      tags: [limitation-sla]
+      summary: Approve or reject a delay condonation (maker-checker — decider must differ from the applicant)
+      x-roles: [judge, registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, expectedVersion]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                grantedDays: { type: integer, minimum: 1, description: Defaults to daysSought; never more than sought. }
+                waive: { type: boolean, description: Lift the limitation bar entirely. }
+                remarks: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/reserved-orders/overdue:
+    get:
+      tags: [limitation-sla]
+      summary: Open reserved orders past their statutory pronouncement date
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: asOf, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  asOf: { type: string, format: date }
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+                  count: { type: integer }
+  /v1/court/reserved-orders/{id}/extend:
+    post:
+      tags: [limitation-sla]
+      summary: Extend a reserved order's expected pronouncement date
+      x-roles: [judge, registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newExpectedDate, extensionRef, expectedVersion]
+              properties:
+                newExpectedDate: { type: string, format: date }
+                extensionRef: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/limitation-sla/sweep:
+    post:
+      tags: [limitation-sla]
+      summary: Sweep for expiring/expired limitation, breached SLAs and overdue reserved orders (emits events)
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                asOf: { type: string, format: date }
+                expiryWarningDays: { type: integer, minimum: 0 }
+      responses:
+        '202': { description: Accepted (asOf), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }

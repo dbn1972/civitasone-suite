@@ -56,6 +56,7 @@ import { registerConfigConsumers } from "./modules/config-registry/consumer.js";
 import { registerCertifiedCopyConsumers } from "./modules/certified-copy/consumer.js";
 import { registerParcelConsumers } from "./modules/case-parcel/consumer.js";
 import { registerPublicLookupConsumers } from "./modules/public-lookup/consumer.js";
+import { registerLimitationSlaConsumers } from "./modules/limitation-sla/consumer.js";
 import { purgeExpiredChallenges } from "./modules/public-lookup/repo.js";
 
 const log = pino({ name: "court-worker" });
@@ -120,6 +121,7 @@ const MODULE_REGISTRARS: ModuleRegistrar[] = [
   registerCertifiedCopyConsumers,
   registerParcelConsumers,
   registerPublicLookupConsumers,
+  registerLimitationSlaConsumers,
   // registerCauseListConsumers,
   // registerHearingConsumers,
   // registerOrderConsumers,

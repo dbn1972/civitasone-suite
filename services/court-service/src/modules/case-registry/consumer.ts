@@ -4,7 +4,9 @@ import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as configRepo from "../config-registry/repo.js";
-import { deriveInitialStatus, validateCnr, DEFAULT_CASE_TYPES, assertCaseTypeAllowed, DEFAULT_DISPOSAL_DAYS, resolveDisposalDays, addDays } from "./domain.js";
+import { deriveInitialStatus, validateCnr, DEFAULT_CASE_TYPES, assertCaseTypeAllowed } from "./domain.js";
+import { startDisposalSla } from "../limitation-sla/service.js";
+import { isValidIsoDate } from "../limitation-sla/domain.js";
 import { effectiveAllowed } from "../config-registry/domain.js";
 
 type RegisterCasePayload = {
@@ -51,10 +53,15 @@ export function registerCaseRegistryConsumers(
         throw new NonRetryableError((e as Error).message);
       }
 
-      // §47 sla_timer: derive the target disposal date from tenant config
-      // (disposal days by case type; default when unconfigured) + filing date.
-      const slaCfg = await configRepo.getConfigValueOnTx(tx, p.tenantId, "sla_timer", p.caseType);
-      const targetDisposalDate = addDays(p.filingDate, resolveDisposalDays(slaCfg, DEFAULT_DISPOSAL_DAYS));
+      // §47 sla_timer → SLA engine: the disposal SLA is now a first-class sla_tracker row
+      // (started at the filing date, sla_days from tenant config by case type, documented
+      // default otherwise). cases.target_disposal_date stays as the SUMMARY column and is
+      // written from the tracker's target so the two can never disagree at registration.
+      const filingDate = p.filingDate.slice(0, 10);
+      if (!isValidIsoDate(filingDate)) throw new NonRetryableError(`INVALID_FILING_DATE: '${p.filingDate}'`);
+      const { targetDate: targetDisposalDate } = await startDisposalSla(tx, {
+        tenantId: p.tenantId, caseId: p.id, caseType: p.caseType, filingDate, actorId: msg.actorId,
+      });
       await repo.insertCase(tx, {
         id: p.id,
         tenantId: p.tenantId,
@@ -62,7 +69,7 @@ export function registerCaseRegistryConsumers(
         caseType: p.caseType,
         filingNumber: p.filingNumber ?? null,
         // `filing_date` is a DATE column (string mode) — pass YYYY-MM-DD.
-        filingDate: p.filingDate.slice(0, 10),
+        filingDate,
         targetDisposalDate,
         title: p.title,
         status: initialStatus,

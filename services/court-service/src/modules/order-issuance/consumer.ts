@@ -7,6 +7,8 @@ import * as repo from "./repo.js";
 import { cache } from "../../shared/infra.js";
 import { assertTransition, assertDifferentApprover } from "./domain.js";
 import { verifyOrderDsc } from "./dsc-verify.js";
+import { pronounceReservedForCase } from "../limitation-sla/service.js";
+import { istDateOf } from "../limitation-sla/domain.js";
 
 type SubmitForApprovalPayload = {
   orderId: string;
@@ -184,6 +186,13 @@ export function registerOrderIssuanceConsumers(
         correlationId: msg.correlationId,
         payload: { orderId: p.orderId, approvedBy: msg.actorId, issuedDate: p.issuedDate ?? null },
       });
+      // §24: issuing (pronouncing) an order closes the case's open reserved-order clock.
+      if (signable.caseId) {
+        await pronounceReservedForCase(
+          tx, { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId },
+          { caseId: signable.caseId, orderId: p.orderId, on: p.issuedDate ?? istDateOf(new Date()) },
+        );
+      }
       await audit(tx, msg, "approve_and_issue", "court_order", p.orderId);
       await cache.invalidateAfterCommit(tx, cache.makeKey(msg.tenantId, "order", p.orderId));
     });

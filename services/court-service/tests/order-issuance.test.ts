@@ -6,6 +6,10 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
+vi.mock("../src/modules/limitation-sla/service.js", () => ({
+  pronounceReservedForCase: vi.fn(async () => {}),
+}));
+
 vi.mock("../src/shared/infra.js", () => ({
   cache: { invalidateAfterCommit: vi.fn(async () => {}), makeKey: (...a: string[]) => a.join(":") },
   queue: { publish: vi.fn(async () => {}) },

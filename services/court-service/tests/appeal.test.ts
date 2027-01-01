@@ -9,6 +9,16 @@ import { randomUUID } from "node:crypto";
 const processedIds = new Set<string>();
 let currentAppeal: { status: string; version: number } | undefined;
 
+// Limitation & SLA engine is unit-tested in limitation-sla-*.test.ts; here it is a pass-through.
+vi.mock("../src/modules/limitation-sla/service.js", () => ({
+  assessAppealLimitation: vi.fn(async () => ({ applicable: false, barred: false, clockId: null })),
+  limitationBarredMessage: vi.fn(() => "LIMITATION_BARRED"),
+  linkClockToAppeal: vi.fn(async () => {}),
+}));
+vi.mock("../src/modules/limitation-sla/commands.js", () => ({
+  assertAppealWithinLimitation: vi.fn(async () => ({ applicable: false, barred: false })),
+}));
+
 vi.mock("../src/shared/db.js", () => ({
   scopedRead: async (fn: (tx: unknown) => Promise<unknown>) => fn({ __tx: true }),
   db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ __tx: true }) },
