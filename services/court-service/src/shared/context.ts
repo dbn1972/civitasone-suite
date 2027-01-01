@@ -68,6 +68,13 @@ export const ERROR_CODES = {
   CALENDAR_ENTRY_NOT_FOUND: 404,
   CALENDAR_VERSION_CONFLICT: 409,
   CALENDAR_INVALID: 422,
+  // Mediation & settlement (§29).
+  MEDIATION_NOT_FOUND: 404,
+  MEDIATION_INVALID_TRANSITION: 422,
+  MEDIATION_VERSION_CONFLICT: 409,
+  MEDIATION_INVALID: 422,
+  // Mediation privilege: the note gate refuses bench / general court roles.
+  MEDIATION_NOTES_FORBIDDEN: 403,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).
