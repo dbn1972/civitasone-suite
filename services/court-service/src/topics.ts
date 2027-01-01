@@ -250,7 +250,7 @@ export const EVENTS = {
   adjournmentRequested:       "court.adjournment.requested",
   /** §20 payload: { adjournmentId, caseId, hearingId, nextHearingDate, delayDays, costImposedMinor (paise string), delayAttribution, impact: { slaTargetDate, slaBreachProjected, limitationDueDate, limitationAtRisk, ... }, alertFlags } — IMPACT is a projection; no clock is mutated */
   adjournmentApproved:        "court.adjournment.approved",
-  /** §20 payload: { adjournmentId, caseId, hearingId, officerRemarks } */
+  /** §20 payload: { adjournmentId, caseId, hearingId } — remarks are free text (PII risk) and stay in the row + audit trail only */
   adjournmentRejected:        "court.adjournment.rejected",
   /** §20 payload: { adjournmentId, caseId, hearingId, costImposedMinor (paise string), delayAttribution } */
   adjournmentCostImposed:     "court.adjournment.cost_imposed",

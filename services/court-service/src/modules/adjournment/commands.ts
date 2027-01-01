@@ -105,7 +105,7 @@ export async function decideAdjournment(ctx: RequestContext, id: string, input: 
   const body = decideAdjournmentBody.parse(input);
   const current = await repo.getAdjournment(ctx.tenantId, id);
   if (!current) throw httpError("ADJOURNMENT_NOT_FOUND", `Adjournment not found: ${id}`);
-  try { assertAdjournmentChecker(current.requestedByActor, ctx.actorId); } catch (e) { throw httpError("MAKER_CHECKER_VIOLATION", (e as Error).message); }
+  try { assertAdjournmentChecker(current.requestedByActor, current.status === "requested" ? current.updatedBy : null, ctx.actorId) /* once decided, updatedBy is the decider — an idempotent retry must not trip */; } catch (e) { throw httpError("MAKER_CHECKER_VIOLATION", (e as Error).message); }
   assertVersionAndTransition(current, body.expectedVersion, body.decision as AdjournmentStatus, assertAdjournmentTransition, {
     versionConflict: "ADJOURNMENT_VERSION_CONFLICT", invalidTransition: "ADJOURNMENT_INVALID_TRANSITION",
   });

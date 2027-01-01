@@ -16,6 +16,7 @@ import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
 import { queue } from "../src/shared/infra.js";
 import { subscribeConsumers } from "../src/worker.js";
+import { COMMANDS } from "../src/topics.js";
 import { istDateOf, addDaysIso } from "../src/modules/limitation-sla/domain.js";
 import { drainAllQueues } from "../../../vitest.drain";
 
@@ -29,6 +30,7 @@ const CASE_A = randomUUID();  // the busy matter (ageing, SLA, limitation, reser
 const CASE_TERM = randomUUID();
 const PARTY = randomUUID();
 const H = Array.from({ length: 6 }, () => randomUUID());
+const H_MC = [randomUUID(), randomUUID(), randomUUID()];
 const H_HELD = randomUUID();
 const H_TERM = randomUUID();
 
@@ -99,7 +101,7 @@ beforeAll(async () => {
     const hs = (id: string, caseId: string, status: string) => sql`
       INSERT INTO court.hearings (id, tenant_id, case_id, scheduled_date, status, purpose)
       VALUES (${id}, ${T}, ${caseId}, ${addDaysIso(TODAY, 5) + "T05:30:00Z"}, ${status}, 'arguments')`;
-    for (const id of H) await hs(id, CASE_A, "scheduled");
+    for (const id of [...H, ...H_MC]) await hs(id, CASE_A, "scheduled");
     await hs(H_HELD, CASE_A, "held");
     await hs(H_TERM, CASE_TERM, "scheduled");
     await sql`INSERT INTO court.sla_tracker (id, tenant_id, case_id, started_on, sla_days, target_date, status)
@@ -358,5 +360,60 @@ describe("reads, config & tenant isolation", () => {
     expect((await app.inject({ method: "PATCH", url: `/v1/court/adjournments/${id}/decide`, headers: foreign, payload: { decision: "rejected", officerRemarks: "n/a", expectedVersion: 1 } })).statusCode).toBe(404);
     expect((await rows(OTHER, (sql) => sql`SELECT id FROM court.adjournment`)).length).toBe(0);
     expect((await sqlClient`SELECT id FROM court.adjournment WHERE tenant_id = ${T}`).length).toBe(0);
+  });
+});
+
+describe("separation of duties — amender and consumer-level maker-checker", () => {
+  it("clerk requests → registrar amends → the SAME registrar cannot decide (403); row unchanged", async () => {
+    const reg = hdr(randomUUID(), ["registrar"]);
+    const id = await seedRequest(H_MC[0]!, { requestedByKind: "litigant", reason: "Awaiting certified copy of the demarcation report" });
+    const v1 = (await byId(id)).version;
+    const am = await app.inject({ method: "PATCH", url: `/v1/court/adjournments/${id}`, headers: reg, payload: { reason: "Awaiting certified copy of the demarcation report from Tehsildar", expectedVersion: v1 } });
+    expect(am.statusCode).toBe(202);
+    await drainAllQueues();
+    const after = await byId(id);
+    expect(after.version).toBe(v1 + 1);
+    const res = await decide(id, { decision: "approved", nextHearingDate: NEXT_INSIDE, expectedVersion: after.version }, reg);
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe("MAKER_CHECKER_VIOLATION");
+    expect((await byId(id)).status).toBe("requested");
+    // A third officer (the judge) may still decide it.
+    expect((await decide(id, { decision: "rejected", officerRemarks: "Copy is already on record", expectedVersion: after.version })).statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await byId(id)).status).toBe("rejected");
+  });
+
+  it("consumer backstop: a decide command published DIRECTLY with actorId == requester is refused — no write, no approved event, no approve audit", async () => {
+    const id = await seedRequest(H_MC[1]!, { requestedByKind: "litigant", reason: "Party seeks time to engage a new advocate" });
+    const before = await byId(id);
+    await queue.publish(COMMANDS.decideAdjournment, {
+      messageId: randomUUID(), type: COMMANDS.decideAdjournment, tenantId: T, actorId: MAKER, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { adjournmentId: id, tenantId: T, decision: "approved", nextHearingDate: NEXT_INSIDE, expectedVersion: before.version, asOf: TODAY },
+    });
+    await drainAllQueues();
+    const after = await byId(id);
+    expect(after.status).toBe("requested");
+    expect(after.version).toBe(before.version);
+    expect(after.decided_by).toBeNull();
+    expect((await events("court.adjournment.approved")).map((e) => e.payload.adjournmentId)).not.toContain(id);
+    const audits = await events("audit.event.record");
+    expect(audits.filter((a) => a.payload.resourceId === id && a.payload.action === "approve_adjournment")).toHaveLength(0);
+  });
+
+  it("consumer backstop: a non-numeric cost is a permanent refusal, not a retry loop (row untouched)", async () => {
+    const id = await seedRequest(H_MC[2]!, { requestedByKind: "litigant", reason: "Respondent has not filed written statement" });
+    const before = await byId(id);
+    await queue.publish(COMMANDS.decideAdjournment, {
+      messageId: randomUUID(), type: COMMANDS.decideAdjournment, tenantId: T, actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { adjournmentId: id, tenantId: T, decision: "approved", nextHearingDate: NEXT_INSIDE, costImposedMinor: "5oo", expectedVersion: before.version, asOf: TODAY },
+    });
+    await drainAllQueues();
+    expect(await byId(id)).toMatchObject({ status: "requested", version: before.version });
+  });
+
+  it("no event payload carries free-text officer remarks", async () => {
+    for (const t of ["court.adjournment.rejected", "court.adjournment.approved"]) {
+      for (const e of await events(t)) expect(JSON.stringify(e.payload)).not.toMatch(/officerRemarks|Last opportunity|No ground/);
+    }
   });
 });

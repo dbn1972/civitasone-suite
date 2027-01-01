@@ -59,10 +59,13 @@ export function assertAdjournmentTransition(from: string, to: string): void {
   }
 }
 
-/** Maker-checker (§20 approval): the decider must NOT be the person who requested. */
-export function assertAdjournmentChecker(requestedBy: string, decidedBy: string): void {
-  if (requestedBy === decidedBy) {
-    throw new Error("MAKER_CHECKER_VIOLATION: the officer who recorded the adjournment request cannot decide it");
+/**
+ * Maker-checker (§20 approval): the decider must be neither the officer who recorded the request
+ * NOR the last officer to amend it (`updatedBy`) — an amender has contributed to the content.
+ */
+export function assertAdjournmentChecker(requestedBy: string, updatedBy: string | null, decidedBy: string): void {
+  if (requestedBy === decidedBy || updatedBy === decidedBy) {
+    throw new Error("MAKER_CHECKER_VIOLATION: the officer who recorded or amended the adjournment request cannot decide it");
   }
 }
 
