@@ -68,6 +68,12 @@ export const ERROR_CODES = {
   CALENDAR_ENTRY_NOT_FOUND: 404,
   CALENDAR_VERSION_CONFLICT: 409,
   CALENDAR_INVALID: 422,
+  // Adjournment management (§20).
+  ADJOURNMENT_NOT_FOUND: 404,
+  ADJOURNMENT_INVALID_TRANSITION: 422,
+  ADJOURNMENT_VERSION_CONFLICT: 409,
+  ADJOURNMENT_INVALID: 422,
+  ADJOURNMENT_DUPLICATE_OPEN: 409,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).
