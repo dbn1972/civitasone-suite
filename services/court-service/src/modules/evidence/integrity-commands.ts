@@ -12,7 +12,7 @@ import { deterministicId, COURT_NAMESPACE } from "../court-registry/domain.js";
 import * as repo from "./repo.js";
 import * as irepo from "./integrity-repo.js";
 import {
-  assertDeciderNotRaiser, assertNoActiveHold, assertNotDisposed, assertSealable, assertUnsealable,
+  decideAccess, canChangeClassification, assertDeciderNotRaiser, assertNoActiveHold, assertNotDisposed, assertSealable, assertUnsealable,
   assertClassificationChange, assertObjectionTransition, assertHoldReleasable, LegalHoldError,
   type ObjectionStatus, type Classification,
 } from "./integrity-domain.js";
@@ -36,10 +36,24 @@ async function publish(ctx: RequestContext, topic: string, messageId: string, pa
 async function load(ctx: RequestContext, id: string, opts: { allowDisposed?: boolean } = {}) {
   const ev = await repo.getEvidence(ctx.tenantId, id);
   if (!ev) throw httpError("EVIDENCE_NOT_FOUND", `Evidence not found: ${id}`);
+  // §40: a caller who may not view this exhibit must not be able to act on it, nor learn it exists —
+  // indistinguishable from a missing item (404), like the list endpoints that silently filter it out.
+  const access = decideAccess(
+    { roles: ctx.roles, actorId: ctx.actorId },
+    { classification: ev.classification, submittedBy: ev.submittedBy, hasRedactedVersion: ev.redactedVersionNo != null },
+  );
+  if (!access.allowed) throw httpError("EVIDENCE_NOT_FOUND", `Evidence not found: ${id}`);
   if (!opts.allowDisposed) {
     try { assertNotDisposed(ev.disposedAt); } catch (e) { throw new HttpError(409, "EVIDENCE_DISPOSED", (e as Error).message); }
   }
   return ev;
+}
+/** Run the exhibit access check for a child record (hold/objection); a hidden exhibit hides the child too. */
+async function hiddenAs404(ctx: RequestContext, evidenceId: string, notFound: () => HttpError): Promise<void> {
+  try { await load(ctx, evidenceId, { allowDisposed: true }); } catch (e) {
+    if (e instanceof HttpError && e.status === 404) throw notFound();
+    throw e;
+  }
 }
 function domain(code: string, status: number, fn: () => void): void {
   try { fn(); } catch (e) {
@@ -73,6 +87,7 @@ export async function placeHold(ctx: RequestContext, target: { evidenceId?: stri
 export async function releaseHold(ctx: RequestContext, holdId: string, b: v.ReleaseHoldBody): Promise<Accepted> {
   const hold = await irepo.getHold(ctx.tenantId, holdId);
   if (!hold) throw new HttpError(404, "EVIDENCE_HOLD_NOT_FOUND", `Legal hold not found: ${holdId}`);
+  if (hold.evidenceId) await hiddenAs404(ctx, hold.evidenceId, () => new HttpError(404, "EVIDENCE_HOLD_NOT_FOUND", `Legal hold not found: ${holdId}`));
   if (hold.status !== "released") {
     domain("EVIDENCE_HOLD_INVALID_TRANSITION", 422, () => assertHoldReleasable(hold.status));
     checkVersion(hold.version, b.expectedVersion);
@@ -90,6 +105,7 @@ export async function raiseObjection(ctx: RequestContext, id: string, b: v.Raise
 export async function decideObjection(ctx: RequestContext, objectionId: string, b: v.DecideObjectionBody): Promise<Accepted> {
   const obj = await irepo.getObjection(ctx.tenantId, objectionId);
   if (!obj) throw new HttpError(404, "EVIDENCE_OBJECTION_NOT_FOUND", `Objection not found: ${objectionId}`);
+  await hiddenAs404(ctx, obj.evidenceId, () => new HttpError(404, "EVIDENCE_OBJECTION_NOT_FOUND", `Objection not found: ${objectionId}`));
   // Maker-checker runs UNCONDITIONALLY (even on an already-decided retry), before the version/transition checks.
   domain("MAKER_CHECKER_VIOLATION", 403, () => assertDeciderNotRaiser(obj.raisedBy, ctx.actorId));
   if (obj.status !== b.decision) {
@@ -130,6 +146,10 @@ export async function unseal(ctx: RequestContext, id: string, b: v.SealBody): Pr
 export async function classify(ctx: RequestContext, id: string, b: v.ClassifyBody): Promise<Accepted> {
   const ev = await load(ctx, id);
   if (ev.classification !== b.classification) {
+    // Downgrading to a LESS restrictive class needs the same (bench) authority as unseal; fail closed.
+    if (!canChangeClassification(ctx.roles, ev.classification, b.classification)) {
+      throw new HttpError(403, "FORBIDDEN", "Lowering an exhibit's classification requires bench authority (judge / super_admin)");
+    }
     checkVersion(ev.version, b.expectedVersion);
     domain("EVIDENCE_INVALID_CLASSIFICATION", 422, () => assertClassificationChange(ev.classification, b.classification as Classification));
   }

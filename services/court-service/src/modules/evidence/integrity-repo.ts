@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { scopedRead } from "../../shared/db.js";
 import {
   evidence, evidenceCustodyEvent, evidenceVersion, evidenceObjection, evidenceLegalHold,
@@ -111,4 +111,14 @@ export async function listObjections(tenantId: string, evidenceId: string): Prom
   return scopedRead((tx) => tx.select().from(evidenceObjection)
     .where(and(eq(evidenceObjection.tenantId, tenantId), eq(evidenceObjection.evidenceId, evidenceId)))
     .orderBy(desc(evidenceObjection.createdAt)));
+}
+
+/**
+ * Transaction-scoped advisory lock keyed on (tenant, case). Case-level hold placement and every
+ * dispose take it, so a case-level hold (which locks no evidence row) and a dispose cannot
+ * interleave: whichever commits second sees the other's effect (READ COMMITTED re-reads holds
+ * after acquiring the lock).
+ */
+export async function lockCaseHolds(tx: Tx, tenantId: string, caseId: string): Promise<void> {
+  await (tx as any).execute(sql`select pg_advisory_xact_lock(hashtextextended(${"court-evidence-hold:" + tenantId + ":" + caseId}, 0))`);
 }

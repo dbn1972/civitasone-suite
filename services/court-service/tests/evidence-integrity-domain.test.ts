@@ -9,7 +9,7 @@ import {
   GENESIS_HASH, appendCustody, verifyCustodyChain, computeEntryHash, activeHoldsFor, assertNoActiveHold,
   LegalHoldError, decideAccess, assertClassificationChange, assertSealable, assertUnsealable, unsealTarget,
   assertAppendableKind, nextVersionNo, assertObjectionTransition, assertDeciderNotRaiser, assertHoldReleasable,
-  assertNotDisposed, type CustodyEntry,
+  assertNotDisposed, isDowngrade, canChangeClassification, type CustodyEntry,
 } from "../src/modules/evidence/integrity-domain.js";
 import { canonicalEvidenceContent, verifyEvidenceDsc } from "../src/modules/evidence/integrity-dsc.js";
 import type { DscTrustStoreProvider } from "../src/modules/order-issuance/dsc-provider.js";
@@ -173,6 +173,21 @@ describe("confidentiality / sealing access decision (§40)", () => {
     expect(unsealTarget("confidential")).toBe("confidential");
     expect(unsealTarget(null)).toBe("restricted");
     expect(unsealTarget("sealed")).toBe("restricted");
+  });
+});
+
+describe("classification downgrade authority", () => {
+  it("detects downgrades (unknown fails closed)", () => {
+    expect(isDowngrade("confidential", "public")).toBe(true);
+    expect(isDowngrade("public", "confidential")).toBe(false);
+    expect(isDowngrade("restricted", "restricted")).toBe(false);
+    expect(isDowngrade("weird", "public")).toBe(true);
+  });
+  it("downgrade needs bench; upgrade does not", () => {
+    expect(canChangeClassification(["court_admin"], "confidential", "public")).toBe(false);
+    expect(canChangeClassification(["judge"], "confidential", "public")).toBe(true);
+    expect(canChangeClassification(["super_admin"], "confidential", "restricted")).toBe(true);
+    expect(canChangeClassification(["court_admin"], "public", "confidential")).toBe(true);
   });
 });
 

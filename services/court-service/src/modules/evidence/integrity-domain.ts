@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 
 export const CUSTODY_ACTIONS = [
   "submitted", "received", "transferred", "accessed", "admitted", "rejected", "marked",
-  "sealed", "unsealed", "classified", "amended", "redacted", "released", "disposed", "dsc_signed",
+  "sealed", "unsealed", "classified", "amended", "dsc_invalidated", "redacted", "released", "disposed", "dsc_signed",
   "hold_placed", "hold_released", "objection_raised", "objection_ruled",
 ] as const;
 export type CustodyAction = typeof CUSTODY_ACTIONS[number];
@@ -131,7 +131,7 @@ export function assertHoldReleasable(status: string): void {
 export const CLASSIFICATIONS = ["public", "restricted", "confidential", "sealed"] as const;
 export type Classification = typeof CLASSIFICATIONS[number];
 
-const BENCH_ROLES = ["judge", "super_admin"];
+export const BENCH_ROLES: readonly string[] = ["judge", "super_admin"];
 const STAFF_ROLES = ["judge", "court_admin", "registrar", "court_clerk", "super_admin"];
 const CONFIDENTIAL_FULL_ROLES = ["judge", "court_admin", "registrar", "super_admin"];
 
@@ -174,6 +174,18 @@ export function decideAccess(who: AccessSubject, item: AccessTarget): AccessDeci
 }
 
 /** seal/unseal/classify transitions. sealed -> only via unseal (restores the prior class). */
+const CLASS_RANK: Record<string, number> = { public: 0, restricted: 1, confidential: 2, sealed: 3 };
+/** True when `target` is LESS restrictive than `current`. Unknown values are treated as a downgrade (fail closed). */
+export function isDowngrade(current: string, target: string): boolean {
+  const c = CLASS_RANK[current]; const t = CLASS_RANK[target];
+  if (c === undefined || t === undefined) return true;
+  return t < c;
+}
+/** Downgrades need the same authority as unseal (bench); upgrades keep the seal-role authority. */
+export function canChangeClassification(roles: readonly string[], current: string, target: string): boolean {
+  return !isDowngrade(current, target) || roles.some((r) => BENCH_ROLES.includes(r));
+}
+
 export function assertClassificationChange(current: string, target: Classification): void {
   if (current === target) throw new Error(`INVALID_CLASSIFICATION_CHANGE: already '${target}'`);
   if (current === "sealed") throw new Error("INVALID_CLASSIFICATION_CHANGE: a sealed item must be unsealed before reclassification");

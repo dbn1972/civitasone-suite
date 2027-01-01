@@ -96,6 +96,7 @@ export function registerEvidenceIntegrityConsumers(register: Reg): void {
     COMMANDS.placeEvidenceLegalHold, async (msg) => {
       const p = msg.payload;
       const place = async (tx: any) => {
+        if (!p.evidenceId) await irepo.lockCaseHolds(tx, p.tenantId, p.caseId); // case-level: serialise with dispose
         const inserted = await irepo.insertHold(tx, {
           id: p.holdId, tenantId: p.tenantId, caseId: p.caseId, evidenceId: p.evidenceId, reason: p.reason,
           status: "active", placedBy: msg.actorId, createdBy: msg.actorId, updatedBy: msg.actorId,
@@ -196,6 +197,7 @@ export function registerEvidenceIntegrityConsumers(register: Reg): void {
           versions = await irepo.listVersionsTx(tx, p.tenantId, ev.id);
         }
         const versionNo = nextVersionNo(versions);
+        const dscStale = p.makeCurrent && ev.dscSignature != null;
         const hash = p.contentHash.toLowerCase();
         await irepo.insertVersion(tx, {
           tenantId: p.tenantId, evidenceId: ev.id, versionNo, kind: p.kind, storageRef: p.storageRef,
@@ -206,12 +208,15 @@ export function registerEvidenceIntegrityConsumers(register: Reg): void {
           set: {
             ...(p.kind === "redacted" ? { redactedVersionNo: versionNo } : {}),
             ...(p.makeCurrent ? { currentVersionNo: versionNo, storageRef: p.storageRef, contentHash: hash } : {}),
+            // A DSC covers the OLD hash/ref/version; never leave it vouching for content it no longer covers.
+            ...(dscStale ? { dscSignature: null, dscSignerCn: null, dscChainTrusted: false, dscVerifiedAt: null } : {}),
             updatedBy: msg.actorId, updatedAt: new Date(),
           },
           entity: "evidence",
         });
         await appendCustody(tx, { tenantId: p.tenantId, evidenceId: ev.id, action: p.kind === "redacted" ? "redacted" : "amended", actor: msg.actorId, note: `v${versionNo}` });
-        await emit(tx, msg, p.kind === "redacted" ? EVENTS.evidenceRedacted : EVENTS.evidenceVersionAdded, { evidenceId: ev.id, caseId: ev.caseId, versionNo, kind: p.kind, makeCurrent: p.makeCurrent });
+        if (dscStale) await appendCustody(tx, { tenantId: p.tenantId, evidenceId: ev.id, action: "dsc_invalidated", actor: msg.actorId, note: `superseded by v${versionNo}` });
+        await emit(tx, msg, p.kind === "redacted" ? EVENTS.evidenceRedacted : EVENTS.evidenceVersionAdded, { evidenceId: ev.id, caseId: ev.caseId, versionNo, kind: p.kind, makeCurrent: p.makeCurrent, dscInvalidated: dscStale });
         await audit(tx, msg, `version_${p.kind}`, ev.id);
       });
     });
@@ -295,6 +300,8 @@ export function registerEvidenceIntegrityConsumers(register: Reg): void {
       const p = msg.payload;
       await withEvidence(msg, p.evidenceId, { allowDisposed: true }, async (tx, ev) => {
         if (ev.disposedAt) return; // idempotent
+        // Take the case hold lock BEFORE reading holds: a case-level hold committing concurrently is then seen.
+        await irepo.lockCaseHolds(tx, p.tenantId, ev.caseId);
         const holds = await irepo.listActiveHoldsTx(tx, p.tenantId, ev.caseId, ev.id);
         try { assertNoActiveHold("dispose", ev.id, holds); } catch (e) { throw nr((e as Error).message); }
         checkVersion(ev.version, p.expectedVersion, ev.id);

@@ -41,7 +41,8 @@ export async function present(ctx: RequestContext, row: Row, view: "full" | "red
 }
 
 export async function integrityRoutes(app: FastifyInstance): Promise<void> {
-  const denied = (d: AccessDecision) => new HttpError(403, "EVIDENCE_ACCESS_DENIED", `Access to this evidence is restricted (${(d as { reason: string }).reason})`);
+  // Not 403: a caller who may not view a restricted/sealed exhibit must not learn it exists.
+  const denied = (d: AccessDecision) => { void d; return httpError("EVIDENCE_NOT_FOUND", "Evidence not found"); };
 
   // ── item detail (audited, classification-aware) ──
   app.get("/v1/court/evidence/:id", async (req, reply) => {

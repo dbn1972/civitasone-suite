@@ -200,6 +200,31 @@ describe("objections (decider != raiser)", () => {
   });
 });
 
+describe("classification downgrade + DSC staleness", () => {
+  it("court_admin can upgrade but not downgrade; the bench can downgrade", async () => {
+    const e = randomUUID();
+    await asTenant(T, (s2) => s2`INSERT INTO court.evidence (id, tenant_id, case_id, title, submitted_by) VALUES (${e}, ${T}, ${CASE_ID}, 'Cls', ${ADVOCATE})`);
+    expect((await call("PATCH", `/v1/court/evidence/${e}/classification`, ["court_admin"], REGISTRAR, { classification: "confidential", expectedVersion: 1 })).statusCode).toBe(202);
+    const v = (await evRow(e)).version;
+    expect((await call("PATCH", `/v1/court/evidence/${e}/classification`, ["court_admin"], REGISTRAR, { classification: "public", expectedVersion: v })).statusCode).toBe(403);
+    expect((await evRow(e)).classification).toBe("confidential");
+    expect((await call("PATCH", `/v1/court/evidence/${e}/classification`, ["judge"], JUDGE, { classification: "public", expectedVersion: v })).statusCode).toBe(202);
+  });
+
+  it("makeCurrent clears a now-stale DSC and records it in custody", async () => {
+    const e = randomUUID();
+    await asTenant(T, (s2) => s2`INSERT INTO court.evidence (id, tenant_id, case_id, title, storage_ref, content_hash, submitted_by, dsc_signature, dsc_signer_cn, dsc_verified_at)
+      VALUES (${e}, ${T}, ${CASE_ID}, 'Signed', 's3://ev/s', ${"e".repeat(64)}, ${ADVOCATE}, 'sig', 'Registrar', now())`);
+    const r = await call("POST", `/v1/court/evidence/${e}/versions`, ["registrar"], REGISTRAR, { kind: "amended", storageRef: "s3://ev/s2", contentHash: "f".repeat(64), makeCurrent: true, expectedVersion: 1 });
+    expect(r.statusCode).toBe(202);
+    const row = await evRow(e);
+    expect(row.dsc_signature).toBeNull();
+    expect(row.dsc_verified_at).toBeNull();
+    const acts = (await asTenant(T, (s2) => s2`SELECT action FROM court.evidence_custody_event WHERE evidence_id = ${e}`)).map((x: any) => x.action);
+    expect(acts).toContain("dsc_invalidated");
+  });
+});
+
 describe("versions, redaction, sealing + access", () => {
   it("adds a redacted version; a clerk is shown it (confidential) while the bench sees the original", async () => {
     const e = randomUUID();
@@ -209,7 +234,7 @@ describe("versions, redaction, sealing + access", () => {
     expect((await evRow(e)).classification).toBe("confidential");
 
     // clerk: no redacted version yet -> denied
-    expect((await call("GET", `/v1/court/evidence/${e}`, ["court_clerk"], REGISTRAR)).statusCode).toBe(403);
+    expect((await call("GET", `/v1/court/evidence/${e}`, ["court_clerk"], REGISTRAR)).statusCode).toBe(404);
 
     const add = await call("POST", `/v1/court/evidence/${e}/versions`, ["registrar"], REGISTRAR,
       { kind: "redacted", storageRef: "s3://ev/redacted", contentHash: "d".repeat(64), expectedVersion: (await evRow(e)).version });
@@ -234,13 +259,28 @@ describe("versions, redaction, sealing + access", () => {
     expect(row.classification).toBe("sealed");
     expect(row.pre_seal_classification).toBe("public");
 
-    expect((await call("GET", `/v1/court/evidence/${e}`, ["registrar"], REGISTRAR)).statusCode).toBe(403);
-    expect((await call("GET", `/v1/court/evidence/${e}`, ["advocate"], ADVOCATE)).statusCode).toBe(403);
+    expect((await call("GET", `/v1/court/evidence/${e}`, ["registrar"], REGISTRAR)).statusCode).toBe(404);
+    expect((await call("GET", `/v1/court/evidence/${e}`, ["advocate"], ADVOCATE)).statusCode).toBe(404);
     expect((await call("GET", `/v1/court/evidence/${e}`, ["judge"], JUDGE)).statusCode).toBe(200);
     const listFor = async (role: string, actor: string) =>
       ((await call("GET", `/v1/court/cases/${CASE_ID}/evidence`, [role], actor)).json().items as Array<{ id: string }>).map((i) => i.id);
     expect(await listFor("registrar", REGISTRAR)).not.toContain(e);
     expect(await listFor("judge", JUDGE)).toContain(e);
+
+    // existence is not disclosed on WRITE endpoints either: a non-bench caller gets 404 (not 202/403) and nothing is written
+    const custBefore = (await asTenant(T, (q2) => q2`SELECT 1 FROM court.evidence_custody_event WHERE evidence_id = ${e}`)).length;
+    for (const [url, roles, body] of [
+      [`/v1/court/evidence/${e}/objections`, ["registrar"], { grounds: "probe" }],
+      [`/v1/court/evidence/${e}/custody`, ["registrar"], { action: "received" }],
+      [`/v1/court/evidence/${e}/custody/transfer`, ["registrar"], { toHolder: "x" }],
+      [`/v1/court/evidence/${e}/legal-hold`, ["court_admin"], { reason: "probe" }],
+    ] as const) {
+      const r = await call("POST", url, [...roles], REGISTRAR, body);
+      expect(r.statusCode, url).toBe(404);
+    }
+    expect((await asTenant(T, (q2) => q2`SELECT 1 FROM court.evidence_custody_event WHERE evidence_id = ${e}`)).length).toBe(custBefore);
+    expect((await asTenant(T, (q2) => q2`SELECT 1 FROM court.evidence_objection WHERE evidence_id = ${e}`))).toHaveLength(0);
+    expect((await asTenant(T, (q2) => q2`SELECT 1 FROM court.evidence_legal_hold WHERE evidence_id = ${e}`))).toHaveLength(0);
 
     // only bench may unseal; registrar/court_admin cannot
     expect((await call("POST", `/v1/court/evidence/${e}/unseal`, ["court_admin"], REGISTRAR, { reason: "x", expectedVersion: row.version })).statusCode).toBe(403);
