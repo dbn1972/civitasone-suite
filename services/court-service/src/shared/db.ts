@@ -29,6 +29,7 @@ import { courtOfficerSchema } from "../modules/court-officer/schema.js";
 import { courtRoomSchema } from "../modules/court-room/schema.js";
 import { adjournmentSchema } from "../modules/adjournment/schema.js";
 import { courtFeeSchema } from "../modules/court-fee/schema.js";
+import { courtMediationSchema } from "../modules/court-mediation/schema.js";
 import { outboxSchema } from "./outbox.js";
 
 const SCHEMA = {
@@ -53,6 +54,7 @@ const SCHEMA = {
   ...courtRoomSchema,
   ...adjournmentSchema,
   ...courtFeeSchema,
+  ...courtMediationSchema,
   ...outboxSchema,
 };
 

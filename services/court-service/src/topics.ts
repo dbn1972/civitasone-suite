@@ -179,6 +179,29 @@ export const COMMANDS = {
   requestFeeAdjustment:       "court.fee.adjustment.request",
   /** payload: { id, decision: approved|rejected, remarks?, expectedVersion } — checker decision (decider != requester) */
   decideFeeAdjustment:        "court.fee.adjustment.decide",
+  /** §29 mediation & settlement */
+  /** payload: { id, caseId, referredBy, referralDate, referralReason, referralMode, lokAdalatRef? } — refer a case to mediation */
+  referMediation:             "court.mediation.refer",
+  /** payload: { id, expectedVersion, mediatorRefType, mediatorRefId, mediatorActorId, mediatorName? } — assign the mediator (by id) */
+  assignMediator:             "court.mediation.assign_mediator",
+  /** payload: { id, partyId, partyActorId?, decision, decidedOn } — per-party consent */
+  recordMediationConsent:     "court.mediation.consent.record",
+  /** payload: { id, sessionId, sessionDate, mode, locationRef?, status, attendedPartyIds, mediatorAttended, outcome? } */
+  recordMediationSession:     "court.mediation.session.record",
+  /** payload: { id, sessionId, expectedVersion, status?, attendedPartyIds?, mediatorAttended?, outcome? } */
+  updateMediationSession:     "court.mediation.session.update",
+  /** payload: { id, noteId, sessionId?, visibility, bodyEnc } — CONFIDENTIAL note; bodyEnc is CIPHERTEXT */
+  addMediationNote:           "court.mediation.note.add",
+  /** payload: { id, expectedVersion, settlementSummary, settlementAmountMinor?, settlementDate, lokAdalatRef? } */
+  settleMediation:            "court.mediation.settle",
+  /** payload: { id, expectedVersion, failureReasonCode } */
+  failMediation:              "court.mediation.fail",
+  /** payload: { id, expectedVersion } — return the case to the bench */
+  returnMediationToCourt:     "court.mediation.return",
+  /** payload: { id, expectedVersion } — hand the settlement to the order module for a compromise decree */
+  referMediationCompromise:   "court.mediation.compromise.refer",
+  /** payload: { id, scope, count } — access-audit of a confidential-note read (NEVER the content) */
+  auditMediationNotesRead:    "court.mediation.notes.read_audit",
 } as const;
 
 /**
@@ -337,6 +360,22 @@ export const EVENTS = {
   feeRefunded:                "court.fee.refunded",
   /** payload: { paymentId, assessmentId, reconciliationStatus: matched|mismatched, paymentMinor, statementMinor, treasuryRef } */
   feeReconciled:              "court.fee.reconciled",
+  /** §29 payload: { mediationId, caseId, referralMode, referralDate } */
+  mediationReferred:          "court.mediation.referred",
+  /** payload: { mediationId, caseId, mediatorRefType, mediatorRefId } */
+  mediationMediatorAssigned:  "court.mediation.mediator_assigned",
+  /** payload: { mediationId, caseId, partyId, decision, decidedOn } */
+  mediationConsented:         "court.mediation.consented",
+  /** payload: { mediationId, caseId, sessionId, sessionNo, status, mode, outcome } — NO free text, NO note content */
+  mediationSessionRecorded:   "court.mediation.session_recorded",
+  /** payload: { mediationId, caseId, settlementAmountMinor (decimal string, paise)|null, settlementDate, lokAdalatRef } */
+  mediationSettled:           "court.mediation.settled",
+  /** payload: { mediationId, caseId, failureReasonCode } */
+  mediationFailed:            "court.mediation.failed",
+  /** payload: { mediationId, caseId, fromStatus } */
+  mediationReturnedToCourt:   "court.mediation.returned_to_court",
+  /** payload: { mediationId, caseId, settlementSummary, settlementAmountMinor (string)|null, settlementDate } — the order module creates the decree */
+  mediationCompromiseReferred:"court.mediation.compromise_referred",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to

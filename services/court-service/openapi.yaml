@@ -2852,3 +2852,182 @@ paths:
         '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
         '404': { $ref: '#/components/responses/ErrorResponse' }
         '409': { $ref: '#/components/responses/ErrorResponse' }
+
+  # ─────────────────────────── court-mediation ───────────────────────────
+  # §29 Mediation & Settlement. Lifecycle: refer -> assign mediator (by id) -> consent -> sessions -> settle|fail ->
+  # compromise-reference | return-to-court. CONFIDENTIALITY (mediation privilege, §40): notes are readable ONLY by the
+  # mediator assigned to that mediation (all notes) and a consenting party's principal (shared notes only). judge,
+  # registrar, court_clerk, court_admin and super_admin get 403. Money = BigInt paise (decimal string on the wire).
+  /v1/court/cases/{id}/mediations:
+    post:
+      tags: [court-mediation]
+      summary: "Refer a case to mediation"
+      x-roles: [judge, registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [referralDate, referralReason], properties: { referredBy: { type: string, format: uuid }, referralDate: { type: string, format: date }, referralReason: { type: string }, referralMode: { type: string, enum: [court_referred, party_request, pre_litigation, lok_adalat] }, lokAdalatRef: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-mediation]
+      summary: "List a case's mediations (no notes)"
+      x-roles: [judge, registrar, court_admin, court_clerk, mediator, super_admin]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}:
+    get:
+      tags: [court-mediation]
+      summary: "Mediation detail with consents and sessions (never notes)"
+      x-roles: [judge, registrar, court_admin, court_clerk, mediator, super_admin]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/mediator:
+    post:
+      tags: [court-mediation]
+      summary: "Assign the mediator by reference id (court officer or external mediator record)"
+      x-roles: [registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [mediatorRefType, mediatorRefId, expectedVersion], properties: { mediatorRefType: { type: string, enum: [court_officer, external_mediator] }, mediatorRefId: { type: string, format: uuid }, mediatorActorId: { type: string, format: uuid }, mediatorName: { type: string }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/consents:
+    post:
+      tags: [court-mediation]
+      summary: "Record a party's consent or refusal"
+      x-roles: [mediator, registrar, court_admin, court_clerk, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [partyId, decision, decidedOn], properties: { partyId: { type: string, format: uuid }, partyActorId: { type: string, format: uuid }, decision: { type: string, enum: [consented, declined] }, decidedOn: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/sessions:
+    post:
+      tags: [court-mediation]
+      summary: "Schedule or record a mediation session"
+      x-roles: [mediator, registrar, court_admin, court_clerk, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [sessionDate, mode], properties: { sessionDate: { type: string, format: date }, mode: { type: string, enum: [physical, virtual] }, locationRef: { type: string }, status: { type: string, enum: [scheduled, held] }, attendedPartyIds: { type: array, items: { type: string, format: uuid } }, mediatorAttended: { type: boolean }, outcome: { type: string, enum: [continued, adjourned, settled, impasse] } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/sessions/{sessionId}:
+    patch:
+      tags: [court-mediation]
+      summary: "Update a session (attendance / status / outcome; optimistic lock)"
+      x-roles: [mediator, registrar, court_admin, court_clerk, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { status: { type: string, enum: [scheduled, held, cancelled, no_show] }, attendedPartyIds: { type: array, items: { type: string, format: uuid } }, mediatorAttended: { type: boolean }, outcome: { type: string, enum: [continued, adjourned, settled, impasse] }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/notes:
+    post:
+      tags: [court-mediation]
+      summary: "CONFIDENTIAL: add a mediation note (assigned mediator only; body is encrypted before it leaves the request)"
+      x-roles: [mediator]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [body], properties: { sessionId: { type: string, format: uuid }, visibility: { type: string, enum: [mediator_only, shared_with_parties] }, body: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-mediation]
+      summary: "CONFIDENTIAL: read mediation notes (assigned mediator = all; a consenting party principal = shared only; judge/registrar/court_clerk/court_admin/super_admin = 403; access is audited)"
+      x-roles: [mediator, advocate, litigant]
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/settle:
+    post:
+      tags: [court-mediation]
+      summary: "Record the settlement (summary, optional BigInt-paise amount as a digit string, Lok-Adalat reference)"
+      x-roles: [mediator, registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [settlementSummary, settlementDate, expectedVersion], properties: { settlementSummary: { type: string }, settlementAmountMinor: { type: string, description: 'BigInt paise' }, settlementDate: { type: string, format: date }, lokAdalatRef: { type: string }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/fail:
+    post:
+      tags: [court-mediation]
+      summary: "Record a failure report (reason CODE only)"
+      x-roles: [mediator, registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [failureReasonCode, expectedVersion], properties: { failureReasonCode: { type: string, enum: [party_declined, non_appearance, no_consensus, mediator_recused, other] }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/return-to-court:
+    post:
+      tags: [court-mediation]
+      summary: "Return the case to the bench after a failed or settled mediation"
+      x-roles: [registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/mediations/{id}/compromise-reference:
+    post:
+      tags: [court-mediation]
+      summary: "Hand the settlement to the order module for a compromise decree (event only; no decree is created here)"
+      x-roles: [registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }

@@ -32,6 +32,7 @@ import { adjournmentRoutes } from "./modules/adjournment/routes.js";
 import { workingCalendarRoutes } from "./modules/working-calendar/routes.js";
 import { courtRoomRoutes } from "./modules/court-room/routes.js";
 import { courtFeeRoutes } from "./modules/court-fee/routes.js";
+import { courtMediationRoutes } from "./modules/court-mediation/routes.js";
 import cors from "@fastify/cors";
 import { authPlugin } from "@civitasone/auth/plugin";
 import { registerRateLimit } from "@civitasone/rate-limit";
@@ -124,6 +125,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(courtRoomRoutes);
   await app.register(adjournmentRoutes);
   await app.register(courtFeeRoutes);
+  await app.register(courtMediationRoutes);
   // await app.register(courtRegistryRoutes);
   // await app.register(causeListRoutes);
   // await app.register(hearingRoutes);
