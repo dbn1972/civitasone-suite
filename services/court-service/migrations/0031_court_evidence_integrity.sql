@@ -120,25 +120,25 @@ CREATE TABLE IF NOT EXISTS court.evidence_legal_hold (
 
 -- ── RLS (copied from 0001) ────────────────────────────────────────────────────
 ALTER TABLE court.evidence_custody_event ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.evidence_custody_event FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.evidence_custody_event FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.evidence_custody_event;
 CREATE POLICY tenant_isolation ON court.evidence_custody_event
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.evidence_version ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.evidence_version FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.evidence_version FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.evidence_version;
 CREATE POLICY tenant_isolation ON court.evidence_version
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.evidence_objection ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.evidence_objection FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.evidence_objection FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.evidence_objection;
 CREATE POLICY tenant_isolation ON court.evidence_objection
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.evidence_legal_hold ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.evidence_legal_hold FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.evidence_legal_hold FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.evidence_legal_hold;
 CREATE POLICY tenant_isolation ON court.evidence_legal_hold
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
