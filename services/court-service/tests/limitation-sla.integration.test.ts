@@ -16,16 +16,11 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { signToken } from "@civitasone/auth";
-import { MemoryQueue, type Queue, type Handler } from "@civitasone/queue";
-import { withTenantConsumer } from "@civitasone/db";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { sqlClient } from "../src/shared/db.js";
-import { registerCaseRegistryConsumers } from "../src/modules/case-registry/consumer.js";
-import { registerCaseLifecycleConsumers } from "../src/modules/case-lifecycle/consumer.js";
-import { registerScrutinyConsumers } from "../src/modules/scrutiny/consumer.js";
-import { registerAppealConsumers } from "../src/modules/appeal/consumer.js";
-import { registerLimitationSlaConsumers } from "../src/modules/limitation-sla/consumer.js";
+import { queue } from "../src/shared/infra.js";
+import { subscribeConsumers } from "../src/worker.js";
 import { istDateOf, addDaysIso } from "../src/modules/limitation-sla/domain.js";
 import { drainAllQueues } from "../../../vitest.drain";
 
@@ -49,7 +44,6 @@ const maker = () => hdr(MAKER, ["registrar"]);
 const checker = () => hdr(CHECKER, ["judge"]);
 
 let app: FastifyInstance;
-let q: Queue;
 
 async function asTenant<R>(tid: string, fn: (sql: typeof sqlClient) => Promise<R>): Promise<R> {
   return sqlClient.begin(async (sql) => {
@@ -79,16 +73,10 @@ const events = async (topic: string) =>
 
 beforeAll(async () => {
   app = await buildApp();
-  q = new MemoryQueue();
-  const raw = q.subscribe.bind(q);
-  q.subscribe = ((topic: string, handler: Handler) => raw(topic, withTenantConsumer(handler) as Handler)) as typeof q.subscribe;
-  const register = (topic: string, handler: unknown) => (q.subscribe as unknown as (t: string, h: unknown) => void)(topic, handler);
-  registerCaseRegistryConsumers(register);
-  registerCaseLifecycleConsumers(register);
-  registerScrutinyConsumers(register);
-  registerAppealConsumers(register);
-  registerLimitationSlaConsumers(register);
-  await q.start();
+  // Wire the REAL module consumers (tenant-scoped, with DLQ policy) onto the app's shared queue —
+  // the same queue the routes publish to.
+  subscribeConsumers();
+  await queue.start();
 
   await asTenant(T, async (sql) => {
     await sql`INSERT INTO court.courts (id, tenant_id, name, court_type) VALUES (${COURT}, ${T}, 'Lim Court', 'revenue_court')`;
@@ -112,7 +100,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await q.stop();
+  await queue.stop();
   await cleanup();
   await app.close();
   await sqlClient.end();
