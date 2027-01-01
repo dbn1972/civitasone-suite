@@ -89,10 +89,14 @@ export async function getCondonation(tenantId: string, id: string): Promise<Dela
   return scopedRead((tx) => getCondonationById(tx, tenantId, id));
 }
 
-export async function listCondonationsByCase(tenantId: string, caseId: string): Promise<DelayCondonationRow[]> {
-  return scopedRead((tx) => tx.select().from(delayCondonation)
+export async function listCondonationsByCaseTx(tx: Writer, tenantId: string, caseId: string): Promise<DelayCondonationRow[]> {
+  return tx.select().from(delayCondonation)
     .where(and(eq(delayCondonation.tenantId, tenantId), eq(delayCondonation.caseId, caseId)))
-    .orderBy(desc(delayCondonation.createdAt)));
+    .orderBy(desc(delayCondonation.createdAt));
+}
+
+export async function listCondonationsByCase(tenantId: string, caseId: string): Promise<DelayCondonationRow[]> {
+  return scopedRead((tx) => listCondonationsByCaseTx(tx, tenantId, caseId));
 }
 
 // ─── sla_tracker ────────────────────────────────────────────────────────────────

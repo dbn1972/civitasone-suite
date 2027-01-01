@@ -126,25 +126,25 @@ CREATE TABLE IF NOT EXISTS court.reserved_order (
 
 -- RLS (ENABLE + FORCE + NULLIF-safe tenant policy) — identical to 0001/0008.
 ALTER TABLE court.limitation_clock ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.limitation_clock FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.limitation_clock FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.limitation_clock;
 CREATE POLICY tenant_isolation ON court.limitation_clock
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.delay_condonation ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.delay_condonation FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.delay_condonation FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.delay_condonation;
 CREATE POLICY tenant_isolation ON court.delay_condonation
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.sla_tracker ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.sla_tracker FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.sla_tracker FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.sla_tracker;
 CREATE POLICY tenant_isolation ON court.sla_tracker
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 ALTER TABLE court.reserved_order ENABLE ROW LEVEL SECURITY;
-ALTER TABLE court.reserved_order FORCE  ROW LEVEL SECURITY;
+ALTER TABLE court.reserved_order FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON court.reserved_order;
 CREATE POLICY tenant_isolation ON court.reserved_order
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);

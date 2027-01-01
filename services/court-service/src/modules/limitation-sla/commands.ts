@@ -68,7 +68,7 @@ export async function fileCondonation(ctx: RequestContext, clockId: string, inpu
     if (!clock) return null;
     const c = await repo.getCaseCore(tx, ctx.tenantId, clock.caseId);
     const rule = await service.loadLimitationRule(tx, ctx.tenantId, c?.caseType ?? null, clock.triggerKind as LimitationTriggerKind);
-    const existing = await repo.listCondonationsByCase(ctx.tenantId, clock.caseId);
+    const existing = await repo.listCondonationsByCaseTx(tx, ctx.tenantId, clock.caseId);
     return { clock, rule, seq: existing.filter((x) => x.clockId === clockId).length };
   });
   if (!pre) throw httpError("LIMITATION_NOT_FOUND", `Limitation clock not found: ${clockId}`);
