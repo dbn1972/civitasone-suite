@@ -41,7 +41,14 @@ export default async function GuesthousePage() {
         subtitle="Room bookings, check-in and check-out."
         back="/estab"
         actions={
-          <Link href="/estab/guesthouse/new" className="btn primary" style={{ minHeight: 44 }}>+ New Booking</Link>
+          <>
+            {/* GAP-ESTAB-GUESTHOUSE-ROOM-NEW-01: register a room so bookings are possible
+                (same roles the server lets add a room: ESTAB officer/admin). */}
+            {canOperate && (
+              <Link href="/estab/guesthouse/rooms/new" className="btn" style={{ minHeight: 44 }}>+ Register Room</Link>
+            )}
+            <Link href="/estab/guesthouse/new" className="btn primary" style={{ minHeight: 44 }}>+ New Booking</Link>
+          </>
         }
       />
       {/* On a failed load the counts are computed from an empty list — show "—"
