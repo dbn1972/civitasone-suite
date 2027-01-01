@@ -148,6 +148,9 @@ export function computeFee(
     throw new Error(`FEE_INVALID: unknown calc method '${s.calcMethod}'`);
   }
   const subtotal = lines.reduce((a, l) => a + l.amountMinor, 0n);
+  // Every stored total must fit a BIGINT; otherwise the consumer INSERT would fail with an
+  // un-retryable "bigint out of range" and wedge the worker. Refuse here (422) instead.
+  if (lines.some((l) => l.amountMinor > MAX_PAISE) || subtotal > MAX_PAISE) throw new Error("FEE_INVALID: computed fee exceeds the maximum representable amount");
   let total = subtotal; let adjustedBy: "min" | "max" | null = null;
   if (total < s.minMinor) { total = s.minMinor; adjustedBy = "min"; }
   if (s.maxMinor !== null && total > s.maxMinor) { total = s.maxMinor; adjustedBy = "max"; }
@@ -232,6 +235,7 @@ export function applyReduction(m: Money, kind: "exemption" | "waiver", amountMin
 /** Payment may not exceed the outstanding balance (no overpayment). */
 export function assertPayable(m: Money, amountMinor: bigint): void {
   if (amountMinor <= 0n) throw new Error("FEE_INVALID: payment amount must be > 0");
+  if (amountMinor + m.paidMinor > MAX_PAISE) throw new Error("FEE_INVALID: cumulative payments exceed the maximum representable amount");
   if (outstandingOf(m) === 0n) throw new Error("FEE_NOTHING_DUE: the assessment has no outstanding balance");
   if (amountMinor > outstandingOf(m)) throw new Error("FEE_OVERPAYMENT: payment exceeds the outstanding balance");
 }

@@ -101,6 +101,21 @@ describe("computeFee", () => {
   });
 });
 
+describe("overflow guard — a total beyond BIGINT is refused, never stored", () => {
+  it("base + ad valorem that exceeds 2^63-1 throws FEE_INVALID", () => {
+    const s = sched({ calcMethod: "ad_valorem", baseMinor: 1n, rateBps: 10000 });
+    expect(computeFee(s, { claimValueMinor: MAX_PAISE - 1n }).totalMinor).toBe(MAX_PAISE);
+    expect(() => computeFee(s, { claimValueMinor: MAX_PAISE })).toThrow(/FEE_INVALID.*maximum/);
+  });
+  it("unitMinor x quantity and multi-line sums overflow are refused", () => {
+    expect(() => computeFee(sched({ calcMethod: "per_unit", baseMinor: 0n, unitMinor: MAX_PAISE }), { quantity: 2 })).toThrow(/FEE_INVALID/);
+    expect(() => computeFee(sched({ calcMethod: "per_unit", baseMinor: MAX_PAISE, unitMinor: 1n }), { quantity: 1 })).toThrow(/FEE_INVALID/);
+  });
+  it("cumulative payments beyond BIGINT are refused", () => {
+    expect(() => assertPayable(money({ grossMinor: MAX_PAISE, paidMinor: MAX_PAISE - 5n }), 10n)).toThrow(/FEE_INVALID/);
+  });
+});
+
 describe("pickSchedule — config-driven, effective-dated, most-specific wins", () => {
   const generic = sched({ id: "g", baseMinor: 10000n });
   const civil = sched({ id: "c", caseType: "civil", baseMinor: 15000n });

@@ -87,6 +87,7 @@ export function registerCourtFeeConsumers(
         assertScheduleShape({ calcMethod: p.calcMethod, rateBps: p.rateBps, effectiveFrom: p.effectiveFrom, effectiveTo: p.effectiveTo, ...r });
         return r;
       });
+      await repo.lockScheduleScopeTx(tx, p.tenantId, p.feeType);
       const existing = await repo.listSchedulesTx(tx, p.tenantId, { feeType: p.feeType });
       if (existing.some((e) => e.id === p.id)) return; // idempotent create
       const cand = { feeType: p.feeType, caseType: p.caseType, courtId: p.courtId, action: p.action };
@@ -128,6 +129,7 @@ export function registerCourtFeeConsumers(
         return n;
       });
       if (next.active) {
+        await repo.lockScheduleScopeTx(tx, p.tenantId, cur.feeType);
         for (const o of await repo.listSchedulesTx(tx, p.tenantId, { feeType: cur.feeType })) {
           if (o.id !== cur.id && sameScope(o, cur) && windowsOverlap(cur.effectiveFrom, next.effectiveTo, o.effectiveFrom, o.effectiveTo)) {
             throw new NonRetryableError(`FEE_SCHEDULE_OVERLAP: an active schedule already covers ${o.effectiveFrom}..${o.effectiveTo ?? "open"}`);

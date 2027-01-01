@@ -138,6 +138,18 @@ export async function assess(ctx: RequestContext, input: AssessBody) {
   const pre = await computeFeePreview(ctx, { ...b, asOf });
   const { caseType, courtId } = pre;
   const id = b.refId ? deriveAssessmentId(ctx.tenantId, b.refType, b.refId, b.feeType, b.action ?? null) : randomUUID();
+  if (b.refId) {
+    // The id is keyed on (refType, refId, feeType, action) only: an existing assessment is never
+    // recomputed. Return what is STORED, or 409 if the caller is asking for different inputs.
+    const cur = await repo.getAssessment(ctx.tenantId, id);
+    if (cur) {
+      const claim = b.claimValueMinor === undefined ? null : parsePaise(b.claimValueMinor);
+      if (cur.quantity !== b.quantity || cur.claimValueMinor !== claim) {
+        throw httpError("FEE_ASSESSMENT_EXISTS", "An assessment for this filing/action already exists with different quantity/claim value; it is not recomputed");
+      }
+      return { accepted: true as const, assessmentId: id, grossMinor: cur.grossMinor.toString() };
+    }
+  }
   await publish(ctx, COMMANDS.assessFee, id, {
     id, caseId: b.caseId ?? null, refType: b.refType, refId: b.refId ?? null, feeType: b.feeType, caseType, courtId,
     action: b.action ?? null, quantity: b.quantity, claimValueMinor: b.claimValueMinor ?? null, asOf,

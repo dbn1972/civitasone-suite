@@ -8,6 +8,11 @@ export type { FeeScheduleRow, FeeAssessmentRow, FeeAdjustmentRow, FeePaymentRow 
 
 // ─── Schedule ───────────────────────────────────────────────────────────────────
 
+/** Serialise schedule writes per (tenant, fee type): closes the read-then-insert overlap race. */
+export async function lockScheduleScopeTx(tx: { execute: typeof db.execute }, tenantId: string, feeType: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${tenantId}:fee-schedule:${feeType}`}))`);
+}
+
 export async function listSchedulesTx(tx: Writer, tenantId: string, f: { feeType?: string | undefined; includeInactive?: boolean | undefined } = {}): Promise<FeeScheduleRow[]> {
   return tx.select().from(courtFeeSchedule).where(and(
     eq(courtFeeSchedule.tenantId, tenantId),
@@ -49,12 +54,13 @@ export async function insertAssessment(tx: Writer, row: typeof courtFeeAssessmen
   return r.length > 0;
 }
 export async function listAssessments(
-  tenantId: string, f: { caseId?: string | undefined; status?: string | undefined; limit: number },
+  tenantId: string, f: { caseId?: string | undefined; status?: string | undefined; courtId?: string | undefined; limit: number },
 ): Promise<FeeAssessmentRow[]> {
   return scopedRead((tx) => tx.select().from(courtFeeAssessment).where(and(
     eq(courtFeeAssessment.tenantId, tenantId),
     f.caseId ? eq(courtFeeAssessment.caseId, f.caseId) : undefined,
     f.status ? eq(courtFeeAssessment.status, f.status) : undefined,
+    f.courtId ? eq(courtFeeAssessment.courtId, f.courtId) : undefined,
   )).orderBy(desc(courtFeeAssessment.createdAt)).limit(f.limit));
 }
 
