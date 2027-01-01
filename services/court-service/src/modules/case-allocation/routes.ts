@@ -14,6 +14,10 @@ const READ_ROLES = ["registrar", "court_admin", "judge", "court_clerk", "super_a
 const ALLOCATE_ROLES = ["registrar", "court_admin", "super_admin"];
 const ORDER_ROLES = ["judge", "court_admin", "super_admin"];
 
+/** False when ANY decision on the allocation carried advocate-kind conflict rules it could not evaluate. */
+const conflictCheckCompleteOf = (ds: Array<{ inputs: unknown }>): boolean =>
+  ds.every((d) => (d.inputs as { factsProvenance?: { conflictCheckComplete?: boolean } })?.factsProvenance?.conflictCheckComplete !== false);
+
 export async function caseAllocationRoutes(app: FastifyInstance): Promise<void> {
   // ── Allocate (202 → command bus). `random` seeds are minted server-side and logged. ──
   app.post("/v1/court/allocations", async (req, reply) => {
@@ -34,7 +38,8 @@ export async function caseAllocationRoutes(app: FastifyInstance): Promise<void> 
     const { id } = idParam.parse(req.params);
     const allocation = await repo.getAllocation(ctx.tenantId, id);
     if (!allocation) throw httpError("ALLOCATION_NOT_FOUND", `Allocation not found: ${id}`);
-    return reply.send({ allocation, decisions: await repo.listDecisionsForAllocation(ctx.tenantId, id) });
+    const decisions = await repo.listDecisionsForAllocation(ctx.tenantId, id);
+    return reply.send({ allocation, decisions, conflictCheckComplete: conflictCheckCompleteOf(decisions) });
   });
 
   // ── Manual-with-approval: maker-checker decision ──
@@ -77,7 +82,7 @@ export async function caseAllocationRoutes(app: FastifyInstance): Promise<void> 
       intact: links.every((l) => l.chainOk && l.seqOk) && hashes.every((h) => h.v.hashOk),
       brokenAt: links.filter((l, i) => !(l.chainOk && l.seqOk && hashes[i]!.v.hashOk)).map((l) => l.caseSeq),
     };
-    return reply.send({ caseId, allocations, decisions, recusals, chain });
+    return reply.send({ caseId, allocations, decisions, recusals, chain, conflictCheckComplete: conflictCheckCompleteOf(decisions) });
   });
   app.get("/v1/court/allocation-decisions/:id/verify", async (req, reply) => {
     const ctx = resolveContext(req);

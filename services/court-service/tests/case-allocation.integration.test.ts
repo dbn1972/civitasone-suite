@@ -227,6 +227,11 @@ describe("manual-with-approval is maker-checker", () => {
     await drainAllQueues();
     expect((await activeAlloc(T, caseId)).status).toBe("pending_approval");
   });
+  it("an uppercase-cased token subject for the proposer is still refused (403)", async () => {
+    const res = await app.inject({ method: "POST", url: `/v1/court/allocations/${allocId}/decision`, headers: hdr(REGISTRAR.toUpperCase(), ["registrar", "court_admin"]), payload: { decision: "approve", expectedVersion: 1 } });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe("MAKER_CHECKER_VIOLATION");
+  });
   it("a stale expectedVersion is a 409", async () => {
     const res = await app.inject({ method: "POST", url: `/v1/court/allocations/${allocId}/decision`, headers: judge(), payload: { decision: "approve", expectedVersion: 7 } });
     expect(res.statusCode).toBe(409);
@@ -328,6 +333,9 @@ describe("hard blocks: casing, server-sourced parties, case row wins, provenance
     await drainAllQueues();
     const [d] = await decisions(T, caseId);
     expect(d.inputs.factsProvenance).toMatchObject({ advocateConflictRulesUnevaluable: 1, conflictCheckComplete: false });
+    const view = await app.inject({ method: "GET", url: `/v1/court/allocations/${(await activeAlloc(T, caseId)).id}`, headers: registrar() });
+    expect(view.json().conflictCheckComplete).toBe(false);
+    expect((await events(T, "court.allocation.allocated")).some((e) => e.payload.caseId === caseId && e.payload.conflictCheckComplete === false)).toBe(true);
     const caseId2 = await newCase(T, "RJJP01-CASE-0000005");
     await allocate(caseId2, { method: "workload_balancing", advocateIds: [ADV.toUpperCase()], candidates: [cand(A1, { currentWorkload: 1 }), cand(A2, { currentWorkload: 5 })] });
     await drainAllQueues();
