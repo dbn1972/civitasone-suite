@@ -11,7 +11,7 @@ export type Accepted = { id: string; status: string; correlationId: string };
 export async function createBeneficiary(ctx: RequestContext, body: CreateBeneficiaryBody): Promise<Accepted> {
   const id = idempotentId(ctx); // same X-Idempotency-Key => same id => exactly-once
   await queue.publish(COMMANDS.beneficiaryCreate, {
-    messageId: id, type: COMMANDS.beneficiaryCreate,
+    messageId: idempotentId({ ...(ctx.idempotencyKey ? { idempotencyKey: `beneficiary-create:${ctx.idempotencyKey}` } : {}), tenantId: ctx.tenantId }), type: COMMANDS.beneficiaryCreate,
     tenantId: ctx.tenantId, actorId: ctx.actorId, correlationId: ctx.correlationId, schemaVersion: "1.0",
     payload: { id, tenantId: ctx.tenantId, ...body },
   });
