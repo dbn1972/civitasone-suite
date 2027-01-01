@@ -85,6 +85,15 @@ async function draftOffer(): Promise<string> {
   const sl = await post(`/v1/hrms/applications/${appId}/screening-decision`, MAKER_H(), { decision: "shortlisted" });
   expect(sl.statusCode, sl.body).toBe(200);
   await drain();
+
+  // D2: an offer needs the candidate SELECTED on a published selection list — seed one directly.
+  await asTenant((tx) => tx`
+    with l as (
+      insert into recruitment.hrms_selection_lists (tenant_id, job_opening_id, title, vacancies, status, validity_until, created_by, updated_by)
+      select tenant_id, job_opening_id, 'seed merit list', 1, 'published', current_date + 30, created_by, created_by
+        from recruitment.hrms_applications where id = ${appId} returning id, tenant_id)
+    insert into recruitment.hrms_selection_list_entries (tenant_id, list_id, application_id, candidate_name, category, rank)
+    select tenant_id, id, ${appId}, 'Seed Candidate', 'selected', 1 from l`);
   const created = await post(`/v1/hrms/applications/${appId}/offers`, MAKER_H(), { basicMinor: 5_610_000, approvalChain: CHAIN });
   expect(created.statusCode, created.body).toBe(201);
   await drain();

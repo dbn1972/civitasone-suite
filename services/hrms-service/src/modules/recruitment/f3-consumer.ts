@@ -942,6 +942,8 @@ export function registerF3_recruitment_Consumers(queue: Queue): void {
             // Restored: the interview (existence) and the scorecard envelope.
             const interview = await coreRepo.findInterviewByIdTx(tx, id, p.tenantId);
             if (!interview) throw new HttpError(404, "NOT_FOUND", "interview not found");
+            // Re-check at write time: the route's read can be stale (double submit / redelivery) — never overwrite.
+            if (interview.scorecard != null) throw new HttpError(409, "SCORECARD_ALREADY_SUBMITTED", "a scorecard has already been submitted for this interview and cannot be overwritten");
             const scorecard: Record<string, unknown> = {
               ...body, submittedBy: msg.actorId, submittedAt: new Date().toISOString(),
             };

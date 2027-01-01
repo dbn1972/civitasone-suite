@@ -20,6 +20,7 @@ const H = vi.hoisted(() => ({
   updateOfferMock: vi.fn(),
   insertEventMock: vi.fn(),
   maxVersionMock: vi.fn(),
+  standingsMock: vi.fn(),
 }));
 
 vi.mock("../src/shared/db.js", async (io) => {
@@ -42,6 +43,7 @@ vi.mock("../src/modules/recruitment/offer-repo.js", async (io) => ({
   insertEvent: (...a: unknown[]) => H.insertEventMock(...a),
   maxOfferVersion: (...a: unknown[]) => H.maxVersionMock(...a),
   maxOfferVersionTx: (_tx: unknown, ...a: unknown[]) => H.maxVersionMock(...a),
+  findSelectionStandings: (...a: unknown[]) => H.standingsMock(...a),
   listOffersForApplication: async () => [],
   listEvents: async () => [],
 }));
@@ -79,6 +81,7 @@ beforeEach(() => {
   H.updateOfferMock.mockResolvedValue(undefined);
   H.insertEventMock.mockResolvedValue(undefined);
   H.maxVersionMock.mockResolvedValue(0);
+  H.standingsMock.mockResolvedValue([{ category: "selected", listStatus: "published", validityUntil: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) }]);
 });
 afterAll(async () => { await sqlClient.end(); });
 
@@ -91,6 +94,28 @@ describe("offer routes", () => {
     expect(r.statusCode).toBe(201);
     expect(r.json().grossCtcMinor).toBe("115000000");
     expect(H.insertOfferMock).toHaveBeenCalledOnce();
+    await app.close();
+  });
+
+  it("D2: refuses an offer to a waitlisted candidate (409 WAITLISTED) and persists nothing", async () => {
+    H.findAppMock.mockResolvedValue({ id: APPL, tenantId: TENANT, screeningDecision: "shortlisted" });
+    H.standingsMock.mockResolvedValue([{ category: "waitlist", listStatus: "published", validityUntil: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) }]);
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "POST", url: `/v1/hrms/applications/${APPL}/offers`, headers: auth(["hr_admin"]), payload: { basicMinor: 1 } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("WAITLISTED");
+    expect(H.insertOfferMock).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("D2: refuses an offer to a candidate who is on no published selection list (409 NOT_SELECTED)", async () => {
+    H.findAppMock.mockResolvedValue({ id: APPL, tenantId: TENANT, screeningDecision: "shortlisted" });
+    H.standingsMock.mockResolvedValue([{ category: "selected", listStatus: "draft", validityUntil: null }]);
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "POST", url: `/v1/hrms/applications/${APPL}/offers`, headers: auth(["hr_admin"]), payload: { basicMinor: 1 } });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("NOT_SELECTED");
+    expect(H.insertOfferMock).not.toHaveBeenCalled();
     await app.close();
   });
 

@@ -32,6 +32,7 @@ import {
 import * as repo from "./offer-repo.js";
 import { joiningDateSchema } from "./validators.js";
 import { isTerminalApplication } from "./screening.js";
+import { offerSelectionGate } from "./selection-domain.js";
 import type { OfferRow } from "./offer-repo.js";
 
 const HR_ROLES = ["hr_admin", "hr_officer", "super_admin"];
@@ -92,6 +93,9 @@ export async function offerRoutes(app: FastifyInstance): Promise<void> {
     if (a.screeningDecision !== "shortlisted") {
       throw new HttpError(409, "NOT_SHORTLISTED", "an offer can only be made to a shortlisted candidate");
     }
+    // ...and must be SELECTED (not waitlisted) on a published, in-validity selection list.
+    const gate = offerSelectionGate(await repo.findSelectionStandings(ctx.tenantId, id), Date.now());
+    if (gate) throw new HttpError(409, gate.code, gate.message);
     if ((body.payLevel == null) !== (body.payCell == null)) {
       throw new HttpError(422, "PAY_LEVEL_AND_CELL", "payLevel and payCell must be given together");
     }

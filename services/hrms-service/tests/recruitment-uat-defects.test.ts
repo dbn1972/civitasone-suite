@@ -72,6 +72,8 @@ vi.mock("../src/modules/recruitment/offer-repo.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),
   findApplication: (...a: unknown[]) => H.offerFindApp(...a),
   maxOfferVersion: (...a: unknown[]) => H.offerMaxVersion(...a),
+  // D2: the offer route is gated on a published selection list; these suites are not about that gate.
+  findSelectionStandings: async () => [{ category: "selected", listStatus: "published", validityUntil: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) }],
 }));
 vi.mock("../src/modules/recruitment/commands.js", async (io) => ({
   ...(await io<Record<string, unknown>>()),

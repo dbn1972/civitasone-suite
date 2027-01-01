@@ -1,10 +1,12 @@
-import { eq, and, desc, sql } from "drizzle-orm";
+import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { db, scopedRead } from "../../shared/db.js";
 import { HttpError } from "../../shared/context.js";
 import {
   hrmsSelectionLists, hrmsSelectionListEntries,
   type SelectionListRow, type SelectionListInsert, type SelectionEntryRow, type SelectionEntryInsert,
 } from "./selection-schema.js";
+import { hrmsApplications } from "./schema.js";
+import type { ApplicationFacts, SelectionStanding } from "./selection-domain.js";
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select" | "delete">;
 
@@ -48,4 +50,24 @@ export async function setEntries(tx: Writer, tenantId: string, listId: string, r
 export async function listEntries(tenantId: string, listId: string): Promise<SelectionEntryRow[]> {
   return scopedRead((tx) => tx.select().from(hrmsSelectionListEntries)
     .where(and(eq(hrmsSelectionListEntries.tenantId, tenantId), eq(hrmsSelectionListEntries.listId, listId))));
+}
+
+/** Applications by id (tenant-scoped) — the slice the entry-eligibility check needs. */
+export async function findApplicationFacts(tenantId: string, ids: string[]): Promise<Map<string, ApplicationFacts>> {
+  if (ids.length === 0) return new Map();
+  const rows = await scopedRead((tx) => tx.select({
+    id: hrmsApplications.id, jobOpeningId: hrmsApplications.jobOpeningId, screeningDecision: hrmsApplications.screeningDecision,
+    stage: hrmsApplications.stage, status: hrmsApplications.status,
+  }).from(hrmsApplications).where(and(eq(hrmsApplications.tenantId, tenantId), inArray(hrmsApplications.id, ids))));
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+/** Every selection-list entry an application holds, with its list's status + validity (offer gate). */
+export async function findSelectionStandings(tenantId: string, applicationId: string): Promise<SelectionStanding[]> {
+  const rows = await scopedRead((tx) => tx.select({
+    category: hrmsSelectionListEntries.category, listStatus: hrmsSelectionLists.status, validityUntil: hrmsSelectionLists.validityUntil,
+  }).from(hrmsSelectionListEntries)
+    .innerJoin(hrmsSelectionLists, and(eq(hrmsSelectionLists.id, hrmsSelectionListEntries.listId), eq(hrmsSelectionLists.tenantId, hrmsSelectionListEntries.tenantId)))
+    .where(and(eq(hrmsSelectionListEntries.tenantId, tenantId), eq(hrmsSelectionListEntries.applicationId, applicationId))));
+  return rows;
 }
