@@ -120,7 +120,9 @@ describe("1. Leave Policy Configuration (HR Admin)", () => {
 // ═══════════════════════════════════════════════════════════════
 describe("2. Holiday Calendar", () => {
   it("2.1 GET /holidays returns gazetted + restricted holidays", async () => {
-    const r = await app.inject({ method: "GET", url: "/v1/hrms/holidays", headers: AUTH });
+    // Pin to the seeded year (the fixture seeds 2026 holidays; the endpoint
+    // otherwise defaults to the current calendar year, which has no seed).
+    const r = await app.inject({ method: "GET", url: "/v1/hrms/holidays?year=2026", headers: AUTH });
     expect(r.statusCode).toBe(200);
     const holidays = r.json().data;
     expect(holidays.length).toBeGreaterThan(5);
