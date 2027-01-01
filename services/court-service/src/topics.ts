@@ -146,6 +146,17 @@ export const COMMANDS = {
   transferOfficer:            "court.officer.transfer",
   /** payload: { id (substitute assignment), coveredAssignmentId, substituteOfficerId, designation?, effectiveFrom, effectiveTo?, ...detail } */
   setOfficerSubstitute:       "court.officer.substitute.set",
+  /** §7/§17.2/§18 court-room master */
+  /** payload: { id, courtId, roomCode, name, roomType, capacity, building?, floor?, location?, vcEnabled, facilities, openingTime?, closingTime? } — create a room */
+  createRoom:                 "court.room.create",
+  /** payload: { id, expectedVersion, ...changed room fields } — amend a room (incl. active <-> under_maintenance) */
+  updateRoom:                 "court.room.update",
+  /** payload: { id, expectedVersion } — decommission a room (soft, terminal) */
+  deactivateRoom:             "court.room.deactivate",
+  /** payload: { id, roomId, kind, reason, startAt, endAt } — set a maintenance/event blackout window */
+  createRoomBlackout:         "court.room.blackout.create",
+  /** payload: { id, roomId, expectedVersion } — cancel a blackout window (soft: active=false) */
+  cancelRoomBlackout:         "court.room.blackout.cancel",
 } as const;
 
 /**
@@ -268,6 +279,14 @@ export const EVENTS = {
   officerTransferred:         "court.officer.transferred",
   /** payload: { assignmentId, coveredAssignmentId, coveredOfficerId, substituteOfficerId, courtId, designation, effectiveFrom, effectiveTo } */
   officerSubstituteSet:       "court.officer.substitute_set",
+  /** §7/§17.2 payload: { roomId, courtId, roomCode, name, roomType, capacity, vcEnabled, status } */
+  roomCreated:                "court.room.created",
+  /** payload: { roomId, courtId, roomCode, changed: string[], status, previousStatus } */
+  roomUpdated:                "court.room.updated",
+  /** payload: { roomId, courtId, roomCode } */
+  roomDeactivated:            "court.room.deactivated",
+  /** payload: { blackoutId, roomId, courtId, kind, reason, startAt, endAt, action: created|cancelled } */
+  roomBlackoutSet:            "court.room.blackout_set",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to
