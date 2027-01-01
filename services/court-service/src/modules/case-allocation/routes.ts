@@ -4,7 +4,7 @@ import { resolveContext, requireRole, HttpError, httpError } from "../../shared/
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
 import * as service from "./service.js";
-import { verifyDecision } from "./domain.js";
+import { verifyDecision, verifyChainLink } from "./domain.js";
 import {
   idParam, caseIdParam, allocateBody, decideBody, transferBody, recuseBody, declareConflictBody, versionBody,
   listAllocationsQuery, listConflictsQuery,
@@ -69,7 +69,15 @@ export async function caseAllocationRoutes(app: FastifyInstance): Promise<void> 
       repo.listDecisionsForCase(ctx.tenantId, caseId),
       repo.listRecusals(ctx.tenantId, caseId),
     ]);
-    return reply.send({ caseId, allocations, decisions, recusals });
+    const byId = new Map(decisions.map((d) => [d.caseSeq, d]));
+    const links = decisions.map((d) => ({ decisionId: d.id, caseSeq: d.caseSeq, ...verifyChainLink(d.caseSeq, d.prevHash, byId.get(d.caseSeq - 1) && { caseSeq: d.caseSeq - 1, decisionHash: byId.get(d.caseSeq - 1)!.decisionHash }) }));
+    const hashes = decisions.map((d) => ({ d, v: verifyDecision(service.toRecord(d), d.decisionHash) }));
+    const chain = {
+      length: decisions.length,
+      intact: links.every((l) => l.chainOk && l.seqOk) && hashes.every((h) => h.v.hashOk),
+      brokenAt: links.filter((l, i) => !(l.chainOk && l.seqOk && hashes[i]!.v.hashOk)).map((l) => l.caseSeq),
+    };
+    return reply.send({ caseId, allocations, decisions, recusals, chain });
   });
   app.get("/v1/court/allocation-decisions/:id/verify", async (req, reply) => {
     const ctx = resolveContext(req);
@@ -77,7 +85,9 @@ export async function caseAllocationRoutes(app: FastifyInstance): Promise<void> 
     const { id } = idParam.parse(req.params);
     const d = await repo.getDecision(ctx.tenantId, id);
     if (!d) throw httpError("ALLOCATION_NOT_FOUND", `Decision not found: ${id}`);
-    return reply.send({ decisionId: d.id, caseSeq: d.caseSeq, method: d.method, seed: d.seed, drawIndex: d.drawIndex, ...verifyDecision(service.toRecord(d), d.decisionHash) });
+    const pred = d.caseSeq > 1 ? await repo.getDecisionByCaseSeq(ctx.tenantId, d.caseId, d.caseSeq - 1) : undefined;
+    const link = verifyChainLink(d.caseSeq, d.prevHash, pred && { caseSeq: pred.caseSeq, decisionHash: pred.decisionHash });
+    return reply.send({ decisionId: d.id, caseSeq: d.caseSeq, method: d.method, seed: d.seed, drawIndex: d.drawIndex, ...verifyDecision(service.toRecord(d), d.decisionHash), ...link });
   });
 
   // ── Conflict-of-interest rules ──

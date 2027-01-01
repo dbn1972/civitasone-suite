@@ -193,11 +193,16 @@ const R = {
   SPECIALISATION: "NO_SPECIALISATION_MATCH",
 } as const;
 
+/** UUIDs compare case-insensitively: a hard block must not be defeated by `ABC…` vs `abc…`. */
+export const lc = (s: string): string => s.toLowerCase();
+const sameId = (a: string, b: string): boolean => lc(a) === lc(b);
+const hasId = (list: string[], id: string): boolean => list.some((x) => sameId(x, id));
+
 export function conflictMatches(rule: ConflictRuleInput, facts: CaseFacts): boolean {
   switch (rule.subjectKind) {
-    case "case": return rule.subjectRef === facts.caseId;
-    case "party": return facts.partyIds.includes(rule.subjectRef);
-    case "advocate": return facts.advocateIds.includes(rule.subjectRef);
+    case "case": return sameId(rule.subjectRef, facts.caseId);
+    case "party": return hasId(facts.partyIds, rule.subjectRef);
+    case "advocate": return hasId(facts.advocateIds, rule.subjectRef);
   }
 }
 
@@ -212,8 +217,8 @@ function evaluate(method: AllocationMethod, facts: CaseFacts, c: Candidate, ex: 
   const reasons: string[] = [];
   const warnings: string[] = [];
   if (!c.active) reasons.push(R.INACTIVE);
-  if (ex.conflictRules.some((r) => r.officerId === c.officerId && conflictMatches(r, facts))) reasons.push(R.CONFLICT);
-  if (ex.recusedOfficerIds.includes(c.officerId)) reasons.push(R.RECUSED);
+  if (ex.conflictRules.some((r) => sameId(r.officerId, c.officerId) && conflictMatches(r, facts))) reasons.push(R.CONFLICT);
+  if (hasId(ex.recusedOfficerIds, c.officerId)) reasons.push(R.RECUSED);
   const limit = c.workloadLimit ?? ex.defaultWorkloadLimit;
   if (limit !== null && c.currentWorkload >= limit) {
     // A judicial allocator may knowingly exceed the ceiling (the approval step is the control): warn only.
@@ -276,7 +281,7 @@ export function selectOfficer(input: SelectionInput): SelectionResult {
 
   if (method === "manual_with_approval") {
     if (!input.manualOfficerId) throw new AllocationDomainError("ALLOCATION_INVALID", "manual allocation requires officerId");
-    const pick = evaluation.find((e) => e.officerId === input.manualOfficerId);
+    const pick = evaluation.find((e) => sameId(e.officerId, input.manualOfficerId!));
     if (!pick) throw new AllocationDomainError("ALLOCATION_INVALID", `officer ${input.manualOfficerId} is not in the candidate set`);
     if (!pick.eligible) throw new AllocationDomainError("ALLOCATION_NO_ELIGIBLE_CANDIDATE", `officer ${pick.officerId} is excluded: ${pick.reasons.join(", ")}`);
     return finish(pick.officerId, `manual pick of ${pick.officerId}${pick.warnings.length ? ` (override: ${pick.warnings.join(", ")})` : ""}; awaiting approval`);
@@ -346,7 +351,7 @@ export type Verification = { hashOk: boolean; reproducible: boolean | null; reco
 export function verifyDecision(r: DecisionRecord, storedHash: string): Verification {
   const hashOk = decisionHash(r) === storedHash;
   const algorithmic = (r.kind === "allocate" || r.kind === "reallocate") && r.method !== "transfer_order" && r.method !== "manual_with_approval";
-  if (!algorithmic) return { hashOk, reproducible: null, recomputedOfficerId: null, detail: "explicit order — hash chain verified only" };
+  if (!algorithmic) return { hashOk, reproducible: null, recomputedOfficerId: null, detail: "explicit order — own hash checked only (chain linkage is reported separately as chainOk/seqOk)" };
   const i = r.inputs as { facts: CaseFacts; candidates: Candidate[]; exclusions: Exclusions };
   try {
     const out = selectOfficer({
@@ -398,7 +403,18 @@ export const roundRobinPoolKey = (facts: CaseFacts): string => `rr:${facts.court
 /** Hard blocks for an explicitly named officer (transfer / approval): conflict of interest or prior recusal. */
 export function explicitBlockReasons(officerId: string, facts: CaseFacts, ex: Exclusions): string[] {
   const out: string[] = [];
-  if (ex.conflictRules.some((r) => r.officerId === officerId && conflictMatches(r, facts))) out.push(R.CONFLICT);
-  if (ex.recusedOfficerIds.includes(officerId)) out.push(R.RECUSED);
+  if (ex.conflictRules.some((r) => sameId(r.officerId, officerId) && conflictMatches(r, facts))) out.push(R.CONFLICT);
+  if (hasId(ex.recusedOfficerIds, officerId)) out.push(R.RECUSED);
   return out;
+}
+
+/**
+ * Chain linkage as a CHAIN (the row hash already covers its own prev_hash, so this is what catches a
+ * rewritten-and-rehashed row): seq 1 must link to GENESIS; seq N must have a predecessor N-1 whose
+ * decision_hash equals this row's prev_hash.
+ */
+export function verifyChainLink(caseSeq: number, prevHash: string, predecessor: { caseSeq: number; decisionHash: string } | undefined): { chainOk: boolean; seqOk: boolean } {
+  if (caseSeq === 1) return { chainOk: prevHash === GENESIS, seqOk: true };
+  const seqOk = !!predecessor && predecessor.caseSeq === caseSeq - 1;
+  return { seqOk, chainOk: seqOk && predecessor!.decisionHash === prevHash };
 }

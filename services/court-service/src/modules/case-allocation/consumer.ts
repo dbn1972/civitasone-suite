@@ -45,6 +45,9 @@ async function selectAndRecord(
     manualOfficerId: string | null; seed: string | null; kind: "allocate" | "reallocate"; supersedesId: string | null;
   },
 ): Promise<{ status: "allocated" | "pending_approval"; officerId: string; courtId: string | null; benchId: string | null; decisionId: string }> {
+  // Re-source parties server-side inside this tx (never trust the command's snapshot alone).
+  const facts = await service.withServerPartiesTx(tx, ctx.tenantId, a.facts);
+  a = { ...a, facts };
   const rule = await service.loadAllocationRuleTx(tx, ctx.tenantId, a.facts.caseTypeCode);
   if (!rule.enabledMethods.includes(a.method)) throw new NonRetryableError(`ALLOCATION_METHOD_DISABLED: '${a.method}'`);
   const exclusions = await service.buildExclusionsTx(tx, ctx.tenantId, a.caseId, a.candidates.map((c) => c.officerId), rule);
@@ -53,7 +56,7 @@ async function selectAndRecord(
   const manual = a.method === "manual_with_approval";
   const decision = await service.appendDecisionTx(tx, {
     tenantId: ctx.tenantId, caseId: a.caseId, allocationId: a.allocationId, kind: manual ? "propose" : a.kind, method: a.method,
-    inputs: { facts: a.facts, candidates: canonicalCandidates(a.candidates), exclusions, manualOfficerId: a.manualOfficerId, rule },
+    inputs: { facts: a.facts, factsProvenance: service.factsProvenance(a.facts, exclusions), candidates: canonicalCandidates(a.candidates), exclusions, manualOfficerId: a.manualOfficerId, rule },
     selection, chosen: { officerId: selection.chosenOfficerId, courtId: selection.chosenCourtId, benchId: selection.chosenBenchId },
     decidedBy: ctx.actorId,
   });
@@ -103,16 +106,16 @@ export function registerCaseAllocationConsumers(
       try { assertAllocationChecker(cur.allocatedBy, msg.actorId); assertAllocationTransition(cur.status, target); }
       catch (e) { throw new NonRetryableError((e as Error).message); }
       const facts = await service.factsForAllocationTx(tx, p.tenantId, cur.caseId, cur.lastDecisionId, { partyIds: [], advocateIds: [] });
+      const rule = await service.loadAllocationRuleTx(tx, p.tenantId, facts.caseTypeCode);
+      const ex = await service.buildExclusionsTx(tx, p.tenantId, cur.caseId, [cur.officerId], rule);
       if (target === "allocated") {
         // Conflicts may have been declared since the proposal — re-check the named officer at approval time.
-        const rule = await service.loadAllocationRuleTx(tx, p.tenantId, facts.caseTypeCode);
-        const ex = await service.buildExclusionsTx(tx, p.tenantId, cur.caseId, [cur.officerId], rule);
         const blocked = service.explicitBlock(cur.officerId, facts, ex);
         if (blocked) throw new NonRetryableError(`ALLOCATION_CONFLICT_OF_INTEREST: officer ${cur.officerId}: ${blocked}`);
       }
       const decision = await service.appendDecisionTx(tx, {
         tenantId: p.tenantId, caseId: cur.caseId, allocationId: cur.id, kind: p.decision, method: cur.method as AllocationMethod,
-        inputs: { facts, proposedBy: cur.allocatedBy, proposalDecisionId: cur.lastDecisionId, remarks: p.remarks ?? null },
+        inputs: { facts, factsProvenance: service.factsProvenance(facts, ex), proposedBy: cur.allocatedBy, proposalDecisionId: cur.lastDecisionId, remarks: p.remarks ?? null },
         selection: { rationale: `${p.decision} of manual allocation by ${msg.actorId}${p.remarks ? `: ${p.remarks}` : ""}` },
         chosen: { officerId: cur.officerId, courtId: cur.courtId, benchId: cur.benchId }, decidedBy: msg.actorId,
       });
@@ -149,7 +152,7 @@ export function registerCaseAllocationConsumers(
       });
       const decision = await service.appendDecisionTx(tx, {
         tenantId: p.tenantId, caseId: cur.caseId, allocationId: newId, kind: "transfer", method: "transfer_order",
-        inputs: { facts, fromAllocationId: cur.id, fromOfficerId: cur.officerId, fromCourtId: cur.courtId, toOfficerId: p.toOfficerId, toCourtId: p.toCourtId, toBenchId: p.toBenchId, orderRef: p.orderRef, reason: p.reason, exclusions: ex },
+        inputs: { facts, factsProvenance: service.factsProvenance(facts, ex), fromAllocationId: cur.id, fromOfficerId: cur.officerId, fromCourtId: cur.courtId, toOfficerId: p.toOfficerId, toCourtId: p.toCourtId, toBenchId: p.toBenchId, orderRef: p.orderRef, reason: p.reason, exclusions: ex },
         selection: { rationale: `transfer order ${p.orderRef}: ${p.reason}` },
         chosen: { officerId: p.toOfficerId, courtId: p.toCourtId, benchId: p.toBenchId }, decidedBy: msg.actorId,
       });
@@ -175,7 +178,7 @@ export function registerCaseAllocationConsumers(
       if (cur.status !== "allocated") throw new NonRetryableError(`ALLOCATION_INVALID_TRANSITION: allocation is '${cur.status}'`);
       const c = await repo.getCaseBasicsTx(tx, p.tenantId, cur.caseId);
       if (!c) throw new NonRetryableError(`CASE_NOT_FOUND: ${cur.caseId}`);
-      const facts = service.buildFacts(cur.caseId, c, p.facts);
+      const facts = service.buildFacts(cur.caseId, c, p.facts, await service.casePartyIdsTx(tx, p.tenantId, cur.caseId));
 
       await versionedUpdate(tx, courtCaseAllocation, {
         id: cur.id, tenantId: p.tenantId, expectedVersion: p.expectedVersion,

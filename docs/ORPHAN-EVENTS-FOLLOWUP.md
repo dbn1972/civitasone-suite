@@ -54,3 +54,10 @@ The probable consumer is a judgement from the topic name and emit site, not a ve
 ## Related (left in their current class)
 - `parking.pass.created` (parking-service, class b): carries an amount and a paymentRef but no challan, so a finance/revenue consumer may eventually be wanted. Review when scheduling the parking payment consumers.
 - `admin.tenant.reactivated` (admin-service, class b): sibling of `admin.tenant.lifecycle_notification` (class a); review together when the tenant-lifecycle notification consumer is built.
+
+## Added 2027-01-02 (Court Wave 9, case-allocation §16/§45)
+Kept in the court-service PRODUCER_ONLY_ALLOWLIST so the contract gate stays green, but these are DEFERRED hand-offs, not "no consumer by design":
+- `court.allocation.allocated` (court-service, `CaseAllocated` §45): needs consumers for officer/party notification (notification-service), cause-list/hearing scheduling (court-service cause-list), and case-registry assigned bench/officer.
+- `court.allocation.transferred` (court-service): same three — notify the new officer and parties, re-list on the cause list, update the registry's assigned bench.
+- `court.allocation.recused` (court-service): notification of the recusal, cause-list re-listing, registry update.
+- `court.allocation.conflict_declared` is an honest audit/status fact (conflict-rule history); no consumer expected.
