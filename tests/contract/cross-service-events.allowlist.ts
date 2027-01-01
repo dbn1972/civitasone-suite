@@ -1,4 +1,4 @@
-import { NO_CONSUMER_BY_DESIGN, NO_CONSUMER_CATEGORY, NO_CONSUMER_DECISION_REF, NO_CONSUMER_DECISION_REF_2026_12_12, NO_CONSUMER_DECISION_REF_2027_01_01 } from "./cross-service-events.no-consumer.js";
+import { NO_CONSUMER_BY_DESIGN, NO_CONSUMER_CATEGORY, NO_CONSUMER_DECISION_REF, NO_CONSUMER_DECISION_REF_2026_12_12 } from "./cross-service-events.no-consumer.js";
 
 /**
  * Documented exceptions for the cross-service event contract gate.
@@ -29,19 +29,19 @@ export const PRODUCER_ONLY_ALLOWLIST: Record<string, string> = {
   // debt (variance GL posting), see docs/ORPHAN-EVENTS-FOLLOWUP.md.
   "stock.physical.pending_approval": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical pending approval audit/status fact (stock verification count awaiting a checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
   "stock.physical.rejected": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — physical rejected audit/status fact (stock verification count refused by the checker) in the stock maker-checker history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
-  "court.limitation.computed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation computed audit/status fact (a statutory clock was calculated for a case); no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.limitation.expiring": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation expiring audit/status fact (a clock is within its warning window); the alert/notification consumer is the deferred section 20 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.limitation.expired": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation expired audit/status fact (a clock lapsed); the alert/notification consumer is the deferred section 20 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.condonation.filed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation filed audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.condonation.approved": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation approved audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.condonation.rejected": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation rejected audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.sla.paused": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla paused audit/status fact in the disposal SLA history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.sla.resumed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla resumed audit/status fact in the disposal SLA history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.sla.breached": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla breached audit/status fact in the disposal SLA history; the alert/dashboard consumer is the deferred section 42 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.order.reserved": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved audit/status fact (judgment reserved for pronouncement) in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.order.reserved_overdue": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved overdue audit/status fact in the reserved-order history; the alert/dashboard consumer is the deferred section 20/42 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.order.reserved_extended": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved extended audit/status fact in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
-  "court.order.reserved_pronounced": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved pronounced audit/status fact in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2027_01_01}`,
+  "court.limitation.computed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation computed audit/status fact (a statutory clock was calculated for a case); no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.limitation.expiring": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation expiring audit/status fact (a clock is within its warning window); the alert/notification consumer is the deferred section 20 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.limitation.expired": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — limitation expired audit/status fact (a clock lapsed); the alert/notification consumer is the deferred section 20 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.condonation.filed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation filed audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.condonation.approved": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation approved audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.condonation.rejected": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — condonation rejected audit/status fact in the delay-condonation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.sla.paused": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla paused audit/status fact in the disposal SLA history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.sla.resumed": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla resumed audit/status fact in the disposal SLA history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.sla.breached": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — sla breached audit/status fact in the disposal SLA history; the alert/dashboard consumer is the deferred section 42 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.order.reserved": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved audit/status fact (judgment reserved for pronouncement) in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.order.reserved_overdue": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved overdue audit/status fact in the reserved-order history; the alert/dashboard consumer is the deferred section 20/42 wave; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.order.reserved_extended": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved extended audit/status fact in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "court.order.reserved_pronounced": `${NO_CONSUMER_CATEGORY} — 2027-01-01 — order reserved pronounced audit/status fact in the reserved-order history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
   "legal.limitation.alert": `${NO_CONSUMER_CATEGORY} — 2026-12-12 — limitation alert audit/notification fact (statutory deadline approaching) in the legal limitation history; no business consumer expected — ${NO_CONSUMER_DECISION_REF_2026_12_12}`,
   // NOTE: `audit.event.record` was previously listed here on the stated grounds
   // that audit-service had "no per-topic CONSUMED_EVENTS declaration". That was
@@ -117,7 +117,7 @@ export function allowlistIntegrityErrors(): string[] {
         if (!purpose.toLowerCase().includes(named)) {
           errs.push(`${name}["${topic}"] NO CONSUMER purpose must name the event ("${named}")`);
         }
-        if (!ref.includes(NO_CONSUMER_DECISION_REF) && !ref.includes(NO_CONSUMER_DECISION_REF_2026_12_12) && !ref.includes(NO_CONSUMER_DECISION_REF_2027_01_01)) {
+        if (!ref.includes(NO_CONSUMER_DECISION_REF) && !ref.includes(NO_CONSUMER_DECISION_REF_2026_12_12)) {
           errs.push(`${name}["${topic}"] NO CONSUMER entry must cite "${NO_CONSUMER_DECISION_REF}" or "${NO_CONSUMER_DECISION_REF_2026_12_12}"`);
         }
       }
