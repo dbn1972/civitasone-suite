@@ -10,11 +10,11 @@ export type { LimitationClockRow, DelayCondonationRow, SlaTrackerRow, ReservedOr
 
 // ─── Case / order lookups (read-only helpers for the engine) ────────────────────
 
-export type CaseCore = { id: string; caseType: string | null; filingDate: string | null; status: string; version: number };
+export type CaseCore = { id: string; caseType: string | null; courtId: string | null; filingDate: string | null; status: string; version: number };
 
 export async function getCaseCore(tx: Writer, tenantId: string, caseId: string): Promise<CaseCore | undefined> {
   const rows = await tx.select({
-    id: cases.id, caseType: cases.caseType, filingDate: cases.filingDate, status: cases.status, version: cases.version,
+    id: cases.id, caseType: cases.caseType, courtId: cases.courtId, filingDate: cases.filingDate, status: cases.status, version: cases.version,
   }).from(cases).where(and(eq(cases.tenantId, tenantId), eq(cases.id, caseId))).limit(1);
   return rows[0];
 }

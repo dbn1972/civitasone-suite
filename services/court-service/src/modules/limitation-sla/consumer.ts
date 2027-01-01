@@ -4,6 +4,7 @@ import { markProcessed, versionedUpdate } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import * as service from "./service.js";
+import { resolveWorkingCalendarTx } from "../working-calendar/service.js";
 import { limitationClock, delayCondonation, slaTracker, reservedOrder } from "./schema.js";
 import {
   newClock, evaluateClockStatus, isExpiring, daysRemaining, applyCondonation, assertCondonationChecker,
@@ -45,7 +46,8 @@ export function registerLimitationSlaConsumers(
       const triggerDate = p.triggerDate ?? await repo.getLatestOrderDate(tx, p.tenantId, p.caseId);
       if (!triggerDate) throw new NonRetryableError("LIMITATION_NOT_APPLICABLE: no trigger date");
 
-      const fresh = newClock(triggerDate, rule.periodDays);
+      const calendar = await resolveWorkingCalendarTx(tx, p.tenantId, c.courtId ?? null);
+      const fresh = newClock(triggerDate, rule.periodDays, calendar);
       const status = evaluateClockStatus(fresh, asOf);
       const clockId = p.clockId || deriveClockId(p.tenantId, p.caseId, p.triggerKind);
       const existing = await repo.getClockByCaseKind(tx, p.tenantId, p.caseId, p.triggerKind);
@@ -73,6 +75,7 @@ export function registerLimitationSlaConsumers(
       await service.emit(tx, ctx, EVENTS.limitationComputed, {
         caseId: p.caseId, clockId: existing?.id ?? clockId, triggerKind: p.triggerKind, triggerDate,
         periodDays: rule.periodDays, dueDate: fresh.dueDate,
+        rawDueDate: fresh.rawDueDate, rolledOver: fresh.rawDueDate !== fresh.dueDate,
       }, { action: "compute_limitation", resourceType: "court_limitation_clock", resourceId: existing?.id ?? clockId });
     });
   });
