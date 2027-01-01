@@ -4,7 +4,7 @@ import { enqueue, markProcessed, versionedUpdate, VersionConflictError } from ".
 import { COMMANDS, EVENTS } from "../../topics.js";
 import * as repo from "./repo.js";
 import { courtMediation, courtMediationSession } from "./schema.js";
-import { assertTransition, consentAllowsSessions, parsePaise, type MediationStatus } from "./domain.js";
+import { assertTransition, consentAllowsSessions, isOpen, parsePaise, type MediationStatus } from "./domain.js";
 
 type Base = { tenantId: string; id: string };
 type Ctx = { tenantId: string; actorId: string; correlationId: string };
@@ -31,6 +31,13 @@ async function guarded(fn: () => Promise<void>): Promise<void> {
   try { await fn(); } catch (e) {
     if (e instanceof VersionConflictError) throw new NonRetryableError(`MEDIATION_VERSION_CONFLICT: ${e.message}`);
     throw e;
+  }
+}
+
+/** Mirror of the command-layer mediator scoping: a `scoped` (mediator-only) actor must be THIS mediation's assigned mediator. */
+function assertScope(scoped: boolean | undefined, cur: repo.MediationRow, actorId: string): void {
+  if (scoped && (cur.mediatorActorId === null || cur.mediatorActorId !== actorId)) {
+    throw new NonRetryableError("MEDIATION_NOTES_FORBIDDEN: only the mediator assigned to this mediation may act on it");
   }
 }
 
@@ -92,13 +99,14 @@ export function registerCourtMediationConsumers(
       }));
     });
 
-  register<Base & { partyId: string; partyActorId: string | null; decision: string; decidedOn: string }>(
+  register<Base & { scoped?: boolean; partyId: string; partyActorId: string | null; decision: string; decidedOn: string }>(
     COMMANDS.recordMediationConsent, async (msg) => {
       const p = msg.payload;
       await db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;
         const ctx = { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
         const cur = await loadLocked(tx, p);
+        assertScope(p.scoped, cur, msg.actorId);
         if (cur.status !== "mediator_assigned" && cur.status !== "in_session") {
           throw new NonRetryableError(`MEDIATION_INVALID_TRANSITION: consent cannot be recorded while the mediation is '${cur.status}'`);
         }
@@ -113,7 +121,7 @@ export function registerCourtMediationConsumers(
     });
 
   register<Base & {
-    sessionId: string; sessionDate: string; mode: string; locationRef: string | null; status: string;
+    scoped?: boolean; sessionId: string; sessionDate: string; mode: string; locationRef: string | null; status: string;
     attendedPartyIds: string[]; mediatorAttended: boolean; outcome: string | null;
   }>(COMMANDS.recordMediationSession, async (msg) => {
     const p = msg.payload;
@@ -121,6 +129,7 @@ export function registerCourtMediationConsumers(
       if (!(await markProcessed(tx, msg.messageId))) return;
       const ctx = { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
       const cur = await loadLocked(tx, p);
+      assertScope(p.scoped, cur, msg.actorId);
       if (cur.status !== "mediator_assigned" && cur.status !== "in_session") {
         throw new NonRetryableError(`MEDIATION_INVALID_TRANSITION: a session cannot be recorded while the mediation is '${cur.status}'`);
       }
@@ -147,18 +156,24 @@ export function registerCourtMediationConsumers(
   });
 
   register<Base & {
-    sessionId: string; expectedVersion: number; status?: string; attendedPartyIds?: string[]; mediatorAttended?: boolean; outcome?: string;
+    scoped?: boolean; sessionId: string; expectedVersion: number; status?: string; attendedPartyIds?: string[]; mediatorAttended?: boolean; outcome?: string;
   }>(COMMANDS.updateMediationSession, async (msg) => {
     const p = msg.payload;
     await guarded(() => db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const ctx = { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
       const med = await loadLocked(tx, p);
+      assertScope(p.scoped, med, msg.actorId);
+      if (!isOpen(med.status)) throw new NonRetryableError(`MEDIATION_INVALID_TRANSITION: a session cannot be updated while the mediation is '${med.status}'`);
       const s = await repo.getSessionTx(tx as never, p.tenantId, p.id, p.sessionId);
       if (!s) throw new NonRetryableError(`MEDIATION_NOT_FOUND: session ${p.sessionId}`);
       const status = p.status ?? s.status;
       const outcome = p.outcome ?? s.outcome;
       if (outcome !== null && status !== "held") throw new NonRetryableError("MEDIATION_INVALID: an outcome can only be recorded for a held session");
+      if (status === "held") {
+        const gate = consentAllowsSessions((await repo.listConsentsTx(tx, p.tenantId, p.id)).map((c) => c.decision));
+        if (!gate.ok) throw new NonRetryableError(`MEDIATION_INVALID: sessions require consent: ${gate.reason}`);
+      }
       if (s.status !== "scheduled" && status !== s.status) throw new NonRetryableError(`MEDIATION_INVALID_TRANSITION: session is already '${s.status}'`);
       await versionedUpdate(tx, courtMediationSession, {
         id: p.sessionId, tenantId: p.tenantId, expectedVersion: p.expectedVersion, entity: "court_mediation_session",
@@ -198,13 +213,14 @@ export function registerCourtMediationConsumers(
       });
     });
 
-  register<Base & { expectedVersion: number; settlementSummary: string; settlementAmountMinor: string | null; settlementDate: string; lokAdalatRef: string | null }>(
+  register<Base & { scoped?: boolean; expectedVersion: number; settlementSummary: string; settlementAmountMinor: string | null; settlementDate: string; lokAdalatRef: string | null }>(
     COMMANDS.settleMediation, async (msg) => {
       const p = msg.payload;
       await guarded(() => db.transaction(async (tx) => {
         if (!(await markProcessed(tx, msg.messageId))) return;
         const ctx = { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
         const cur = await loadLocked(tx, p);
+        assertScope(p.scoped, cur, msg.actorId);
         transition(cur.status, "settled");
         let amount: bigint | null = null;
         try { amount = p.settlementAmountMinor === null ? null : parsePaise(p.settlementAmountMinor); } catch (e) { throw new NonRetryableError((e as Error).message); }
@@ -221,12 +237,13 @@ export function registerCourtMediationConsumers(
       }));
     });
 
-  register<Base & { expectedVersion: number; failureReasonCode: string }>(COMMANDS.failMediation, async (msg) => {
+  register<Base & { scoped?: boolean; expectedVersion: number; failureReasonCode: string }>(COMMANDS.failMediation, async (msg) => {
     const p = msg.payload;
     await guarded(() => db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const ctx = { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId };
       const cur = await loadLocked(tx, p);
+      assertScope(p.scoped, cur, msg.actorId);
       transition(cur.status, "failed");
       await versionedUpdate(tx, courtMediation, {
         id: p.id, tenantId: p.tenantId, expectedVersion: p.expectedVersion, entity: "court_mediation",

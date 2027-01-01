@@ -24,6 +24,7 @@ const T = randomUUID();
 const OTHER_T = randomUUID();
 const CASE = randomUUID();
 const CASE2 = randomUUID();
+const CASE3 = randomUUID();
 const JUDGE = randomUUID();
 const REGISTRAR = randomUUID();
 const CLERK = randomUUID();
@@ -86,6 +87,8 @@ beforeAll(async () => {
       VALUES (${CASE}, ${T}, 'UPLK010045672026', 'civil', 'pending', 'pending', 'Ram Prakash v. Shyam Narayan (boundary dispute)', '2026-08-11')`;
     await sql`INSERT INTO court.cases (id, tenant_id, cnr_number, case_type, status, stage, title, filing_date)
       VALUES (${CASE2}, ${T}, 'UPLK010051232026', 'civil', 'pending', 'pending', 'Meena Devi v. Ramesh Gupta', '2026-09-02')`;
+    await sql`INSERT INTO court.cases (id, tenant_id, cnr_number, case_type, status, stage, title, filing_date)
+      VALUES (${CASE3}, ${T}, 'UPLK010067892026', 'civil', 'pending', 'pending', 'Savitri Devi v. Harish Chandra (partition)', '2026-10-05')`;
   });
 });
 
@@ -349,5 +352,95 @@ describe("failure report -> return to court (second case)", () => {
     expect((await post(`/v1/court/cases/${CASE2}/mediations`, { referralDate: "2027-02-01", referralReason: "fresh attempt after Lok Adalat" }, asJudge())).statusCode).toBe(202);
     await drainAllQueues();
     expect((await get(`/v1/court/cases/${CASE2}/mediations`)).json().count).toBe(2);
+  });
+});
+
+describe("mediator scoping + session/consent state-machine guards (review fixes)", () => {
+  let M3 = "";
+  let S3 = "";
+  const asOther = () => hdr(["mediator"], OTHER_MEDIATOR);
+  const detail = async () => (await get(`/v1/court/mediations/${M3}`)).json();
+
+  it("set-up: refer, assign MEDIATOR, the ASSIGNED mediator records consent (202)", async () => {
+    M3 = (await post(`/v1/court/cases/${CASE3}/mediations`, { referralDate: "2027-02-02", referralReason: "Partition suit; parties willing to explore amicable settlement" }, asJudge())).json().mediationId;
+    await drainAllQueues();
+    expect((await post(`/v1/court/mediations/${M3}/mediator`, { mediatorRefType: "external_mediator", mediatorRefId: MEDIATOR_REF, mediatorActorId: MEDIATOR, expectedVersion: 1 })).statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY1, decision: "consented", decidedOn: "2027-02-03" }, asMediator())).statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await detail()).consents).toHaveLength(1);
+  });
+
+  it("a NON-assigned mediator gets 403 on consent, session, session-update, settle and fail", async () => {
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY2, partyActorId: OTHER_MEDIATOR, decision: "consented", decidedOn: "2027-02-03" }, asOther())).statusCode).toBe(403);
+    expect((await post(`/v1/court/mediations/${M3}/sessions`, { sessionDate: "2027-02-10", mode: "virtual" }, asOther())).statusCode).toBe(403);
+    S3 = (await post(`/v1/court/mediations/${M3}/sessions`, { sessionDate: "2027-02-10", mode: "virtual" }, asMediator())).json().sessionId;
+    await drainAllQueues();
+    expect((await patch(`/v1/court/mediations/${M3}/sessions/${S3}`, { status: "held", expectedVersion: 1 }, asOther())).statusCode).toBe(403);
+    const v = (await detail()).mediation.version;
+    expect((await post(`/v1/court/mediations/${M3}/settle`, { settlementSummary: "Partition by metes and bounds", settlementDate: "2027-02-12", expectedVersion: v }, asOther())).statusCode).toBe(403);
+    expect((await post(`/v1/court/mediations/${M3}/fail`, { failureReasonCode: "no_consensus", expectedVersion: v }, asOther())).statusCode).toBe(403);
+    await drainAllQueues();
+    const d = await detail();
+    expect(d.consents).toHaveLength(1);            // the attacker's consent (with a planted partyActorId) never landed
+    expect(d.sessions).toHaveLength(1);
+    expect(d.mediation.status).toBe("mediator_assigned");
+    // and the planted principal gets no shared-note access
+    expect((await get(`/v1/court/mediations/${M3}/notes`, hdr(["advocate"], OTHER_MEDIATOR))).statusCode).toBe(403);
+  });
+
+  it("the CONSUMER re-checks scoping: a forged scoped command from a non-assigned actor is dead-lettered, not applied", async () => {
+    await queue.publish("court.mediation.consent.record", {
+      messageId: randomUUID(), type: "court.mediation.consent.record", tenantId: T, actorId: OTHER_MEDIATOR, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { tenantId: T, id: M3, scoped: true, partyId: PARTY2, partyActorId: OTHER_MEDIATOR, decision: "consented", decidedOn: "2027-02-03" },
+    });
+    await drainAllQueues();
+    expect((await detail()).consents).toHaveLength(1);
+  });
+
+  it("note sessionId must belong to the mediation (422)", async () => {
+    expect((await post(`/v1/court/mediations/${M3}/notes`, { body: "Parties exchanged documents", sessionId: randomUUID() }, asMediator())).statusCode).toBe(422);
+    expect((await post(`/v1/court/mediations/${M3}/notes`, { body: "Parties exchanged documents", sessionId: S3 }, asMediator())).statusCode).toBe(202);
+  });
+
+  it("same-day consented -> declined -> consented is NOT deduped: the party ends consented (version 3)", async () => {
+    for (const decision of ["consented", "declined", "consented"]) {
+      expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY2, decision, decidedOn: "2027-02-04" })).statusCode).toBe(202);
+      await drainAllQueues();
+    }
+    const c = (await detail()).consents.find((x: { partyId: string }) => x.partyId === PARTY2);
+    expect(c).toMatchObject({ decision: "consented" });
+    expect(c.version).toBe(3);
+  });
+
+  it("re-recording consent WITHOUT partyActorId preserves the earlier principal (note access kept)", async () => {
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY1, partyActorId: PARTY1_ACTOR, decision: "consented", decidedOn: "2027-02-05" })).statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY1, decision: "consented", decidedOn: "2027-02-06" })).statusCode).toBe(202);
+    await drainAllQueues();
+    expect((await get(`/v1/court/mediations/${M3}/notes`, hdr(["advocate"], PARTY1_ACTOR))).statusCode).toBe(200);
+  });
+
+  it("updateSession->held is refused while a party has declined (422), and does not advance the mediation", async () => {
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY2, decision: "declined", decidedOn: "2027-02-07" })).statusCode).toBe(202);
+    await drainAllQueues();
+    const s = (await detail()).sessions[0];
+    expect((await patch(`/v1/court/mediations/${M3}/sessions/${S3}`, { status: "held", expectedVersion: s.version }, asMediator())).statusCode).toBe(422);
+    const d = await detail();
+    expect(d.sessions[0].status).toBe("scheduled");
+    expect(d.mediation.status).toBe("mediator_assigned");
+  });
+
+  it("updateSession->held is refused once the mediation is failed (422): nothing moves", async () => {
+    expect((await post(`/v1/court/mediations/${M3}/consents`, { partyId: PARTY2, decision: "consented", decidedOn: "2027-02-08" })).statusCode).toBe(202);
+    await drainAllQueues();
+    const v = (await detail()).mediation.version;
+    expect((await post(`/v1/court/mediations/${M3}/fail`, { failureReasonCode: "no_consensus", expectedVersion: v }, asMediator())).statusCode).toBe(202);
+    await drainAllQueues();
+    const s = (await detail()).sessions[0];
+    expect((await patch(`/v1/court/mediations/${M3}/sessions/${S3}`, { status: "held", expectedVersion: s.version }, asMediator())).statusCode).toBe(422);
+    const d = await detail();
+    expect(d.sessions[0].status).toBe("scheduled");
+    expect(d.mediation.status).toBe("failed");
   });
 });
