@@ -114,6 +114,13 @@ export const COMMANDS = {
   extendReservedOrder:        "court.reserved.extend",
   /** payload: { asOf, expiryWarningDays? } — sweep running clocks/SLAs/reservations for expiry/breach/overdue */
   sweepLimitationSla:         "court.limitation_sla.sweep",
+  /** §20 adjournment management */
+  /** payload: { adjournmentId, hearingId, caseId, requestedByKind, requestingPartyId, reason, supportingDocRef, delayAttribution, requestDate, hearingDate, previousAdjournmentCount } — record a request */
+  requestAdjournment:         "court.adjournment.request",
+  /** payload: { adjournmentId, reason?, supportingDocRef?, delayAttribution?, expectedVersion } — amend an undecided request */
+  amendAdjournment:           "court.adjournment.amend",
+  /** payload: { adjournmentId, decision, nextHearingDate?, costImposedMinor?, delayAttribution?, officerRemarks?, expectedVersion, asOf } — maker-checker decision */
+  decideAdjournment:          "court.adjournment.decide",
   /** §7/§17.4/§18 working calendar master */
   /** payload: { id, courtId?, holidayDate, name, scope, recurringAnnual } — create a holiday */
   createHoliday:              "court.calendar.holiday.create",
@@ -129,6 +136,49 @@ export const COMMANDS = {
   deactivateVacation:         "court.calendar.vacation.deactivate",
   /** payload: { id, courtId?, weeklyOffDays, rolloverEnabled, expectedVersion? } — upsert weekly-off config */
   upsertCalendarConfig:       "court.calendar.config.upsert",
+  /** §8 court officer & staff master + officer<->court mapping history */
+  /** payload: { id, officerCode, fullName, designation, userId?, employeeRef?, email?, phone?, dscRef?, activeFrom?, activeTo? } */
+  registerOfficer:            "court.officer.register",
+  /** payload: { id, expectedVersion, ...changed officer master fields } */
+  updateOfficer:              "court.officer.update",
+  /** payload: { id, expectedVersion, today } — soft-deactivate (refused while the officer holds an open assignment) */
+  deactivateOfficer:          "court.officer.deactivate",
+  /** payload: { id, expectedVersion } — re-activate a deactivated officer */
+  reactivateOfficer:          "court.officer.reactivate",
+  /** payload: { id, officerId, courtId, designation, assignmentType, effectiveFrom, effectiveTo?, delegatedByOfficerId?, ...detail } */
+  assignOfficer:              "court.officer.assign",
+  /** payload: { id, expectedVersion, effectiveTo, reason? } — close an assignment (history kept) */
+  endOfficerAssignment:       "court.officer.assignment.end",
+  /** payload: { id, expectedVersion, newId, toCourtId, designation?, effectiveFrom, effectiveTo?, ...detail } — close + open */
+  transferOfficer:            "court.officer.transfer",
+  /** payload: { id (substitute assignment), coveredAssignmentId, substituteOfficerId, designation?, effectiveFrom, effectiveTo?, ...detail } */
+  setOfficerSubstitute:       "court.officer.substitute.set",
+  /** §7/§17.2/§18 court-room master */
+  /** payload: { id, courtId, roomCode, name, roomType, capacity, building?, floor?, location?, vcEnabled, facilities, openingTime?, closingTime? } — create a room */
+  createRoom:                 "court.room.create",
+  /** payload: { id, expectedVersion, ...changed room fields } — amend a room (incl. active <-> under_maintenance) */
+  updateRoom:                 "court.room.update",
+  /** payload: { id, expectedVersion } — decommission a room (soft, terminal) */
+  deactivateRoom:             "court.room.deactivate",
+  /** payload: { id, roomId, kind, reason, startAt, endAt } — set a maintenance/event blackout window */
+  createRoomBlackout:         "court.room.blackout.create",
+  /** payload: { id, roomId, expectedVersion } — cancel a blackout window (soft: active=false) */
+  cancelRoomBlackout:         "court.room.blackout.cancel",
+  /** §31 court fee management — ALL money fields are decimal-digit STRINGS of whole paise (BigInt is not JSON-safe) */
+  /** payload: { id, feeType, caseType?, courtId?, action?, label, calcMethod, baseMinor, unitMinor, rateBps, minMinor, maxMinor?, effectiveFrom, effectiveTo? } */
+  createFeeSchedule:          "court.fee.schedule.create",
+  /** payload: { id, expectedVersion, label?, calcMethod?, baseMinor?, unitMinor?, rateBps?, minMinor?, maxMinor?, effectiveTo?, active? } */
+  amendFeeSchedule:           "court.fee.schedule.amend",
+  /** payload: { id, caseId?, refType, refId?, feeType, caseType?, courtId?, action?, quantity, claimValueMinor?, asOf } — server recomputes the fee */
+  assessFee:                  "court.fee.assess",
+  /** payload: { paymentId, assessmentId, amountMinor, mode, paymentRef, treasuryRef?, paidAt } — record a payment + issue the e-receipt */
+  recordFeePayment:           "court.fee.payment.record",
+  /** payload: { paymentId, statementMinor, treasuryRef?, expectedVersion } — reconcile a payment against the treasury/bank statement */
+  reconcileFeePayment:        "court.fee.payment.reconcile",
+  /** payload: { id, assessmentId, kind: exemption|waiver|refund, basis, reason, amountMinor?, paymentId? } — maker request */
+  requestFeeAdjustment:       "court.fee.adjustment.request",
+  /** payload: { id, decision: approved|rejected, remarks?, expectedVersion } — checker decision (decider != requester) */
+  decideFeeAdjustment:        "court.fee.adjustment.decide",
 } as const;
 
 /**
@@ -211,6 +261,18 @@ export const EVENTS = {
   delayCondonationApproved:   "court.condonation.approved",
   /** payload: { caseId, clockId, condonationId } */
   delayCondonationRejected:   "court.condonation.rejected",
+  /** §20 payload: { adjournmentId, caseId, hearingId, requestedByKind, delayAttribution, previousAdjournmentCount, alertFlags } */
+  adjournmentRequested:       "court.adjournment.requested",
+  /** §20 payload: { adjournmentId, caseId, hearingId, nextHearingDate, delayDays, costImposedMinor (paise string), delayAttribution, impact: { slaTargetDate, slaBreachProjected, limitationDueDate, limitationAtRisk, ... }, alertFlags } — IMPACT is a projection; no clock is mutated */
+  adjournmentApproved:        "court.adjournment.approved",
+  /** §20 payload: { adjournmentId, caseId, hearingId } — remarks are free text (PII risk) and stay in the row + audit trail only */
+  adjournmentRejected:        "court.adjournment.rejected",
+  /** §20 payload: { adjournmentId, caseId, hearingId, costImposedMinor (paise string), delayAttribution } */
+  adjournmentCostImposed:     "court.adjournment.cost_imposed",
+  /** §20 alert payload: { adjournmentId, caseId, previousApprovedCount, maxPerCase } */
+  adjournmentLimitExceeded:   "court.adjournment.limit_exceeded",
+  /** §20 alert payload: { adjournmentId, caseId, nextHearingDate, slaBreachProjected, slaTargetDate, limitationAtRisk, limitationDueDate } */
+  adjournmentDisposalAtRisk:  "court.adjournment.disposal_at_risk",
   /** payload: { caseId, slaId, slaKind, targetDate, pausedSince, reason } */
   slaPaused:                  "court.sla.paused",
   /** payload: { caseId, slaId, slaKind, targetDate, resumedOn, pausedTotalDays } */
@@ -235,6 +297,46 @@ export const EVENTS = {
   calendarVacationDeactivated:"court.calendar.vacation_deactivated",
   /** payload: { configId, courtId, weeklyOffDays, rolloverEnabled } */
   calendarConfigSaved:        "court.calendar.config_saved",
+  /** §8 payload: { officerId, officerCode, designation, action: registered|updated } (no name/contact — PII-free) */
+  officerRegistered:          "court.officer.registered",
+  officerUpdated:             "court.officer.updated",
+  /** payload: { officerId, officerCode } */
+  officerDeactivated:         "court.officer.deactivated",
+  officerReactivated:         "court.officer.reactivated",
+  /** payload: { assignmentId, officerId, courtId, designation, assignmentType, effectiveFrom, effectiveTo } (regular | delegation) */
+  officerAssigned:            "court.officer.assigned",
+  /** payload: { assignmentId, officerId, courtId, designation, effectiveFrom, effectiveTo, parentAssignmentId? } */
+  officerAdditionalChargeSet: "court.officer.additional_charge_set",
+  /** payload: { assignmentId, officerId, courtId, effectiveTo, endReason: "ended" } */
+  officerAssignmentEnded:     "court.officer.assignment_ended",
+  /** payload: { officerId, fromAssignmentId, toAssignmentId, fromCourtId, toCourtId, designation, effectiveFrom } */
+  officerTransferred:         "court.officer.transferred",
+  /** payload: { assignmentId, coveredAssignmentId, coveredOfficerId, substituteOfficerId, courtId, designation, effectiveFrom, effectiveTo } */
+  officerSubstituteSet:       "court.officer.substitute_set",
+  /** §7/§17.2 payload: { roomId, courtId, roomCode, name, roomType, capacity, vcEnabled, status } */
+  roomCreated:                "court.room.created",
+  /** payload: { roomId, courtId, roomCode, changed: string[], status, previousStatus } */
+  roomUpdated:                "court.room.updated",
+  /** payload: { roomId, courtId, roomCode } */
+  roomDeactivated:            "court.room.deactivated",
+  /** payload: { blackoutId, roomId, courtId, kind, reason, startAt, endAt, action: created|cancelled } */
+  roomBlackoutSet:            "court.room.blackout_set",
+  /** §31 payload: { scheduleId, feeType, caseType, courtId, action, calcMethod, effectiveFrom, effectiveTo, active, mode: created|amended } (paise as strings) */
+  feeScheduleSaved:           "court.fee.schedule_saved",
+  /** payload: { assessmentId, caseId, feeType, scheduleId, grossMinor, netMinor } (paise as strings) */
+  feeAssessed:                "court.fee.assessed",
+  /** payload: { assessmentId, paymentId, caseId, amountMinor, mode, paymentRef, treasuryRef, receiptNo, paidAt, assessmentStatus } — the treasury/revenue hand-off fact */
+  feePaid:                    "court.fee.paid",
+  /** payload: { paymentId, assessmentId, receiptNo, amountMinor, mode, issuedAt } */
+  feeReceiptIssued:           "court.fee.receipt_issued",
+  /** payload: { assessmentId, adjustmentId, caseId, basis, approvedMinor, netMinor } */
+  feeExempted:                "court.fee.exempted",
+  /** payload: { assessmentId, adjustmentId, caseId, basis, approvedMinor, netMinor } */
+  feeWaived:                  "court.fee.waived",
+  /** payload: { assessmentId, adjustmentId, paymentId, caseId, basis, approvedMinor, treasuryRef } — treasury refund hand-off fact */
+  feeRefunded:                "court.fee.refunded",
+  /** payload: { paymentId, assessmentId, reconciliationStatus: matched|mismatched, paymentMinor, statementMinor, treasuryRef } */
+  feeReconciled:              "court.fee.reconciled",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to

@@ -67,6 +67,12 @@ export const KNOWN_NAMESPACES = [
   "limitation_period",
   /** §24 reserved-order statutory pronouncement limit — key `<case_type>` or `default`, value `{ maxDays }`. */
   "reserved_order_limit",
+  /** §8.1 officer/staff designation master — key = designation code (e.g. `tehsildar`); label = display name. */
+  "officer_designation",
+  /** §20/§47 adjournment requester vocabulary (litigant/advocate/administrative/court by default) — REPLACES defaults when configured. */
+  "adjournment_requester",
+  /** §20/§47 adjournment policy — key `<case_type>` or `default`, value `{ maxPerCase, repeatPartyThreshold, ageingCriticalDays, reservedThresholdDays }`. */
+  "adjournment_policy",
 ] as const;
 export type KnownNamespace = typeof KNOWN_NAMESPACES[number];
 

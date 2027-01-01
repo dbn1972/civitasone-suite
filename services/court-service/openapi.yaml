@@ -2363,3 +2363,492 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '422': { $ref: '#/components/responses/ErrorResponse' }
+  # ─────────────────────────── court-officer ───────────────────────────
+  # §8 Court Officer & Staff master + officer<->court mapping with preserved history (§8.2/§41).
+  # Designations are tenant config (config namespace officer_designation, §47), never a code enum.
+  # Assignments are temporal, append-only records: end/transfer close a record (effectiveTo), never delete.
+  /v1/court/officers/designations:
+    get:
+      tags: [court-officer]
+      summary: "Effective officer designation set (tenant officer_designation config, else the §8.1 fallback)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers:
+    post:
+      tags: [court-officer]
+      summary: "Register an officer / staff member"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [officerCode, fullName, designation], properties: { officerCode: { type: string }, fullName: { type: string }, designation: { type: string }, userId: { type: string, format: uuid }, employeeRef: { type: string }, email: { type: string }, phone: { type: string }, dscRef: { type: string }, activeFrom: { type: string, format: date }, activeTo: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-officer]
+      summary: "List officers (?status, ?designation, ?q, ?limit, ?offset)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/{id}:
+    get:
+      tags: [court-officer]
+      summary: "Get an officer"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+    patch:
+      tags: [court-officer]
+      summary: "Amend an officer (optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { fullName: { type: string }, designation: { type: string }, userId: { type: string, format: uuid, nullable: true }, employeeRef: { type: string, nullable: true }, email: { type: string, nullable: true }, phone: { type: string, nullable: true }, dscRef: { type: string, nullable: true }, activeFrom: { type: string, format: date, nullable: true }, activeTo: { type: string, format: date, nullable: true }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/deactivate:
+    post:
+      tags: [court-officer]
+      summary: "Soft-deactivate an officer (409 while the officer holds an open assignment)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/reactivate:
+    post:
+      tags: [court-officer]
+      summary: "Re-activate a deactivated officer"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/assignments:
+    post:
+      tags: [court-officer]
+      summary: "Assign an officer to a court (regular | additional_charge | delegation) for an effective period"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, effectiveFrom], properties: { courtId: { type: string, format: uuid }, designation: { type: string }, assignmentType: { type: string, enum: [regular, additional_charge, delegation] }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, delegatedByOfficerId: { type: string, format: uuid }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-officer]
+      summary: "Full assignment history of an officer, oldest first (?asOf= / ?onlyActive=true to filter)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/{id}/additional-charge:
+    post:
+      tags: [court-officer]
+      summary: "Set an additional charge (second court/post for an officer already holding a regular post)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, effectiveFrom], properties: { courtId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}:
+    get:
+      tags: [court-officer]
+      summary: "Get one assignment record"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/assignments/{id}/end:
+    post:
+      tags: [court-officer]
+      summary: "End an assignment (closes it at effectiveTo; history kept; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [effectiveTo, expectedVersion], properties: { effectiveTo: { type: string, format: date }, reason: { type: string }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}/transfer:
+    post:
+      tags: [court-officer]
+      summary: "Transfer: close this assignment the day before effectiveFrom and open a linked successor at the target court/designation"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [toCourtId, effectiveFrom, expectedVersion], properties: { toCourtId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, expectedVersion: { type: integer, minimum: 1 }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted (assignmentId + newAssignmentId), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}/substitute:
+    post:
+      tags: [court-officer]
+      summary: "Name a substitute officer to cover this assignment for a period (leave/vacancy); the covered assignment is not modified"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [substituteOfficerId, effectiveFrom], properties: { substituteOfficerId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/active:
+    get:
+      tags: [court-officer]
+      summary: "Active additional-charge / substitute / delegation mappings as of a date (?kind=, ?asOf=, ?courtId=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/courts/{courtId}/holders:
+    get:
+      tags: [court-officer]
+      summary: "Who holds a court as of a date (?asOf=, default today IST; ?designation, ?assignmentType); each holder flagged with covering substitutes"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: courtId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: asOf, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/courts/{courtId}/history:
+    get:
+      tags: [court-officer]
+      summary: "Full officer-mapping history of a court, oldest first"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: courtId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+
+  # ─────────────────────────── court-room ───────────────────────────
+  # §7/§17.2/§18 court-room master + availability query (status + operating hours + blackout windows,
+  # IST wall-clock). Rooms are NOT yet wired into cause-list slot allocation or the hearing calendar.
+  /v1/court/rooms:
+    post:
+      tags: [court-room]
+      summary: "Create a court room (room code unique per court)"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, roomCode, name, capacity], properties: { courtId: { type: string, format: uuid }, roomCode: { type: string }, name: { type: string }, roomType: { type: string, enum: [physical, virtual, hybrid] }, capacity: { type: integer, minimum: 1 }, building: { type: string }, floor: { type: string }, location: { type: string }, vcEnabled: { type: boolean }, facilities: { type: object, additionalProperties: true }, openingTime: { type: string, example: "10:00" }, closingTime: { type: string, example: "17:00" } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-room]
+      summary: "List rooms (?courtId=, ?status=, ?roomType=, ?vcEnabled=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/rooms/{id}:
+    get:
+      tags: [court-room]
+      summary: "Get a room"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+    patch:
+      tags: [court-room]
+      summary: "Amend a room (optimistic lock); status may toggle active <-> under_maintenance"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { name: { type: string }, roomType: { type: string, enum: [physical, virtual, hybrid] }, capacity: { type: integer, minimum: 1 }, building: { type: string, nullable: true }, floor: { type: string, nullable: true }, location: { type: string, nullable: true }, vcEnabled: { type: boolean }, facilities: { type: object, additionalProperties: true }, status: { type: string, enum: [active, under_maintenance] }, openingTime: { type: string, nullable: true }, closingTime: { type: string, nullable: true }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/deactivate:
+    post:
+      tags: [court-room]
+      summary: "Decommission a room (soft, terminal; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/blackouts:
+    post:
+      tags: [court-room]
+      summary: "Set a blackout/maintenance window: whole days (startDate+endDate, inclusive, IST) or instants (startAt+endAt)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { kind: { type: string, enum: [maintenance, renovation, event, other] }, reason: { type: string }, startDate: { type: string, format: date }, endDate: { type: string, format: date }, startAt: { type: string, format: date-time }, endAt: { type: string, format: date-time } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-room]
+      summary: "List a room's blackout windows (?includeInactive=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/rooms/{id}/blackouts/{blackoutId}/cancel:
+    post:
+      tags: [court-room]
+      summary: "Cancel a blackout window (soft; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: blackoutId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/availability:
+    get:
+      tags: [court-room]
+      summary: "Is the room available on ?date (IST), optionally for slot ?from=HH:MM&to=HH:MM? Respects status, operating hours, blackouts; returns reasons + freeWindows"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: from, in: query, required: false, schema: { type: string, example: "10:30" } }
+        - { name: to, in: query, required: false, schema: { type: string, example: "11:00" } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+
+  # ─────────────────────────── court-fee (§31) ───────────────────────────
+  # ALL money is BigInt PAISE: requests accept a whole-paise decimal string (or safe integer); responses
+  # carry every *Minor amount as a decimal STRING (never a float / JSON number).
+  /v1/court/fees/schedules:
+    post:
+      tags: [court-fee]
+      summary: "Create an effective-dated fee schedule row (fee type × case type × court × action; NULL = wildcard). Async: 202 + command bus"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [feeType, label, effectiveFrom], properties: { feeType: { type: string, enum: [filing, appeal, copy, process, inspection, penalty, cost] }, caseType: { type: string }, courtId: { type: string, format: uuid }, action: { type: string }, label: { type: string }, calcMethod: { type: string, enum: [flat, per_unit, ad_valorem] }, baseMinor: { type: string, description: whole paise }, unitMinor: { type: string }, rateBps: { type: integer, minimum: 0, maximum: 10000 }, minMinor: { type: string }, maxMinor: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '400': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-fee]
+      summary: "List fee schedules (?feeType, ?asOf, ?includeInactive)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/fees/schedules/{id}:
+    patch:
+      tags: [court-fee]
+      summary: "Amend a fee schedule (rates / effectiveTo / active) with optimistic lock expectedVersion"
+      x-roles: [court_admin, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 }, label: { type: string }, baseMinor: { type: string }, unitMinor: { type: string }, rateBps: { type: integer }, minMinor: { type: string }, maxMinor: { type: string, nullable: true }, effectiveTo: { type: string, format: date, nullable: true }, active: { type: boolean } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/compute:
+    get:
+      tags: [court-fee]
+      summary: "Compute (preview) the fee due from the schedule in force on ?asOf; returns the paise breakdown"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: feeType, in: query, required: true, schema: { type: string } }
+        - { name: caseId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: caseType, in: query, required: false, schema: { type: string } }
+        - { name: courtId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: action, in: query, required: false, schema: { type: string } }
+        - { name: quantity, in: query, required: false, schema: { type: integer } }
+        - { name: claimValueMinor, in: query, required: false, schema: { type: string } }
+        - { name: asOf, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/assessments:
+    post:
+      tags: [court-fee]
+      summary: "Assess the fee due for a filing/action (server recomputes from the schedule). Async: 202"
+      x-roles: [registrar, court_admin, court_clerk, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [feeType], properties: { feeType: { type: string }, caseId: { type: string, format: uuid }, caseType: { type: string }, courtId: { type: string, format: uuid }, action: { type: string }, quantity: { type: integer }, claimValueMinor: { type: string }, refType: { type: string }, refId: { type: string, format: uuid }, asOf: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-fee]
+      summary: "List fee assessments (?caseId, ?status, ?limit)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/fees/assessments/{id}:
+    get:
+      tags: [court-fee]
+      summary: "Read an assessment with its payments and exemption/waiver/refund requests (amounts as paise strings)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/assessments/{id}/payments:
+    post:
+      tags: [court-fee]
+      summary: "Record a payment (idempotent on paymentRef) and issue the e-receipt; treasury referenced by id only. Async: 202"
+      x-roles: [registrar, court_admin, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [amountMinor, mode, paymentRef], properties: { amountMinor: { type: string }, mode: { type: string, enum: [cash, online, challan, treasury, dd, cheque, upi] }, paymentRef: { type: string }, treasuryRef: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/assessments/{id}/adjustments:
+    post:
+      tags: [court-fee]
+      summary: "Maker step: request an exemption, waiver or refund (refund needs paymentId + amountMinor). Async: 202"
+      x-roles: [registrar, court_admin, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [kind, basis, reason], properties: { kind: { type: string, enum: [exemption, waiver, refund] }, basis: { type: string }, reason: { type: string }, amountMinor: { type: string }, paymentId: { type: string, format: uuid } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/adjustments/{id}/decide:
+    post:
+      tags: [court-fee]
+      summary: "Checker step: approve/reject an exemption, waiver or refund (decider must differ from requester; optimistic lock)"
+      x-roles: [registrar, court_admin, judge, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [decision, expectedVersion], properties: { decision: { type: string, enum: [approved, rejected] }, remarks: { type: string }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/payments/{id}/receipt:
+    get:
+      tags: [court-fee]
+      summary: "Read the e-receipt (receipt number, timestamp, mode, paise string amounts, reconciliation status)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/fees/payments/{id}/reconcile:
+    post:
+      tags: [court-fee]
+      summary: "Reconcile a payment against the treasury/bank statement amount (matched | mismatched). Optimistic lock"
+      x-roles: [registrar, court_admin, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [statementMinor, expectedVersion], properties: { statementMinor: { type: string }, treasuryRef: { type: string }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }

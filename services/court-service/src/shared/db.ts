@@ -25,6 +25,10 @@ import { parcelSchema } from "../modules/case-parcel/schema.js";
 import { publicLookupSchema } from "../modules/public-lookup/schema.js";
 import { limitationSlaSchema } from "../modules/limitation-sla/schema.js";
 import { workingCalendarSchema } from "../modules/working-calendar/schema.js";
+import { courtOfficerSchema } from "../modules/court-officer/schema.js";
+import { courtRoomSchema } from "../modules/court-room/schema.js";
+import { adjournmentSchema } from "../modules/adjournment/schema.js";
+import { courtFeeSchema } from "../modules/court-fee/schema.js";
 import { outboxSchema } from "./outbox.js";
 
 const SCHEMA = {
@@ -45,6 +49,10 @@ const SCHEMA = {
   ...publicLookupSchema,
   ...limitationSlaSchema,
   ...workingCalendarSchema,
+  ...courtOfficerSchema,
+  ...courtRoomSchema,
+  ...adjournmentSchema,
+  ...courtFeeSchema,
   ...outboxSchema,
 };
 
