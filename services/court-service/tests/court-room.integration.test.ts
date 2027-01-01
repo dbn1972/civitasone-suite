@@ -248,6 +248,22 @@ describe("room master CRUD through the command bus", () => {
       expect((await get(`/v1/court/rooms/${roomId}/blackouts?includeInactive=true`)).json().count).toBe(1);
       expect((await events("court.room.blackout_set")).map((e) => e.payload.action).sort()).toEqual(["cancelled", "created"]);
       expect((await post(`/v1/court/rooms/${roomId}/blackouts/${randomUUID()}/cancel`, { expectedVersion: 1 })).statusCode).toBe(404);
+      // recreating the identical cancelled window is refused (409) and emits nothing further
+      const again = await post(`/v1/court/rooms/${roomId}/blackouts`, {
+        kind: "maintenance", reason: "Air-conditioning servicing", startAt: "2027-03-15T12:00:00+05:30", endAt: "2027-03-15T14:00:00+05:30" });
+      expect(again.statusCode).toBe(409);
+      expect(again.json().error.code).toBe("ROOM_BLACKOUT_CANCELLED");
+      await drainAllQueues();
+      expect((await events("court.room.blackout_set")).length).toBe(2);
+      expect((await avail("date=2027-03-15&from=12:00&to=13:00")).json().available).toBe(true);
+      // a slightly different window is a new blackout and works
+      expect((await post(`/v1/court/rooms/${roomId}/blackouts`, { kind: "maintenance", reason: "AC servicing (rescheduled)", startAt: "2027-03-15T12:00:00+05:30", endAt: "2027-03-15T14:30:00+05:30" })).statusCode).toBe(202);
+      await drainAllQueues();
+      expect((await avail("date=2027-03-15&from=12:00&to=13:00")).json().available).toBe(false);
+      const list = (await get(`/v1/court/rooms/${roomId}/blackouts`)).json().items;
+      expect((await post(`/v1/court/rooms/${roomId}/blackouts/${list[0].id}/cancel`, { expectedVersion: list[0].version })).statusCode).toBe(202);
+      await drainAllQueues();
+      expect((await events("court.room.blackout_set")).length).toBe(4);
     });
 
     it("a whole-day date-range blackout (renovation 16-17 Mar) blacks out the room; 18 Mar is free", async () => {
@@ -296,6 +312,11 @@ describe("room master CRUD through the command bus", () => {
       expect((await get(`/v1/court/rooms/${roomId}`)).json().status).toBe("decommissioned");
       expect((await avail("date=2027-03-19")).json()).toMatchObject({ available: false, reasons: [{ code: "ROOM_DECOMMISSIONED" }] });
       expect((await patch(`/v1/court/rooms/${roomId}`, { status: "active", expectedVersion: 7 })).statusCode).toBe(422);
+      const noStatus = await patch(`/v1/court/rooms/${roomId}`, { name: "Renamed after decommission", expectedVersion: 7 });
+      expect(noStatus.statusCode).toBe(422);
+      expect(noStatus.json().error.code).toBe("ROOM_INVALID");
+      expect((await get(`/v1/court/rooms/${roomId}`)).json().name).toBe("Court Room No. 3");
+      expect((await events("court.room.updated")).filter((e) => e.payload.roomId === roomId && e.payload.status === "decommissioned").length).toBe(0);
       expect((await post(`/v1/court/rooms/${roomId}/blackouts`, { reason: "x", startDate: "2027-04-01", endDate: "2027-04-01" })).statusCode).toBe(422);
       expect((await events("court.room.deactivated")).length).toBe(1);
       expect((await get(`/v1/court/rooms?courtId=${COURT}&status=decommissioned`)).json().count).toBe(1);

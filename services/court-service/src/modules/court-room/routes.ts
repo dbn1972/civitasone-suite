@@ -81,7 +81,8 @@ export async function courtRoomRoutes(app: FastifyInstance): Promise<void> {
       result = await scopedRead((tx) => service.isRoomAvailableTx(tx, ctx.tenantId, id, q.date,
         q.from !== undefined && q.to !== undefined ? { from: q.from, to: q.to } : undefined));
     } catch (e) {
-      throw httpError("ROOM_INVALID", (e as Error).message.replace(/^ROOM_INVALID: /, ""));
+      if (e instanceof Error && e.message.startsWith("ROOM_INVALID")) throw httpError("ROOM_INVALID", e.message.replace(/^ROOM_INVALID: /, ""));
+      throw e;
     }
     if (!result) throw httpError("ROOM_NOT_FOUND", `Room not found: ${id}`);
     return reply.send(result);

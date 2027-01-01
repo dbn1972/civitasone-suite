@@ -26,6 +26,7 @@ import { publicLookupSchema } from "../modules/public-lookup/schema.js";
 import { limitationSlaSchema } from "../modules/limitation-sla/schema.js";
 import { workingCalendarSchema } from "../modules/working-calendar/schema.js";
 import { courtOfficerSchema } from "../modules/court-officer/schema.js";
+import { courtRoomSchema } from "../modules/court-room/schema.js";
 import { outboxSchema } from "./outbox.js";
 
 const SCHEMA = {
@@ -47,6 +48,7 @@ const SCHEMA = {
   ...limitationSlaSchema,
   ...workingCalendarSchema,
   ...courtOfficerSchema,
+  ...courtRoomSchema,
   ...outboxSchema,
 };
 

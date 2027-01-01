@@ -105,8 +105,8 @@ export function assertRoomShape(s: RoomShape): void {
 
 /** Only active ↔ under_maintenance is amendable; decommissioned is terminal. */
 export function assertStatusTransition(from: string, to: string): void {
-  if (from === to) return;
   if (from === "decommissioned") throw new Error("ROOM_INVALID: a decommissioned room cannot be modified");
+  if (from === to) return;
   if (!(SETTABLE_STATUSES as readonly string[]).includes(to)) throw new Error(`ROOM_INVALID: status '${to}' cannot be set by amend (use deactivate to decommission)`);
 }
 
@@ -189,8 +189,9 @@ export function checkRoomAvailability(
   const clipped = blackouts
     .map((b) => ({
       id: b.id,
-      from: Math.max(0, Math.ceil((asMs(b.startAt) - dayStart) / MS_PER_MIN)),
-      to: Math.min(DAY_MIN, Math.floor((asMs(b.endAt) - dayStart) / MS_PER_MIN)),
+      // round OUTWARD (floor start, ceil end) so a blackout never shrinks below its real extent
+      from: Math.max(0, Math.floor((asMs(b.startAt) - dayStart) / MS_PER_MIN)),
+      to: Math.min(DAY_MIN, Math.ceil((asMs(b.endAt) - dayStart) / MS_PER_MIN)),
     }))
     .filter((b) => b.to > b.from)
     .sort((a, b) => a.from - b.from);

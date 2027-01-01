@@ -42,8 +42,11 @@ export async function getBlackoutTx(tx: Writer, tenantId: string, id: string): P
 export async function getBlackout(tenantId: string, id: string): Promise<BlackoutRow | undefined> {
   return scopedRead((tx) => getBlackoutTx(tx, tenantId, id));
 }
-export async function insertBlackout(tx: Writer, row: typeof courtRoomBlackout.$inferInsert): Promise<void> {
-  await tx.insert(courtRoomBlackout).values(row).onConflictDoNothing({ target: courtRoomBlackout.id });
+/** true only when a row was actually inserted (false = the id already existed). */
+export async function insertBlackout(tx: Writer, row: typeof courtRoomBlackout.$inferInsert): Promise<boolean> {
+  const r = await tx.insert(courtRoomBlackout).values(row).onConflictDoNothing({ target: courtRoomBlackout.id })
+    .returning({ id: courtRoomBlackout.id });
+  return r.length > 0;
 }
 
 /** ACTIVE blackouts of a room that overlap the half-open instant window [from, to). */
