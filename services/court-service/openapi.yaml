@@ -3031,3 +3031,128 @@ paths:
         '404': { $ref: '#/components/responses/ErrorResponse' }
         '409': { $ref: '#/components/responses/ErrorResponse' }
         '422': { $ref: '#/components/responses/ErrorResponse' }
+  # ── §16 Case Allocation (transparent & auditable). Every decision is logged in an append-only, hash-chained
+  # decision table (method, inputs, candidate evaluation, random seed / draw / round-robin sequence, result, who/when).
+  # Officers/courts/cases are ids only; candidate eligibility data is supplied by the caller until the officer module lands.
+  /v1/court/allocations:
+    post:
+      tags: [case-allocation]
+      summary: "Allocate a case by method (territorial_jurisdiction|subject_jurisdiction|case_type|pecuniary_value|round_robin|workload_balancing|officer_specialisation|random|manual_with_approval). Random seeds are minted server-side and logged; manual needs a second user's approval (maker-checker)."
+      x-roles: [registrar, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [caseId, method, candidates], properties: { caseId: { type: string, format: uuid }, method: { type: string }, manualOfficerId: { type: string, format: uuid }, caseTypeCode: { type: string }, territorialCode: { type: string }, subjectCode: { type: string }, specialisationCodes: { type: array, items: { type: string } }, valuePaise: { type: string, description: BigInt paise as a decimal string }, partyIds: { type: array, items: { type: string, format: uuid } }, advocateIds: { type: array, items: { type: string, format: uuid } }, candidates: { type: array, items: { type: object, required: [officerId, currentWorkload], properties: { officerId: { type: string, format: uuid }, courtId: { type: string, format: uuid }, benchId: { type: string, format: uuid }, active: { type: boolean }, currentWorkload: { type: integer }, workloadLimit: { type: integer }, territorialCodes: { type: array, items: { type: string } }, subjectCodes: { type: array, items: { type: string } }, caseTypeCodes: { type: array, items: { type: string } }, specialisations: { type: array, items: { type: string } }, minValuePaise: { type: string }, maxValuePaise: { type: string } } } } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [case-allocation]
+      summary: "List allocations (?caseId, ?officerId, ?status, ?limit, ?offset)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/allocations/{id}:
+    get:
+      tags: [case-allocation]
+      summary: "One allocation with its decision log"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/allocations/{id}/decision:
+    post:
+      tags: [case-allocation]
+      summary: "Approve/reject a manual allocation (maker-checker: approver must differ from the proposer; optimistic lock)"
+      x-roles: [judge, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [decision, expectedVersion], properties: { decision: { type: string, enum: [approve, reject] }, remarks: { type: string }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/allocations/{id}/transfer:
+    post:
+      tags: [case-allocation]
+      summary: "Transfer order: reassign an allocated case to another court/officer (reason + authorising order ref; optimistic lock)"
+      x-roles: [judge, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [toOfficerId, reason, orderRef, expectedVersion], properties: { toOfficerId: { type: string, format: uuid }, toCourtId: { type: string, format: uuid }, toBenchId: { type: string, format: uuid }, reason: { type: string }, orderRef: { type: string }, partyIds: { type: array, items: { type: string, format: uuid } }, advocateIds: { type: array, items: { type: string, format: uuid } }, expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/allocations/{id}/recuse:
+    post:
+      tags: [case-allocation]
+      summary: "Recusal: the allocated officer steps aside and the case is re-allocated (same body shape as allocate + reason + expectedVersion)"
+      x-roles: [judge, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason, method, candidates, expectedVersion], additionalProperties: true }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/cases/{caseId}/allocation-trail:
+    get:
+      tags: [case-allocation]
+      summary: "§41 audit trail for a case: allocations, immutable decisions, recusals"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/allocation-decisions/{id}/verify:
+    get:
+      tags: [case-allocation]
+      summary: "Re-derive a logged decision from its inputs (seed / sequence / candidates) and verify its hash: { hashOk, reproducible, recomputedOfficerId }"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/allocation-conflicts:
+    post:
+      tags: [case-allocation]
+      summary: "Declare a conflict-of-interest rule (officer vs case/party/advocate) — excludes the officer from allocation/transfer"
+      x-roles: [judge, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [officerId, subjectKind, subjectRef, reason], properties: { officerId: { type: string, format: uuid }, subjectKind: { type: string, enum: [case, party, advocate] }, subjectRef: { type: string, format: uuid }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+    get:
+      tags: [case-allocation]
+      summary: "List conflict-of-interest rules (?officerId, ?includeInactive)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/allocation-conflicts/{id}/withdraw:
+    post:
+      tags: [case-allocation]
+      summary: "Withdraw a conflict-of-interest rule (optimistic lock)"
+      x-roles: [judge, court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }

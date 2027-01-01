@@ -112,6 +112,16 @@ export const ERROR_CODES = {
   MEDIATION_INVALID: 422,
   // Mediation privilege: the note gate refuses bench / general court roles.
   MEDIATION_NOTES_FORBIDDEN: 403,
+  // Case allocation (§16).
+  ALLOCATION_NOT_FOUND: 404,
+  ALLOCATION_VERSION_CONFLICT: 409,
+  ALLOCATION_ALREADY_EXISTS: 409,
+  ALLOCATION_INVALID: 422,
+  ALLOCATION_INVALID_TRANSITION: 422,
+  ALLOCATION_METHOD_DISABLED: 422,
+  ALLOCATION_NO_ELIGIBLE_CANDIDATE: 422,
+  ALLOCATION_CONFLICT_OF_INTEREST: 422,
+  ALLOCATION_CONFLICT_NOT_FOUND: 404,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).

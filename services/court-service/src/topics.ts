@@ -202,6 +202,19 @@ export const COMMANDS = {
   referMediationCompromise:   "court.mediation.compromise.refer",
   /** payload: { id, scope, count } — access-audit of a confidential-note read (NEVER the content) */
   auditMediationNotesRead:    "court.mediation.notes.read_audit",
+  /** §16 case allocation */
+  /** payload: { allocationId, caseId, method, candidates, facts, manualOfficerId?, seed? } — allocate a case (seed is logged for `random`) */
+  allocateCase:               "court.allocation.allocate",
+  /** payload: { allocationId, decision: approve|reject, remarks?, expectedVersion } — maker-checker decision on a manual allocation */
+  decideAllocation:           "court.allocation.decide",
+  /** payload: { allocationId, toOfficerId, toCourtId?, toBenchId?, reason, orderRef, expectedVersion } — transfer order */
+  transferAllocation:         "court.allocation.transfer",
+  /** payload: { allocationId, recusalId, reason, method, candidates, facts, manualOfficerId?, seed?, expectedVersion } — recusal + re-allocation */
+  recuseAllocation:           "court.allocation.recuse",
+  /** payload: { id, officerId, subjectKind, subjectRef, reason } — declare a conflict-of-interest rule */
+  declareConflict:            "court.allocation.conflict.declare",
+  /** payload: { id, expectedVersion } — withdraw (deactivate) a conflict-of-interest rule */
+  withdrawConflict:           "court.allocation.conflict.withdraw",
 } as const;
 
 /**
@@ -376,6 +389,14 @@ export const EVENTS = {
   mediationReturnedToCourt:   "court.mediation.returned_to_court",
   /** payload: { mediationId, caseId, settlementSummary, settlementAmountMinor (string)|null, settlementDate } — the order module creates the decree */
   mediationCompromiseReferred:"court.mediation.compromise_referred",
+  /** §16/§45 CaseAllocated payload: { allocationId, caseId, method, officerId, courtId, benchId, decisionId, kind: allocated|reallocated|manual_approved } */
+  allocationAllocated:        "court.allocation.allocated",
+  /** payload: { caseId, fromAllocationId, toAllocationId, fromOfficerId, toOfficerId, toCourtId, toBenchId, orderRef, reason, decisionId } */
+  allocationTransferred:      "court.allocation.transferred",
+  /** payload: { caseId, allocationId, recusalId, officerId, reason, reallocationId } */
+  allocationRecused:          "court.allocation.recused",
+  /** payload: { conflictId, officerId, subjectKind, subjectRef, action: declared|withdrawn } */
+  allocationConflictDeclared: "court.allocation.conflict_declared",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to
