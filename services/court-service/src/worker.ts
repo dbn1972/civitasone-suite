@@ -58,6 +58,7 @@ import { registerParcelConsumers } from "./modules/case-parcel/consumer.js";
 import { registerPublicLookupConsumers } from "./modules/public-lookup/consumer.js";
 import { registerLimitationSlaConsumers } from "./modules/limitation-sla/consumer.js";
 import { registerWorkingCalendarConsumers } from "./modules/working-calendar/consumer.js";
+import { registerCaseAllocationConsumers } from "./modules/case-allocation/consumer.js";
 import { purgeExpiredChallenges } from "./modules/public-lookup/repo.js";
 
 const log = pino({ name: "court-worker" });
@@ -124,6 +125,7 @@ const MODULE_REGISTRARS: ModuleRegistrar[] = [
   registerPublicLookupConsumers,
   registerLimitationSlaConsumers,
   registerWorkingCalendarConsumers,
+  registerCaseAllocationConsumers,
   // registerCauseListConsumers,
   // registerHearingConsumers,
   // registerOrderConsumers,
