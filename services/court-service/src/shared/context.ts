@@ -72,6 +72,7 @@ export const ERROR_CODES = {
   ROOM_NOT_FOUND: 404,
   ROOM_VERSION_CONFLICT: 409,
   ROOM_CODE_EXISTS: 409,
+  ROOM_BLACKOUT_CANCELLED: 409,
   ROOM_INVALID: 422,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,

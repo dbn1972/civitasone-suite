@@ -99,6 +99,11 @@ export async function createBlackout(ctx: RequestContext, roomId: string, input:
     return r;
   });
   const id = deriveBlackoutId(ctx.tenantId, roomId, startAt, endAt);
+  const existing = await repo.getBlackout(ctx.tenantId, id);
+  if (existing?.active) return { accepted: true as const, blackoutId: id, roomId }; // idempotent re-post
+  if (existing) {
+    throw httpError("ROOM_BLACKOUT_CANCELLED", "an identical blackout window was cancelled earlier; set a different window", { blackoutId: id });
+  }
   await publish(ctx, COMMANDS.createRoomBlackout, id, { id, roomId, kind: b.kind, reason: b.reason, startAt, endAt });
   return { accepted: true as const, blackoutId: id, roomId };
 }

@@ -65,7 +65,7 @@ describe("assertRoomShape / assertStatusTransition", () => {
     expect(() => assertStatusTransition("under_maintenance", "active")).not.toThrow();
     expect(() => assertStatusTransition("decommissioned", "active")).toThrow(/decommissioned/);
     expect(() => assertStatusTransition("active", "decommissioned")).toThrow(/deactivate/);
-    expect(() => assertStatusTransition("decommissioned", "decommissioned")).not.toThrow();
+    expect(() => assertStatusTransition("decommissioned", "decommissioned")).toThrow(/decommissioned/); // no-op amend is still refused
   });
 });
 
@@ -135,6 +135,18 @@ describe("checkRoomAvailability", () => {
     // 2027-03-14 22:00 IST .. 2027-03-15 00:00 IST is the previous IST day
     const prev = [{ id: "p", startAt: ist("22:00", "2027-03-14"), endAt: ist("00:00", "2027-03-15") }];
     expect(checkRoomAvailability({ status: "active", openingTime: null, closingTime: null }, prev, DAY).freeWindows).toEqual([{ from: "00:00", to: "24:00" }]);
+  });
+  it("sub-minute blackout edges round OUTWARD (never shrink the blackout)", () => {
+    const at = (hms: string) => new Date(Date.parse(`${DAY}T${hms}+05:30`)).toISOString();
+    const b = [{ id: "s", startAt: at("10:00:30"), endAt: at("10:30:30") }];
+    // covers [10:00,10:31): a 10:00-10:01 slot is blocked, 10:31 onwards is free
+    expect(checkRoomAvailability(ROOM, b, DAY, { from: "10:00", to: "10:01" }).available).toBe(false);
+    expect(checkRoomAvailability(ROOM, b, DAY, { from: "10:30", to: "10:31" }).available).toBe(false);
+    expect(checkRoomAvailability(ROOM, b, DAY, { from: "10:31", to: "11:00" }).available).toBe(true);
+    // a blackout shorter than a minute still blocks its minute
+    const tiny = [{ id: "t", startAt: at("12:00:10"), endAt: at("12:00:40") }];
+    expect(checkRoomAvailability(ROOM, tiny, DAY, { from: "12:00", to: "12:01" }).available).toBe(false);
+    expect(checkRoomAvailability(ROOM, tiny, DAY).freeWindows).toEqual([{ from: "10:00", to: "12:00" }, { from: "12:01", to: "17:00" }]);
   });
   it("invalid slot is rejected", () => {
     expect(() => checkRoomAvailability(ROOM, [], DAY, { from: "11:00", to: "10:00" })).toThrow(/after/);

@@ -6,6 +6,15 @@ import * as repo from "./repo.js";
 import { courtRoom, courtRoomBlackout } from "./schema.js";
 import { assertRoomShape, assertStatusTransition, assertInstantRange, normalizeHHMM, validateFacilities, type Facilities } from "./domain.js";
 
+/** Key-order-insensitive structural equality (jsonb does not preserve key order). */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  const ka = Object.keys(a as object); const kb = Object.keys(b as object);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
 type Base = { tenantId: string };
 type CreateRoomP = Base & {
   id: string; courtId: string; roomCode: string; name: string; roomType: string; capacity: number;
@@ -98,7 +107,7 @@ export function registerCourtRoomConsumers(
       permanent(() => { assertStatusTransition(cur.status, set.status); assertRoomShape(set); });
       const changed = (Object.keys(set) as Array<keyof typeof set>).filter((k) => {
         const before = k === "openingTime" || k === "closingTime" ? normalizeHHMM(cur[k]) : cur[k];
-        return JSON.stringify(before) !== JSON.stringify(set[k]);
+        return !deepEqual(before, set[k]);
       });
       await versionedUpdate(tx, courtRoom, {
         id: p.id, tenantId: p.tenantId, expectedVersion: p.expectedVersion,
@@ -136,10 +145,11 @@ export function registerCourtRoomConsumers(
       const room = await repo.getRoomTx(tx, p.tenantId, p.roomId);
       if (!room) throw new NonRetryableError(`ROOM_NOT_FOUND: ${p.roomId}`);
       if (room.status === "decommissioned") throw new NonRetryableError("ROOM_INVALID: a decommissioned room cannot be modified");
-      await repo.insertBlackout(tx, {
+      const inserted = await repo.insertBlackout(tx, {
         id: p.id, tenantId: p.tenantId, roomId: p.roomId, kind: p.kind, reason: p.reason,
         startAt: new Date(p.startAt), endAt: new Date(p.endAt), createdBy: msg.actorId, updatedBy: msg.actorId,
       });
+      if (!inserted) return; // id already existed: no state change, so no event/audit
       await emit(tx, ctx, EVENTS.roomBlackoutSet,
         { blackoutId: p.id, roomId: p.roomId, courtId: room.courtId, kind: p.kind, reason: p.reason, startAt: p.startAt, endAt: p.endAt, action: "created" },
         { action: "set_court_room_blackout", resourceType: "court_room_blackout", resourceId: p.id });
