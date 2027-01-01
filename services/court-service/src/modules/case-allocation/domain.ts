@@ -382,7 +382,7 @@ export function assertAllocationTransition(from: string, to: AllocationStatus): 
 
 /** Manual-with-approval is maker-checker: the approver must not be the officer who proposed it. */
 export function assertAllocationChecker(allocatedBy: string | null, approverId: string): void {
-  if (allocatedBy && allocatedBy === approverId) {
+  if (allocatedBy && lc(allocatedBy) === lc(approverId)) {
     throw new AllocationDomainError("MAKER_CHECKER_VIOLATION", "the approver must differ from the user who proposed the manual allocation");
   }
 }

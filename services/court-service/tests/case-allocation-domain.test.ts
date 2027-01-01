@@ -226,6 +226,9 @@ describe("lifecycle + maker-checker", () => {
   it("the approver must differ from the proposer", () => {
     expect(() => assertAllocationChecker(O.sharma, O.sharma)).toThrow(/MAKER_CHECKER_VIOLATION/);
     expect(() => assertAllocationChecker(O.sharma, O.verma)).not.toThrow();
+    // an IdP emitting an uppercase `sub` must not let the proposer approve their own allocation
+    expect(() => assertAllocationChecker(O.sharma, O.sharma.toUpperCase())).toThrow(/MAKER_CHECKER_VIOLATION/);
+    expect(() => assertAllocationChecker(O.sharma.toUpperCase(), O.sharma)).toThrow(/MAKER_CHECKER_VIOLATION/);
   });
   it("allocation ids are deterministic per (tenant, case, attempt)", () => {
     expect(deriveAllocationId("t", CASE, 0)).toBe(deriveAllocationId("t", CASE, 0));

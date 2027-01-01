@@ -44,7 +44,7 @@ async function selectAndRecord(
     allocationId: string; caseId: string; method: AllocationMethod; candidates: Candidate[]; facts: CaseFacts;
     manualOfficerId: string | null; seed: string | null; kind: "allocate" | "reallocate"; supersedesId: string | null;
   },
-): Promise<{ status: "allocated" | "pending_approval"; officerId: string; courtId: string | null; benchId: string | null; decisionId: string }> {
+): Promise<{ status: "allocated" | "pending_approval"; officerId: string; courtId: string | null; benchId: string | null; decisionId: string; conflictCheckComplete: boolean }> {
   // Re-source parties server-side inside this tx (never trust the command's snapshot alone).
   const facts = await service.withServerPartiesTx(tx, ctx.tenantId, a.facts);
   a = { ...a, facts };
@@ -53,10 +53,11 @@ async function selectAndRecord(
   const exclusions = await service.buildExclusionsTx(tx, ctx.tenantId, a.caseId, a.candidates.map((c) => c.officerId), rule);
   const sequence = a.method === "round_robin" ? await repo.consumeSequenceTx(tx, ctx.tenantId, roundRobinPoolKey(a.facts)) : null;
   const selection = selectOfficer({ method: a.method, facts: a.facts, candidates: a.candidates, exclusions, seed: a.seed, sequence, manualOfficerId: a.manualOfficerId });
+  const prov = service.factsProvenance(a.facts, exclusions);
   const manual = a.method === "manual_with_approval";
   const decision = await service.appendDecisionTx(tx, {
     tenantId: ctx.tenantId, caseId: a.caseId, allocationId: a.allocationId, kind: manual ? "propose" : a.kind, method: a.method,
-    inputs: { facts: a.facts, factsProvenance: service.factsProvenance(a.facts, exclusions), candidates: canonicalCandidates(a.candidates), exclusions, manualOfficerId: a.manualOfficerId, rule },
+    inputs: { facts: a.facts, factsProvenance: prov, candidates: canonicalCandidates(a.candidates), exclusions, manualOfficerId: a.manualOfficerId, rule },
     selection, chosen: { officerId: selection.chosenOfficerId, courtId: selection.chosenCourtId, benchId: selection.chosenBenchId },
     decidedBy: ctx.actorId,
   });
@@ -67,7 +68,7 @@ async function selectAndRecord(
     allocatedBy: ctx.actorId, supersedesId: a.supersedesId, lastDecisionId: decision.id,
     createdBy: ctx.actorId, updatedBy: ctx.actorId,
   }).onConflictDoNothing({ target: courtCaseAllocation.id });
-  return { status, officerId: selection.chosenOfficerId!, courtId: selection.chosenCourtId, benchId: selection.chosenBenchId, decisionId: decision.id };
+  return { status, officerId: selection.chosenOfficerId!, courtId: selection.chosenCourtId, benchId: selection.chosenBenchId, decisionId: decision.id, conflictCheckComplete: prov.conflictCheckComplete === true };
 }
 
 /**
@@ -89,7 +90,7 @@ export function registerCaseAllocationConsumers(
       }
       const r = await selectAndRecord(tx, ctx, { ...p, kind: "allocate", supersedesId: null });
       await service.emit(tx, ctx, r.status === "allocated" ? EVENTS.allocationAllocated : null,
-        { allocationId: p.allocationId, caseId: p.caseId, method: p.method, officerId: r.officerId, courtId: r.courtId, benchId: r.benchId, decisionId: r.decisionId, kind: "allocated" },
+        { allocationId: p.allocationId, caseId: p.caseId, method: p.method, officerId: r.officerId, courtId: r.courtId, benchId: r.benchId, decisionId: r.decisionId, kind: "allocated", conflictCheckComplete: r.conflictCheckComplete },
         { action: r.status === "allocated" ? "allocate_case" : "propose_manual_allocation", resourceType: "court_case_allocation", resourceId: p.allocationId });
     }));
   });
@@ -125,7 +126,7 @@ export function registerCaseAllocationConsumers(
         entity: "court_case_allocation",
       });
       await service.emit(tx, ctx, target === "allocated" ? EVENTS.allocationAllocated : null,
-        { allocationId: cur.id, caseId: cur.caseId, method: cur.method, officerId: cur.officerId, courtId: cur.courtId, benchId: cur.benchId, decisionId: decision.id, kind: "manual_approved" },
+        { allocationId: cur.id, caseId: cur.caseId, method: cur.method, officerId: cur.officerId, courtId: cur.courtId, benchId: cur.benchId, decisionId: decision.id, kind: "manual_approved", conflictCheckComplete: service.factsProvenance(facts, ex).conflictCheckComplete },
         { action: target === "allocated" ? "approve_manual_allocation" : "reject_manual_allocation", resourceType: "court_case_allocation", resourceId: cur.id });
     }));
   });
@@ -162,7 +163,7 @@ export function registerCaseAllocationConsumers(
         orderRef: p.orderRef, reason: p.reason, lastDecisionId: decision.id, createdBy: msg.actorId, updatedBy: msg.actorId,
       }).onConflictDoNothing({ target: courtCaseAllocation.id });
       await service.emit(tx, ctx, EVENTS.allocationTransferred,
-        { caseId: cur.caseId, fromAllocationId: cur.id, toAllocationId: newId, fromOfficerId: cur.officerId, toOfficerId: p.toOfficerId, toCourtId: p.toCourtId, toBenchId: p.toBenchId, orderRef: p.orderRef, reason: p.reason, decisionId: decision.id },
+        { caseId: cur.caseId, fromAllocationId: cur.id, toAllocationId: newId, fromOfficerId: cur.officerId, toOfficerId: p.toOfficerId, toCourtId: p.toCourtId, toBenchId: p.toBenchId, orderRef: p.orderRef, reason: p.reason, decisionId: decision.id, conflictCheckComplete: service.factsProvenance(facts, ex).conflictCheckComplete },
         { action: "transfer_case", resourceType: "court_case_allocation", resourceId: newId });
     }));
   });
@@ -198,7 +199,7 @@ export function registerCaseAllocationConsumers(
         { caseId: cur.caseId, allocationId: cur.id, recusalId: p.recusalId, officerId: cur.officerId, reason: p.reason, reallocationId: newId },
         { action: "recuse_officer", resourceType: "court_case_allocation", resourceId: cur.id });
       await service.emit(tx, ctx, r.status === "allocated" ? EVENTS.allocationAllocated : null,
-        { allocationId: newId, caseId: cur.caseId, method: p.method, officerId: r.officerId, courtId: r.courtId, benchId: r.benchId, decisionId: r.decisionId, kind: "reallocated" },
+        { allocationId: newId, caseId: cur.caseId, method: p.method, officerId: r.officerId, courtId: r.courtId, benchId: r.benchId, decisionId: r.decisionId, kind: "reallocated", conflictCheckComplete: r.conflictCheckComplete },
         { action: r.status === "allocated" ? "reallocate_after_recusal" : "propose_manual_reallocation", resourceType: "court_case_allocation", resourceId: newId });
     }));
   });
