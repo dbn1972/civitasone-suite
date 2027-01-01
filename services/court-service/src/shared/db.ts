@@ -23,6 +23,7 @@ import { configSchema } from "../modules/config-registry/schema.js";
 import { certifiedCopySchema } from "../modules/certified-copy/schema.js";
 import { parcelSchema } from "../modules/case-parcel/schema.js";
 import { publicLookupSchema } from "../modules/public-lookup/schema.js";
+import { limitationSlaSchema } from "../modules/limitation-sla/schema.js";
 import { outboxSchema } from "./outbox.js";
 
 const SCHEMA = {
@@ -41,6 +42,7 @@ const SCHEMA = {
   ...certifiedCopySchema,
   ...parcelSchema,
   ...publicLookupSchema,
+  ...limitationSlaSchema,
   ...outboxSchema,
 };
 

@@ -86,6 +86,19 @@ export const COMMANDS = {
   createCourt:                "court.court.create",
   /** payload: { id, courtId, name, presidingJudgeId?, benchType? } — §5.2 bench under a court */
   createBench:                "court.bench.create",
+  /** §9.4/§25.1 limitation & SLA engine */
+  /** payload: { caseId, triggerKind, triggerDate?, clockId } — compute/refresh a limitation clock */
+  computeLimitation:          "court.limitation.compute",
+  /** payload: { condonationId, clockId, caseId, reason, daysSought } — file a delay-condonation application */
+  fileCondonation:            "court.condonation.file",
+  /** payload: { condonationId, decision, grantedDays?, waive?, remarks?, expectedVersion } — maker-checker decision */
+  decideCondonation:          "court.condonation.decide",
+  /** payload: { caseId, action: pause|resume, reason? } — manual SLA pause/resume (e.g. stay order) */
+  transitionSla:              "court.sla.transition",
+  /** payload: { reservedOrderId, newExpectedDate, extensionRef, expectedVersion } — extend a reserved order's limit */
+  extendReservedOrder:        "court.reserved.extend",
+  /** payload: { asOf, expiryWarningDays? } — sweep running clocks/SLAs/reservations for expiry/breach/overdue */
+  sweepLimitationSla:         "court.limitation_sla.sweep",
 } as const;
 
 /**
@@ -143,6 +156,32 @@ export const EVENTS = {
   courtRegistered:            "court.court.registered",
   /** payload: { benchId, courtId, name } */
   benchRegistered:            "court.bench.registered",
+  /** §9.4 payload: { caseId, clockId, triggerKind, triggerDate, periodDays, dueDate } */
+  limitationComputed:         "court.limitation.computed",
+  /** payload: { caseId, clockId, dueDate, daysRemaining } */
+  limitationExpiring:         "court.limitation.expiring",
+  /** payload: { caseId, clockId, dueDate, expiredOn } */
+  limitationExpired:          "court.limitation.expired",
+  /** payload: { caseId, clockId, condonationId, daysSought } */
+  delayCondonationFiled:      "court.condonation.filed",
+  /** payload: { caseId, clockId, condonationId, grantedDays, waived, newDueDate } */
+  delayCondonationApproved:   "court.condonation.approved",
+  /** payload: { caseId, clockId, condonationId } */
+  delayCondonationRejected:   "court.condonation.rejected",
+  /** payload: { caseId, slaId, slaKind, targetDate, pausedSince, reason } */
+  slaPaused:                  "court.sla.paused",
+  /** payload: { caseId, slaId, slaKind, targetDate, resumedOn, pausedTotalDays } */
+  slaResumed:                 "court.sla.resumed",
+  /** payload: { caseId, slaId, slaKind, targetDate, ... } */
+  slaBreached:                "court.sla.breached",
+  /** §24 payload: { caseId, reservedOrderId, reservedOn, expectedPronouncementDate, maxDays } */
+  orderReserved:              "court.order.reserved",
+  /** payload: { caseId, reservedOrderId, expectedPronouncementDate, overdueByDays } */
+  reservedOrderOverdue:       "court.order.reserved_overdue",
+  /** payload: { caseId, reservedOrderId, expectedPronouncementDate, extensionRef } */
+  reservedOrderExtended:      "court.order.reserved_extended",
+  /** payload: { caseId, reservedOrderId, pronouncedOn, late } */
+  reservedOrderPronounced:    "court.order.reserved_pronounced",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to

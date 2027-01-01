@@ -5,6 +5,7 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import { appeals } from "./schema.js";
 import * as repo from "./repo.js";
 import { assertTransition, type AppealStatus } from "./domain.js";
+import { assessAppealLimitation, limitationBarredMessage, linkClockToAppeal } from "../limitation-sla/service.js";
 
 type FileAppealPayload = {
   id: string;
@@ -57,6 +58,12 @@ export function registerAppealConsumers(
     const p = msg.payload;
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return; // exactly-once
+      // §25.1 limitation backstop (the command pre-check is the fast path): an appeal filed
+      // after its limitation period — and not condoned/waived — is never inserted.
+      const lim = await assessAppealLimitation(tx, {
+        tenantId: p.tenantId, originalCaseId: p.originalCaseId, appealType: p.appealType, filedOn: p.filedDate,
+      });
+      if (lim.applicable && lim.barred) throw new NonRetryableError(limitationBarredMessage(lim));
       await repo.insertAppeal(tx, {
         id: p.id,
         tenantId: p.tenantId,
@@ -68,6 +75,7 @@ export function registerAppealConsumers(
         createdBy: msg.actorId,
         updatedBy: msg.actorId,
       });
+      if (lim.clockId) await linkClockToAppeal(tx, p.tenantId, lim.clockId, p.id);
       await enqueue(tx, {
         topic: EVENTS.appealFiled,
         eventType: EVENTS.appealFiled,

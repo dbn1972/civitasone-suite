@@ -6,6 +6,8 @@ import { cases } from "../case-registry/schema.js";
 import * as repo from "./repo.js";
 import { cache } from "../../shared/infra.js";
 import { assertTransition, deriveStage, type CaseStatus } from "./domain.js";
+import { applyCaseStatusChange } from "../limitation-sla/service.js";
+import { istDateOf } from "../limitation-sla/domain.js";
 
 type UpdateCaseStatusPayload = {
   caseId: string;
@@ -88,6 +90,13 @@ export function registerCaseLifecycleConsumers(
         correlationId: msg.correlationId,
         payload: { caseId: p.caseId, from: current.status, to: p.toStatus, reason: p.reason ?? null },
       });
+
+      // Limitation & SLA engine: pause/resume/complete the disposal SLA and open/close the
+      // reserved-order clock, in THIS tx (the IST transition date is injected at this boundary).
+      await applyCaseStatusChange(
+        tx, { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId },
+        { caseId: p.caseId, from: current.status, to: p.toStatus, asOf: istDateOf(new Date()) },
+      );
 
       await audit(tx, msg, "update_status", "court_case", p.caseId);
       await cache.invalidateAfterCommit(tx, cache.makeKey(msg.tenantId, "case", p.caseId));

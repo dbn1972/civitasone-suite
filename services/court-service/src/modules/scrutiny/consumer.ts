@@ -4,6 +4,7 @@ import { enqueue, markProcessed, versionedUpdate } from "../../shared/outbox.js"
 import { COMMANDS, EVENTS } from "../../topics.js";
 import { caseDefect, caseScrutiny } from "./schema.js";
 import * as repo from "./repo.js";
+import { flagTimeBarredFiling } from "../limitation-sla/service.js";
 import { assertDefectTransition, assertScrutinyTransition, type DefectStatus, type ScrutinyStatus } from "./domain.js";
 
 type RecordScrutinyPayload = {
@@ -71,6 +72,12 @@ export function registerScrutinyConsumers(
         payload: { caseId: p.caseId, scrutinyId: p.id, status },
       });
       await audit(tx, msg, "record_scrutiny", "court_scrutiny", p.id);
+      // §13 × §9.4: a filing that is time-barred (and not condoned/waived) is flagged with a
+      // `limitation` defect so the registry cannot clear it unnoticed.
+      await flagTimeBarredFiling(
+        tx, { tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId },
+        { caseId: p.caseId, scrutinyId: p.id },
+      );
     });
   });
 

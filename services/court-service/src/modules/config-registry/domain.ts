@@ -63,6 +63,10 @@ export const KNOWN_NAMESPACES = [
   "fee_schedule",
   "sla_timer",
   "notice_template",
+  /** §9.4/§25.1 statutory limitation periods — key `<case_type>.<trigger_kind>` or `default.<trigger_kind>`. */
+  "limitation_period",
+  /** §24 reserved-order statutory pronouncement limit — key `<case_type>` or `default`, value `{ maxDays }`. */
+  "reserved_order_limit",
 ] as const;
 export type KnownNamespace = typeof KNOWN_NAMESPACES[number];
 

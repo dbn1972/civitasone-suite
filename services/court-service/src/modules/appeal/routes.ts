@@ -79,7 +79,7 @@ export async function appealRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: { code: "VALIDATION_FAILED", message: "Invalid request", details: err.issues } });
     }
     if (err instanceof HttpError) {
-      return reply.code(err.status).send({ error: { code: err.code, message: err.message } });
+      return reply.code(err.status).send({ error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } });
     }
     _req.log.error({ err }, "appeal route error");
     return reply.code(500).send({ error: { code: "INTERNAL", message: "Internal error" } });

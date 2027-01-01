@@ -10,6 +10,10 @@ const processedIds = new Set<string>();
 let currentDefect: { status: string; version: number } | undefined;
 let currentScrutiny: { status: string; version: number } | undefined;
 
+vi.mock("../src/modules/limitation-sla/service.js", () => ({
+  flagTimeBarredFiling: vi.fn(async () => false),
+}));
+
 vi.mock("../src/shared/db.js", () => ({
   scopedRead: async (fn: (tx: unknown) => Promise<unknown>) => fn({ __tx: true }),
   db: { transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ __tx: true }) },
