@@ -68,6 +68,11 @@ export const ERROR_CODES = {
   CALENDAR_ENTRY_NOT_FOUND: 404,
   CALENDAR_VERSION_CONFLICT: 409,
   CALENDAR_INVALID: 422,
+  // Court-room master (§7/§17.2/§18).
+  ROOM_NOT_FOUND: 404,
+  ROOM_VERSION_CONFLICT: 409,
+  ROOM_CODE_EXISTS: 409,
+  ROOM_INVALID: 422,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).

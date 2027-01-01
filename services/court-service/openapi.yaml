@@ -2363,3 +2363,120 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '422': { $ref: '#/components/responses/ErrorResponse' }
+
+  # ─────────────────────────── court-room ───────────────────────────
+  # §7/§17.2/§18 court-room master + availability query (status + operating hours + blackout windows,
+  # IST wall-clock). Rooms are NOT yet wired into cause-list slot allocation or the hearing calendar.
+  /v1/court/rooms:
+    post:
+      tags: [court-room]
+      summary: "Create a court room (room code unique per court)"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, roomCode, name, capacity], properties: { courtId: { type: string, format: uuid }, roomCode: { type: string }, name: { type: string }, roomType: { type: string, enum: [physical, virtual, hybrid] }, capacity: { type: integer, minimum: 1 }, building: { type: string }, floor: { type: string }, location: { type: string }, vcEnabled: { type: boolean }, facilities: { type: object, additionalProperties: true }, openingTime: { type: string, example: "10:00" }, closingTime: { type: string, example: "17:00" } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-room]
+      summary: "List rooms (?courtId=, ?status=, ?roomType=, ?vcEnabled=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/rooms/{id}:
+    get:
+      tags: [court-room]
+      summary: "Get a room"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+    patch:
+      tags: [court-room]
+      summary: "Amend a room (optimistic lock); status may toggle active <-> under_maintenance"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { name: { type: string }, roomType: { type: string, enum: [physical, virtual, hybrid] }, capacity: { type: integer, minimum: 1 }, building: { type: string, nullable: true }, floor: { type: string, nullable: true }, location: { type: string, nullable: true }, vcEnabled: { type: boolean }, facilities: { type: object, additionalProperties: true }, status: { type: string, enum: [active, under_maintenance] }, openingTime: { type: string, nullable: true }, closingTime: { type: string, nullable: true }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/deactivate:
+    post:
+      tags: [court-room]
+      summary: "Decommission a room (soft, terminal; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/blackouts:
+    post:
+      tags: [court-room]
+      summary: "Set a blackout/maintenance window: whole days (startDate+endDate, inclusive, IST) or instants (startAt+endAt)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { kind: { type: string, enum: [maintenance, renovation, event, other] }, reason: { type: string }, startDate: { type: string, format: date }, endDate: { type: string, format: date }, startAt: { type: string, format: date-time }, endAt: { type: string, format: date-time } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-room]
+      summary: "List a room's blackout windows (?includeInactive=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/rooms/{id}/blackouts/{blackoutId}/cancel:
+    post:
+      tags: [court-room]
+      summary: "Cancel a blackout window (soft; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: blackoutId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/rooms/{id}/availability:
+    get:
+      tags: [court-room]
+      summary: "Is the room available on ?date (IST), optionally for slot ?from=HH:MM&to=HH:MM? Respects status, operating hours, blackouts; returns reasons + freeWindows"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: from, in: query, required: false, schema: { type: string, example: "10:30" } }
+        - { name: to, in: query, required: false, schema: { type: string, example: "11:00" } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
