@@ -27,6 +27,7 @@ import { parcelRoutes } from "./modules/case-parcel/routes.js";
 import { publicLookupRoutes } from "./modules/public-lookup/routes.js";
 import { courtDocumentsRoutes } from "./modules/court-documents/routes.js";
 import { limitationSlaRoutes } from "./modules/limitation-sla/routes.js";
+import { workingCalendarRoutes } from "./modules/working-calendar/routes.js";
 import cors from "@fastify/cors";
 import { authPlugin } from "@civitasone/auth/plugin";
 import { registerRateLimit } from "@civitasone/rate-limit";
@@ -114,6 +115,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(publicLookupRoutes);
   await app.register(courtDocumentsRoutes);
   await app.register(limitationSlaRoutes);
+  await app.register(workingCalendarRoutes);
   // await app.register(courtRegistryRoutes);
   // await app.register(causeListRoutes);
   // await app.register(hearingRoutes);

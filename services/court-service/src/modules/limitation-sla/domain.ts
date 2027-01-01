@@ -12,6 +12,7 @@
  * has configured nothing.
  */
 import { deterministicId, COURT_NAMESPACE } from "../court-registry/domain.js";
+import { rollToWorkingDay, type WorkingCalendar } from "../working-calendar/domain.js";
 
 // ─── Date-only helpers ──────────────────────────────────────────────────────────
 
@@ -183,6 +184,8 @@ export type ClockState = {
   originalDueDate: string;
   dueDate: string;
   status: ClockStatus;
+  /** Trigger + period before any working-day rollover (equals dueDate when no calendar applied). */
+  rawDueDate?: string;
 };
 
 /** Last day a filing is in time: trigger date + period (the trigger day itself is excluded). */
@@ -191,9 +194,16 @@ export function computeDueDate(triggerDate: string, periodDays: number): string 
   return addDaysIso(triggerDate, periodDays);
 }
 
-export function newClock(triggerDate: string, periodDays: number): ClockState {
-  const due = computeDueDate(triggerDate, periodDays);
-  return { triggerDate, periodDays, originalDueDate: due, dueDate: due, status: "running" };
+/**
+ * A new clock. With a working `calendar` (Limitation Act s.4 / General Clauses Act s.10) a due
+ * date that falls on a weekly-off day, holiday or vacation rolls to the NEXT working day; the
+ * rolled date is the statutory due date (and the base a condonation extends). No calendar ⇒
+ * raw calendar-day arithmetic exactly as before (opt-in, never regresses unconfigured tenants).
+ */
+export function newClock(triggerDate: string, periodDays: number, calendar?: WorkingCalendar | null): ClockState {
+  const raw = computeDueDate(triggerDate, periodDays);
+  const due = rollToWorkingDay(raw, calendar);
+  return { triggerDate, periodDays, originalDueDate: due, dueDate: due, status: "running", rawDueDate: raw };
 }
 
 /** A waived clock never bars; otherwise a filing made AFTER the (possibly condoned) due date is barred. */
@@ -410,9 +420,9 @@ export function isReservedOpen(status: string): boolean {
   return status === "reserved" || status === "overdue" || status === "extended";
 }
 
-export function computeExpectedPronouncement(reservedOn: string, maxDays: number): string {
+export function computeExpectedPronouncement(reservedOn: string, maxDays: number, calendar?: WorkingCalendar | null): string {
   if (!Number.isInteger(maxDays) || maxDays <= 0) throw new Error(`INVALID_RESERVED_LIMIT: '${maxDays}'`);
-  return addDaysIso(reservedOn, maxDays);
+  return rollToWorkingDay(addDaysIso(reservedOn, maxDays), calendar);
 }
 
 /** Effective status of a reserved order as of `asOf` (closed states are sticky). */

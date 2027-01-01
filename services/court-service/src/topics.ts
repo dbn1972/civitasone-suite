@@ -114,6 +114,21 @@ export const COMMANDS = {
   extendReservedOrder:        "court.reserved.extend",
   /** payload: { asOf, expiryWarningDays? } — sweep running clocks/SLAs/reservations for expiry/breach/overdue */
   sweepLimitationSla:         "court.limitation_sla.sweep",
+  /** §7/§17.4/§18 working calendar master */
+  /** payload: { id, courtId?, holidayDate, name, scope, recurringAnnual } — create a holiday */
+  createHoliday:              "court.calendar.holiday.create",
+  /** payload: { id, expectedVersion, holidayDate?, name?, scope?, recurringAnnual? } — amend a holiday */
+  updateHoliday:              "court.calendar.holiday.update",
+  /** payload: { id, expectedVersion } — retire a holiday (soft: active=false) */
+  deactivateHoliday:          "court.calendar.holiday.deactivate",
+  /** payload: { id, courtId?, name, startDate, endDate } — create a vacation range */
+  createVacation:             "court.calendar.vacation.create",
+  /** payload: { id, expectedVersion, name?, startDate?, endDate? } — amend a vacation range */
+  updateVacation:             "court.calendar.vacation.update",
+  /** payload: { id, expectedVersion } — retire a vacation range (soft: active=false) */
+  deactivateVacation:         "court.calendar.vacation.deactivate",
+  /** payload: { id, courtId?, weeklyOffDays, rolloverEnabled, expectedVersion? } — upsert weekly-off config */
+  upsertCalendarConfig:       "court.calendar.config.upsert",
 } as const;
 
 /**
@@ -184,7 +199,7 @@ export const EVENTS = {
   courtRegistered:            "court.court.registered",
   /** payload: { benchId, courtId, name } */
   benchRegistered:            "court.bench.registered",
-  /** §9.4 payload: { caseId, clockId, triggerKind, triggerDate, periodDays, dueDate } */
+  /** §9.4 payload: { caseId, clockId, triggerKind, triggerDate, periodDays, dueDate, rawDueDate, rolledOver } */
   limitationComputed:         "court.limitation.computed",
   /** payload: { caseId, clockId, dueDate, daysRemaining } */
   limitationExpiring:         "court.limitation.expiring",
@@ -210,6 +225,16 @@ export const EVENTS = {
   reservedOrderExtended:      "court.order.reserved_extended",
   /** payload: { caseId, reservedOrderId, pronouncedOn, late } */
   reservedOrderPronounced:    "court.order.reserved_pronounced",
+  /** §7/§17.4 payload: { holidayId, courtId, holidayDate, name, scope, recurringAnnual, action: created|updated } */
+  calendarHolidaySaved:       "court.calendar.holiday_saved",
+  /** payload: { holidayId, courtId } */
+  calendarHolidayDeactivated: "court.calendar.holiday_deactivated",
+  /** payload: { vacationId, courtId, name, startDate, endDate, action: created|updated } */
+  calendarVacationSaved:      "court.calendar.vacation_saved",
+  /** payload: { vacationId, courtId } */
+  calendarVacationDeactivated:"court.calendar.vacation_deactivated",
+  /** payload: { configId, courtId, weeklyOffDays, rolloverEnabled } */
+  calendarConfigSaved:        "court.calendar.config_saved",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to

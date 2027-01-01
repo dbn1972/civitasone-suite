@@ -19,6 +19,7 @@ import { EVENTS } from "../../topics.js";
 import * as configRepo from "../config-registry/repo.js";
 import { resolveDisposalDays, DEFAULT_DISPOSAL_DAYS } from "../case-registry/domain.js";
 import * as repo from "./repo.js";
+import { resolveWorkingCalendarTx } from "../working-calendar/service.js";
 import * as scrutinyRepo from "../scrutiny/repo.js";
 import { and, eq } from "drizzle-orm";
 import { slaTracker, reservedOrder, limitationClock } from "./schema.js";
@@ -127,7 +128,7 @@ export async function assessLimitation(
     ? undefined
     : await repo.getLatestOrderDate(tx, input.tenantId, input.caseId);
   if (!triggerDate) return NONE(input.triggerKind);
-  const derived = newClock(triggerDate, rule.periodDays);
+  const derived = newClock(triggerDate, rule.periodDays, await resolveWorkingCalendarTx(tx, input.tenantId, c.courtId ?? null));
   return {
     applicable: true,
     barred: isTimeBarred(derived, input.filedOn),
@@ -230,7 +231,8 @@ export async function openReservedOrder(
 ): Promise<void> {
   if (await repo.getOpenReservedByCase(tx, ctx.tenantId, input.caseId)) return; // already reserved
   const maxDays = await loadReservedMaxDays(tx, ctx.tenantId, input.caseType);
-  const expected = computeExpectedPronouncement(input.reservedOn, maxDays);
+  const courtId = (await repo.getCaseCore(tx, ctx.tenantId, input.caseId))?.courtId ?? null;
+  const expected = computeExpectedPronouncement(input.reservedOn, maxDays, await resolveWorkingCalendarTx(tx, ctx.tenantId, courtId));
   const id = deriveReservedId(ctx.tenantId, input.caseId, input.reservedOn);
   await repo.insertReserved(tx, {
     id, tenantId: ctx.tenantId, caseId: input.caseId, reservedOn: input.reservedOn, maxDays,

@@ -21,6 +21,8 @@ vi.mock("../src/modules/limitation-sla/repo.js", () => ({
   insertSla: vi.fn(async () => {}), getSlaByCaseKind: vi.fn(), setCaseTargetDisposal: vi.fn(async () => {}),
   getOpenReservedByCase: vi.fn(), insertReserved: vi.fn(async () => {}),
 }));
+// No working calendar configured in these unit tests => raw calendar-day behaviour (rollover is opt-in).
+vi.mock("../src/modules/working-calendar/service.js", () => ({ resolveWorkingCalendarTx: vi.fn(async () => null) }));
 vi.mock("../src/modules/scrutiny/repo.js", () => ({ insertDefect: vi.fn(async () => {}) }));
 
 import * as repo from "../src/modules/limitation-sla/repo.js";

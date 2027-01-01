@@ -64,6 +64,10 @@ export const ERROR_CODES = {
   RESERVED_ORDER_INVALID_TRANSITION: 422,
   RESERVED_ORDER_VERSION_CONFLICT: 409,
   COURT_NOT_FOUND: 404,
+  // Working calendar master (§7/§17.4/§18).
+  CALENDAR_ENTRY_NOT_FOUND: 404,
+  CALENDAR_VERSION_CONFLICT: 409,
+  CALENDAR_INVALID: 422,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).

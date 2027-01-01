@@ -2206,7 +2206,7 @@ paths:
   /v1/court/limitation-sla/sweep:
     post:
       tags: [limitation-sla]
-      summary: Sweep for expiring/expired limitation, breached SLAs and overdue reserved orders (emits events)
+      summary: "Sweep for expiring/expired limitation, breached SLAs and overdue reserved orders (emits events)"
       x-roles: [court_admin, super_admin]
       requestBody:
         required: false
@@ -2219,3 +2219,147 @@ paths:
                 expiryWarningDays: { type: integer, minimum: 0 }
       responses:
         '202': { description: Accepted (asOf), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+
+  # ─────────────────────────── working-calendar ───────────────────────────
+  # §7/§17.4/§18 working calendar master: holidays, vacation ranges and the weekly-off pattern
+  # (all tenant data, §47). Resolution per court: court-specific -> tenant default. Consumed by
+  # limitation-sla to roll statutory due dates to the next working day (opt-in: no calendar => no rollover).
+  /v1/court/working-calendar/holidays:
+    post:
+      tags: [working-calendar]
+      summary: "Create a holiday (national/state/court scope, optionally recurring annually)"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [holidayDate, name], properties: { courtId: { type: string, format: uuid }, holidayDate: { type: string, format: date }, name: { type: string }, scope: { type: string, enum: [national, state, court] }, recurringAnnual: { type: boolean } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [working-calendar]
+      summary: "List holidays (?courtId=<uuid>|default, ?year=, ?includeInactive=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/working-calendar/holidays/{id}:
+    patch:
+      tags: [working-calendar]
+      summary: "Amend a holiday (optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { holidayDate: { type: string, format: date }, name: { type: string }, scope: { type: string, enum: [national, state, court] }, recurringAnnual: { type: boolean }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/working-calendar/holidays/{id}/deactivate:
+    post:
+      tags: [working-calendar]
+      summary: "Retire a holiday (soft delete)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/working-calendar/vacations:
+    post:
+      tags: [working-calendar]
+      summary: "Create a court vacation period (inclusive date range)"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, startDate, endDate], properties: { courtId: { type: string, format: uuid }, name: { type: string }, startDate: { type: string, format: date }, endDate: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [working-calendar]
+      summary: "List vacation periods (?courtId=<uuid>|default, ?includeInactive=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, additionalProperties: true } }, count: { type: integer } } } } } }
+  /v1/court/working-calendar/vacations/{id}:
+    patch:
+      tags: [working-calendar]
+      summary: "Amend a vacation period (optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { name: { type: string }, startDate: { type: string, format: date }, endDate: { type: string, format: date }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/working-calendar/vacations/{id}/deactivate:
+    post:
+      tags: [working-calendar]
+      summary: "Retire a vacation period (soft delete)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/working-calendar/config:
+    put:
+      tags: [working-calendar]
+      summary: "Upsert the weekly-off pattern (weekdays 0=Sun..6=Sat) and rollover switch for a court (or the tenant default)"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [weeklyOffDays], properties: { courtId: { type: string, format: uuid }, weeklyOffDays: { type: array, items: { type: integer, minimum: 0, maximum: 6 } }, rolloverEnabled: { type: boolean }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [working-calendar]
+      summary: "Read the weekly-off config of a court or the tenant default (?courtId=<uuid>|default)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/working-calendar/resolve:
+    get:
+      tags: [working-calendar]
+      summary: "Resolve the effective calendar for a court: isWorkingDay / nextWorkingDay / optional addWorkingDays for ?date"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: courtId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: addWorkingDays, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
