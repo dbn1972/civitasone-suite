@@ -197,6 +197,25 @@ export async function getHolidaysInRangeTx(
   return rows.map(r => String(r.date));
 }
 
+/**
+ * Whole completed years of service between two YYYY-MM-DD dates (UTC),
+ * month/day aware. A plain (yearB - yearA) subtraction over-counts by up to
+ * a full year at a calendar boundary — e.g. an employee who joined
+ * 2026-03-01 would read as "1 year" on 2027-01-01 and be wrongly cleared
+ * through minimum-service gates (such as EL's 1-year rule) despite having
+ * served only ~10 months. Anchoring to the actual elapsed term fixes that.
+ */
+function completedYearsBetween(startStr: string, asOfStr: string): number {
+  // Tolerate an ISO timestamp as well as a bare YYYY-MM-DD date.
+  const start = new Date(`${String(startStr).slice(0, 10)}T00:00:00Z`);
+  const asOf = new Date(`${String(asOfStr).slice(0, 10)}T00:00:00Z`);
+  if (isNaN(start.getTime()) || isNaN(asOf.getTime())) return 0;
+  let years = asOf.getUTCFullYear() - start.getUTCFullYear();
+  const monthDelta = asOf.getUTCMonth() - start.getUTCMonth();
+  if (monthDelta < 0 || (monthDelta === 0 && asOf.getUTCDate() < start.getUTCDate())) years--;
+  return years < 0 ? 0 : years;
+}
+
 // Exported (bug fix): attendance/leave-sync.ts and internal/routes.ts's
 // payroll LOP calc used to have their own second, hardcoded, expiring
 // holiday calendar (leave/holidays.ts) instead of using this module's real,
@@ -314,8 +333,9 @@ export async function validateLeaveRequest(input: LeaveValidationInput): Promise
     errors.push(`Only Casual Leave (CL) is allowed during probation. ${policy.name} cannot be availed`);
   }
 
-  // R3: Minimum service requirement
-  const serviceYears = (new Date().getFullYear() - new Date(input.serviceStartDate).getFullYear());
+  // R3: Minimum service requirement — completed years of service evaluated as
+  // of the leave start date (fromDate), not a wall-clock calendar-year diff.
+  const serviceYears = completedYearsBetween(input.serviceStartDate, input.fromDate);
   if (serviceYears < policy.minServiceYears) {
     errors.push(`${policy.name} requires minimum ${policy.minServiceYears} year(s) of service. Current: ${serviceYears} years`);
   }

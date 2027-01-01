@@ -304,8 +304,14 @@ describe("PO consumer — sequential creation for one tenant (integration)", () 
     expect(pos).toHaveLength(3);
 
     // Gapless, correctly-sequential numbering — no duplicates, no gaps.
+    // Assert the invariant (one shared year prefix + gapless suffixes), not a
+    // hardcoded calendar year: poNo embeds the PO's creation year, so a fixed
+    // literal silently breaks at every year boundary.
     const poNos = pos.map((p) => p.poNo).sort();
-    expect(poNos).toEqual(["PO/2026/0001", "PO/2026/0002", "PO/2026/0003"]);
+    const parsed = poNos.map((n) => n.match(/^PO\/(\d{4})\/(\d{4})$/));
+    expect(parsed.every((m) => m !== null)).toBe(true);
+    expect(new Set(parsed.map((m) => m![1])).size).toBe(1); // all the same year
+    expect(parsed.map((m) => m![2])).toEqual(["0001", "0002", "0003"]); // gapless
 
     // doc_counters.last_seq must equal the PO count exactly (no phantom
     // increments that rolled back, and no increments that were skipped).
