@@ -6,6 +6,8 @@ import { evidence } from "./schema.js";
 import * as repo from "./repo.js";
 import * as configRepo from "../config-registry/repo.js";
 import { effectiveAllowed } from "../config-registry/domain.js";
+import { registerEvidenceIntegrityConsumers } from "./integrity-consumer.js";
+import { appendCustody } from "./custody.js";
 import { assertTransition, DEFAULT_EVIDENCE_TYPES, assertEvidenceTypeAllowed, type EvidenceStatus } from "./domain.js";
 
 type SubmitEvidencePayload = {
@@ -31,6 +33,7 @@ type RuleEvidencePayload = {
 export function registerEvidenceConsumers(
   register: <T>(topic: string, handler: (msg: CommandEnvelope<T>) => Promise<void>) => void,
 ): void {
+  registerEvidenceIntegrityConsumers(register);
   // Submit a piece of evidence/exhibit (§22).
   register<SubmitEvidencePayload>(COMMANDS.submitEvidence, async (msg) => {
     const p = msg.payload;
@@ -116,6 +119,12 @@ export function registerEvidenceConsumers(
           updatedAt: new Date(),
         },
         entity: "evidence",
+      });
+
+      // §22 chain of custody: the bench's ruling is part of the tamper-evident chain.
+      await appendCustody(tx, {
+        tenantId: p.tenantId, evidenceId: p.evidenceId, actor: msg.actorId, note: p.rulingRemarks ?? null,
+        action: p.ruling === "admitted" ? "admitted" : p.ruling === "rejected" ? "rejected" : "marked",
       });
 
       await enqueue(tx, {

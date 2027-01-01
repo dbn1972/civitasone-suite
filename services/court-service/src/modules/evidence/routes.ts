@@ -4,6 +4,8 @@ import { resolveContext, requireRole, HttpError } from "../../shared/context.js"
 import { caseIdParam, evidenceIdParam, submitEvidenceBody, ruleEvidenceBody } from "./validators.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
+import { integrityRoutes, accessFor, present } from "./integrity-routes.js";
+import * as icmd from "./integrity-commands.js";
 
 // Submitting parties: registry desk, court admin, and advocates may tender exhibits.
 const EVIDENCE_WRITE_ROLES = ["registrar", "court_admin", "advocate", "super_admin"];
@@ -29,7 +31,18 @@ export async function evidenceRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, EVIDENCE_READ_ROLES);
     const { id } = caseIdParam.parse(req.params);
-    const items = await repo.listByCase(ctx.tenantId, id);
+    const rows = await repo.listByCase(ctx.tenantId, id);
+    // §40/§41: hide items the caller may not see (sealed/confidential), swap in the redacted
+    // version where that is the permitted view, drop disposed items, and audit the access.
+    const items: unknown[] = [];
+    const shown: string[] = [];
+    for (const r of rows) {
+      const d = accessFor(ctx, r);
+      if (!d.allowed || r.disposedAt) continue;
+      shown.push(r.id);
+      items.push(await present(ctx, r, d.view));
+    }
+    await icmd.recordAccess(ctx, "list", shown, id);
     return reply.send({ items, count: items.length, source: "db" });
   });
 
@@ -42,6 +55,9 @@ export async function evidenceRoutes(app: FastifyInstance): Promise<void> {
     const result = await commands.ruleOnEvidence(ctx, id, body);
     return reply.code(202).send(result);
   });
+
+  // Evidence integrity (0031): custody, legal hold, objections, versions, seal, DSC, disposal, access audit.
+  await integrityRoutes(app);
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ZodError) {

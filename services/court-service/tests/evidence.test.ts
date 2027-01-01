@@ -24,7 +24,9 @@ vi.mock("../src/shared/outbox.js", () => ({
   versionedUpdate: vi.fn(async () => {}),
 }));
 
-vi.mock("../src/modules/evidence/schema.js", () => ({ evidence: {} }));
+vi.mock("../src/modules/evidence/schema.js", () => ({ evidence: {}, evidenceLegalHold: {}, evidenceObjection: {} }));
+vi.mock("../src/modules/evidence/custody.js", () => ({ appendCustody: vi.fn(async () => ({ seq: 1 })) }));
+vi.mock("../src/modules/evidence/integrity-consumer.js", () => ({ registerEvidenceIntegrityConsumers: vi.fn() }));
 
 vi.mock("../src/modules/evidence/repo.js", () => ({
   insertEvidence: vi.fn(async () => {}),

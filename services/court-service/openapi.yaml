@@ -1356,6 +1356,321 @@ paths:
                 expectedVersion: { type: integer, minimum: 1 }
       responses:
         '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+  /v1/court/evidence/{id}:
+    get:
+      tags: [evidence]
+      summary: Evidence detail — classification-aware (sealed/confidential), access audited (§40/§41)
+      x-roles: [registrar, court_admin, advocate, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/download:
+    get:
+      tags: [evidence]
+      summary: Download reference (storageRef + contentHash) — access audited; redacted view where permitted
+      x-roles: [registrar, court_admin, advocate, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/cases/{id}/evidence/export:
+    get:
+      tags: [evidence]
+      summary: Export a case's permitted evidence index — access audited
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+  /v1/court/evidence/{id}/custody:
+    get:
+      tags: [evidence]
+      summary: Chain-of-custody log (append-only, hash-chained)
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+    post:
+      tags: [evidence]
+      summary: Record a custody event (received | accessed | released)
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [received, accessed, released] }
+                holder: { type: string }
+                note: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+  /v1/court/evidence/{id}/custody/verify:
+    get:
+      tags: [evidence]
+      summary: Verify the custody hash chain — {valid, length, headHash} or {valid:false, brokenAtSeq, reason}
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+  /v1/court/evidence/{id}/custody/transfer:
+    post:
+      tags: [evidence]
+      summary: Transfer custody to a new holder
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toHolder]
+              properties:
+                toHolder: { type: string }
+                note: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+  /v1/court/evidence/{id}/legal-hold:
+    post:
+      tags: [evidence]
+      summary: Place a legal hold on an exhibit (blocks disposal / supersession of the original)
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+  /v1/court/cases/{id}/evidence-legal-hold:
+    post:
+      tags: [evidence]
+      summary: Place a case-level evidence legal hold
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+  /v1/court/cases/{id}/evidence-legal-holds:
+    get:
+      tags: [evidence]
+      summary: List a case's evidence legal holds
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+  /v1/court/evidence-legal-holds/{id}/release:
+    post:
+      tags: [evidence]
+      summary: Release a legal hold
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [releaseReason, expectedVersion]
+              properties:
+                releaseReason: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/objections:
+    post:
+      tags: [evidence]
+      summary: Raise an objection against an exhibit
+      x-roles: [advocate, registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grounds]
+              properties:
+                grounds: { type: string }
+                raisedByParty: { type: string, format: uuid }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+    get:
+      tags: [evidence]
+      summary: List objections on an exhibit
+      x-roles: [registrar, court_admin, advocate, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+  /v1/court/evidence-objections/{id}/decide:
+    patch:
+      tags: [evidence]
+      summary: Sustain or overrule an objection (decider must differ from raiser)
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, expectedVersion]
+              properties:
+                decision: { type: string, enum: [sustained, overruled] }
+                remarks: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '403': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/versions:
+    post:
+      tags: [evidence]
+      summary: Add an amended / redacted version (makeCurrent refused under legal hold)
+      x-roles: [registrar, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, storageRef, contentHash, expectedVersion]
+              properties:
+                kind: { type: string, enum: [amended, redacted] }
+                storageRef: { type: string }
+                contentHash: { type: string, pattern: "^[0-9a-fA-F]{64}$" }
+                note: { type: string }
+                makeCurrent: { type: boolean }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [evidence]
+      summary: List an exhibit's versions
+      x-roles: [registrar, court_admin, court_clerk, judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK }
+  /v1/court/evidence/{id}/seal:
+    post:
+      tags: [evidence]
+      summary: Seal an exhibit (bench-only visibility)
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expectedVersion]
+              properties:
+                reason: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/unseal:
+    post:
+      tags: [evidence]
+      summary: Unseal an exhibit (restores the prior classification)
+      x-roles: [judge, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expectedVersion]
+              properties:
+                reason: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/classification:
+    patch:
+      tags: [evidence]
+      summary: Set classification (public | restricted | confidential)
+      x-roles: [judge, court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [classification, expectedVersion]
+              properties:
+                classification: { type: string, enum: [public, restricted, confidential] }
+                reason: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/dsc:
+    post:
+      tags: [evidence]
+      summary: Attach + cryptographically verify a detached PKCS#7 DSC over the exhibit's canonical content
+      x-roles: [judge, court_admin, registrar, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dscSignature]
+              properties:
+                dscSignature: { type: string }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/evidence/{id}/dispose:
+    post:
+      tags: [evidence]
+      summary: Dispose of an exhibit — 409 EVIDENCE_LEGAL_HOLD while any active hold applies (§54)
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expectedVersion]
+              properties:
+                reason: { type: string }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
   # ─────────────────────────── certified-copy ───────────────────────────
   /v1/court/cases/{id}/certified-copies:
     post:
