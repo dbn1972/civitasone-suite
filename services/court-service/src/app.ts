@@ -28,6 +28,7 @@ import { publicLookupRoutes } from "./modules/public-lookup/routes.js";
 import { courtDocumentsRoutes } from "./modules/court-documents/routes.js";
 import { limitationSlaRoutes } from "./modules/limitation-sla/routes.js";
 import { courtOfficerRoutes } from "./modules/court-officer/routes.js";
+import { adjournmentRoutes } from "./modules/adjournment/routes.js";
 import { workingCalendarRoutes } from "./modules/working-calendar/routes.js";
 import { courtRoomRoutes } from "./modules/court-room/routes.js";
 import cors from "@fastify/cors";
@@ -120,6 +121,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(workingCalendarRoutes);
   await app.register(courtOfficerRoutes);
   await app.register(courtRoomRoutes);
+  await app.register(adjournmentRoutes);
   // await app.register(courtRegistryRoutes);
   // await app.register(causeListRoutes);
   // await app.register(hearingRoutes);

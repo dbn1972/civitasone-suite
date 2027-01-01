@@ -57,6 +57,7 @@ import { registerCertifiedCopyConsumers } from "./modules/certified-copy/consume
 import { registerParcelConsumers } from "./modules/case-parcel/consumer.js";
 import { registerPublicLookupConsumers } from "./modules/public-lookup/consumer.js";
 import { registerLimitationSlaConsumers } from "./modules/limitation-sla/consumer.js";
+import { registerAdjournmentConsumers } from "./modules/adjournment/consumer.js";
 import { registerWorkingCalendarConsumers } from "./modules/working-calendar/consumer.js";
 import { registerCourtOfficerConsumers } from "./modules/court-officer/consumer.js";
 import { registerCourtRoomConsumers } from "./modules/court-room/consumer.js";
@@ -128,6 +129,7 @@ const MODULE_REGISTRARS: ModuleRegistrar[] = [
   registerWorkingCalendarConsumers,
   registerCourtOfficerConsumers,
   registerCourtRoomConsumers,
+  registerAdjournmentConsumers,
   // registerCauseListConsumers,
   // registerHearingConsumers,
   // registerOrderConsumers,

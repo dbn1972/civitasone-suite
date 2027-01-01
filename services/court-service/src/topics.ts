@@ -114,6 +114,13 @@ export const COMMANDS = {
   extendReservedOrder:        "court.reserved.extend",
   /** payload: { asOf, expiryWarningDays? } — sweep running clocks/SLAs/reservations for expiry/breach/overdue */
   sweepLimitationSla:         "court.limitation_sla.sweep",
+  /** §20 adjournment management */
+  /** payload: { adjournmentId, hearingId, caseId, requestedByKind, requestingPartyId, reason, supportingDocRef, delayAttribution, requestDate, hearingDate, previousAdjournmentCount } — record a request */
+  requestAdjournment:         "court.adjournment.request",
+  /** payload: { adjournmentId, reason?, supportingDocRef?, delayAttribution?, expectedVersion } — amend an undecided request */
+  amendAdjournment:           "court.adjournment.amend",
+  /** payload: { adjournmentId, decision, nextHearingDate?, costImposedMinor?, delayAttribution?, officerRemarks?, expectedVersion, asOf } — maker-checker decision */
+  decideAdjournment:          "court.adjournment.decide",
   /** §7/§17.4/§18 working calendar master */
   /** payload: { id, courtId?, holidayDate, name, scope, recurringAnnual } — create a holiday */
   createHoliday:              "court.calendar.holiday.create",
@@ -239,6 +246,18 @@ export const EVENTS = {
   delayCondonationApproved:   "court.condonation.approved",
   /** payload: { caseId, clockId, condonationId } */
   delayCondonationRejected:   "court.condonation.rejected",
+  /** §20 payload: { adjournmentId, caseId, hearingId, requestedByKind, delayAttribution, previousAdjournmentCount, alertFlags } */
+  adjournmentRequested:       "court.adjournment.requested",
+  /** §20 payload: { adjournmentId, caseId, hearingId, nextHearingDate, delayDays, costImposedMinor (paise string), delayAttribution, impact: { slaTargetDate, slaBreachProjected, limitationDueDate, limitationAtRisk, ... }, alertFlags } — IMPACT is a projection; no clock is mutated */
+  adjournmentApproved:        "court.adjournment.approved",
+  /** §20 payload: { adjournmentId, caseId, hearingId, officerRemarks } */
+  adjournmentRejected:        "court.adjournment.rejected",
+  /** §20 payload: { adjournmentId, caseId, hearingId, costImposedMinor (paise string), delayAttribution } */
+  adjournmentCostImposed:     "court.adjournment.cost_imposed",
+  /** §20 alert payload: { adjournmentId, caseId, previousApprovedCount, maxPerCase } */
+  adjournmentLimitExceeded:   "court.adjournment.limit_exceeded",
+  /** §20 alert payload: { adjournmentId, caseId, nextHearingDate, slaBreachProjected, slaTargetDate, limitationAtRisk, limitationDueDate } */
+  adjournmentDisposalAtRisk:  "court.adjournment.disposal_at_risk",
   /** payload: { caseId, slaId, slaKind, targetDate, pausedSince, reason } */
   slaPaused:                  "court.sla.paused",
   /** payload: { caseId, slaId, slaKind, targetDate, resumedOn, pausedTotalDays } */
