@@ -57,7 +57,7 @@ export async function upsertConsent(tx: Writer, row: typeof courtMediationConsen
   await tx.insert(courtMediationConsent).values(row).onConflictDoUpdate({
     target: [courtMediationConsent.tenantId, courtMediationConsent.mediationId, courtMediationConsent.partyId],
     set: {
-      decision: row.decision, decidedOn: row.decidedOn, partyActorId: row.partyActorId ?? null,
+      decision: row.decision, decidedOn: row.decidedOn, partyActorId: row.partyActorId ?? sql`${courtMediationConsent.partyActorId}`,
       updatedBy: row.updatedBy ?? null, updatedAt: new Date(), version: sql`${courtMediationConsent.version} + 1`,
     },
   });

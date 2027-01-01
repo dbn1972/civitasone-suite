@@ -51,6 +51,10 @@ The probable consumer is a judgement from the topic name and emit site, not a ve
 - `stock.physical.approved` (stock-service) is tracked debt, baselined in `known-defects.json` (`orphanEvents`, now 947). GAP-INV "physical-count variance GL posting": an approved count adjusts on-hand inside stock-service but its shrinkage/surplus is never posted to the GL. This is a PRE-EXISTING inventory gap (the pre-DEF-49 direct adjustment never posted either), not part of DEF-49. Probable consumer: finance-service, needing an `adjustment` kind in `gl/inventory-movement.ts`, shrinkage/surplus heads and the variance value in the event payload.
 - `stock.physical.pending_approval` and `stock.physical.rejected` are allow-listed no-consumer-by-design audit/status events under a separate decision, owner decision 2026-12-12 (UAT completion session); their effect is carried by `finance.audit.event`.
 
+## Added 2027-01-02 (Court Wave 8, mediation §29)
+
+- `court.mediation.compromise_referred` (court-service) is tracked debt, allow-listed as `PLANNED` (NOT no-consumer-by-design): when a settled mediation is referred for compromise, the order module should create the compromise decree/order (§29 / §23) from the event payload (`mediationId`, `caseId`, `settlementSummary`, `settlementAmountMinor` as a paise string, `settlementDate`). That order-module consumer is deferred; until it lands, the hand-off is event-only and no decree is created. The other seven `court.mediation.*` events are audit/status facts under the 2026-10-07 decision.
+
 ## Related (left in their current class)
 - `parking.pass.created` (parking-service, class b): carries an amount and a paymentRef but no challan, so a finance/revenue consumer may eventually be wanted. Review when scheduling the parking payment consumers.
 - `admin.tenant.reactivated` (admin-service, class b): sibling of `admin.tenant.lifecycle_notification` (class a); review together when the tenant-lifecycle notification consumer is built.

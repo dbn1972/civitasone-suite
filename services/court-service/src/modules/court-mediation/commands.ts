@@ -34,6 +34,23 @@ function checkVersion(current: { version: number }, expected: number): void {
     throw httpError("MEDIATION_VERSION_CONFLICT", `Expected version ${expected}, found ${current.version}`);
   }
 }
+/**
+ * Mediator scoping: a principal acting ONLY as a `mediator` (no registrar/court_admin/super_admin role) may act on a
+ * mediation solely if they are the mediator ASSIGNED to it. The flag is forwarded in the payload so the consumer
+ * re-checks it against msg.actorId (same as the notes write path).
+ */
+const REGISTRY_OVERRIDE = ["registrar", "court_admin", "super_admin"];
+function actingAsMediator(ctx: RequestContext): boolean {
+  return ctx.roles.includes("mediator") && !ctx.roles.some((r) => REGISTRY_OVERRIDE.includes(r));
+}
+function assertAssignedMediator(ctx: RequestContext, cur: repo.MediationRow): boolean {
+  const scoped = actingAsMediator(ctx);
+  if (scoped && (cur.mediatorActorId === null || cur.mediatorActorId !== ctx.actorId)) {
+    throw httpError("MEDIATION_NOTES_FORBIDDEN", "only the mediator assigned to this mediation may act on it");
+  }
+  return scoped;
+}
+
 function guardTransition(from: string, to: MediationStatus): void {
   try { assertTransition(from, to); } catch (e) { throw httpError("MEDIATION_INVALID_TRANSITION", (e as Error).message); }
 }
@@ -67,11 +84,13 @@ export async function assignMediator(ctx: RequestContext, id: string, input: Ass
 export async function recordConsent(ctx: RequestContext, id: string, input: ConsentBody) {
   const b = consentBody.parse(input);
   const cur = await load(ctx, id);
+  const scoped = assertAssignedMediator(ctx, cur);
   if (cur.status !== "mediator_assigned" && cur.status !== "in_session") {
     throw httpError("MEDIATION_INVALID_TRANSITION", `consent cannot be recorded while the mediation is '${cur.status}'`);
   }
-  await publish(ctx, COMMANDS.recordMediationConsent, mid(ctx, `med-consent:${id}:${b.partyId}:${b.decision}:${b.decidedOn}`), {
-    id, partyId: b.partyId, partyActorId: b.partyActorId ?? null, decision: b.decision, decidedOn: b.decidedOn,
+  await publish(ctx, COMMANDS.recordMediationConsent, randomUUID(), {
+    // nonce messageId: a same-day consented -> declined -> consented sequence must never dedupe (upsert is idempotent)
+    id, scoped, partyId: b.partyId, partyActorId: b.partyActorId ?? null, decision: b.decision, decidedOn: b.decidedOn,
   });
   return { accepted: true as const, mediationId: id, partyId: b.partyId };
 }
@@ -79,6 +98,7 @@ export async function recordConsent(ctx: RequestContext, id: string, input: Cons
 export async function recordSession(ctx: RequestContext, id: string, input: RecordSessionBody) {
   const b = recordSessionBody.parse(input);
   const cur = await load(ctx, id);
+  const scoped = assertAssignedMediator(ctx, cur);
   if (cur.status !== "mediator_assigned" && cur.status !== "in_session") {
     throw httpError("MEDIATION_INVALID_TRANSITION", `a session cannot be recorded while the mediation is '${cur.status}'`);
   }
@@ -87,7 +107,7 @@ export async function recordSession(ctx: RequestContext, id: string, input: Reco
   if (!gate.ok) throw httpError("MEDIATION_INVALID", `sessions require consent: ${gate.reason}`);
   const sessionId = randomUUID();
   await publish(ctx, COMMANDS.recordMediationSession, sessionId, {
-    id, sessionId, sessionDate: b.sessionDate, mode: b.mode, locationRef: b.locationRef ?? null, status: b.status,
+    id, scoped, sessionId, sessionDate: b.sessionDate, mode: b.mode, locationRef: b.locationRef ?? null, status: b.status,
     attendedPartyIds: b.attendedPartyIds, mediatorAttended: b.mediatorAttended, outcome: b.outcome ?? null,
   });
   return { accepted: true as const, mediationId: id, sessionId };
@@ -95,7 +115,9 @@ export async function recordSession(ctx: RequestContext, id: string, input: Reco
 
 export async function updateSession(ctx: RequestContext, id: string, sessionId: string, input: UpdateSessionBody) {
   const b = updateSessionBody.parse(input);
-  await load(ctx, id);
+  const cur = await load(ctx, id);
+  const scoped = assertAssignedMediator(ctx, cur);
+  if (!isOpen(cur.status)) throw httpError("MEDIATION_INVALID_TRANSITION", `a session cannot be updated while the mediation is '${cur.status}'`);
   const s = await repo.getSession(ctx.tenantId, id, sessionId);
   if (!s) throw httpError("MEDIATION_NOT_FOUND", `Session not found: ${sessionId}`);
   checkVersion(s, b.expectedVersion);
@@ -104,7 +126,11 @@ export async function updateSession(ctx: RequestContext, id: string, sessionId: 
   if (s.status !== "scheduled" && b.status !== undefined && b.status !== s.status) {
     throw httpError("MEDIATION_INVALID_TRANSITION", `session is already '${s.status}'`);
   }
-  await publish(ctx, COMMANDS.updateMediationSession, mid(ctx, `med-session-update:${sessionId}:${b.expectedVersion}`), { id, sessionId, ...b });
+  if (status === "held") {
+    const gate = consentAllowsSessions((await repo.listConsents(ctx.tenantId, id)).map((c) => c.decision));
+    if (!gate.ok) throw httpError("MEDIATION_INVALID", `sessions require consent: ${gate.reason}`);
+  }
+  await publish(ctx, COMMANDS.updateMediationSession, mid(ctx, `med-session-update:${sessionId}:${b.expectedVersion}`), { id, scoped, sessionId, ...b });
   return { accepted: true as const, mediationId: id, sessionId };
 }
 
@@ -121,6 +147,9 @@ export async function addNote(ctx: RequestContext, id: string, input: AddNoteBod
   if (!isOpen(cur.status) && cur.status !== "settled" && cur.status !== "failed") {
     throw httpError("MEDIATION_INVALID_TRANSITION", `notes cannot be added while the mediation is '${cur.status}'`);
   }
+  if (b.sessionId && !(await repo.getSession(ctx.tenantId, id, b.sessionId))) {
+    throw httpError("MEDIATION_INVALID", "sessionId does not belong to this mediation");
+  }
   const noteId = randomUUID();
   await publish(ctx, COMMANDS.addMediationNote, noteId, {
     id, noteId, sessionId: b.sessionId ?? null, visibility: b.visibility, bodyEnc: encryptPii(b.body),
@@ -131,6 +160,7 @@ export async function addNote(ctx: RequestContext, id: string, input: AddNoteBod
 export async function settle(ctx: RequestContext, id: string, input: SettleBody) {
   const b = settleBody.parse(input);
   const cur = await load(ctx, id);
+  const scoped = assertAssignedMediator(ctx, cur);
   checkVersion(cur, b.expectedVersion);
   guardTransition(cur.status, "settled");
   let amount: string | null = null;
@@ -138,7 +168,7 @@ export async function settle(ctx: RequestContext, id: string, input: SettleBody)
     try { amount = parsePaise(b.settlementAmountMinor).toString(); } catch (e) { throw httpError("MEDIATION_INVALID", (e as Error).message); }
   }
   await publish(ctx, COMMANDS.settleMediation, mid(ctx, `med-settle:${id}:${b.expectedVersion}`), {
-    id, expectedVersion: b.expectedVersion, settlementSummary: b.settlementSummary, settlementAmountMinor: amount,
+    id, scoped, expectedVersion: b.expectedVersion, settlementSummary: b.settlementSummary, settlementAmountMinor: amount,
     settlementDate: b.settlementDate, lokAdalatRef: b.lokAdalatRef ?? null,
   });
   return { accepted: true as const, mediationId: id };
@@ -147,9 +177,10 @@ export async function settle(ctx: RequestContext, id: string, input: SettleBody)
 export async function fail(ctx: RequestContext, id: string, input: FailBody) {
   const b = failBody.parse(input);
   const cur = await load(ctx, id);
+  const scoped = assertAssignedMediator(ctx, cur);
   checkVersion(cur, b.expectedVersion);
   guardTransition(cur.status, "failed");
-  await publish(ctx, COMMANDS.failMediation, mid(ctx, `med-fail:${id}:${b.expectedVersion}`), { id, ...b });
+  await publish(ctx, COMMANDS.failMediation, mid(ctx, `med-fail:${id}:${b.expectedVersion}`), { id, scoped, ...b });
   return { accepted: true as const, mediationId: id };
 }
 
