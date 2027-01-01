@@ -68,6 +68,19 @@ export const ERROR_CODES = {
   CALENDAR_ENTRY_NOT_FOUND: 404,
   CALENDAR_VERSION_CONFLICT: 409,
   CALENDAR_INVALID: 422,
+  // Court officer & staff master / mapping history (§8).
+  OFFICER_NOT_FOUND: 404,
+  OFFICER_CODE_EXISTS: 409,
+  OFFICER_VERSION_CONFLICT: 409,
+  OFFICER_INVALID: 422,
+  OFFICER_INVALID_DESIGNATION: 422,
+  OFFICER_NOT_ACTIVE: 422,
+  OFFICER_HAS_OPEN_ASSIGNMENTS: 409,
+  ASSIGNMENT_NOT_FOUND: 404,
+  ASSIGNMENT_VERSION_CONFLICT: 409,
+  ASSIGNMENT_CONFLICT: 409,
+  ASSIGNMENT_ALREADY_ENDED: 409,
+  ASSIGNMENT_INVALID: 422,
   // Owner decision #32: unmasked party identity is refused while the reveal cannot be audited.
   AUDIT_UNAVAILABLE: 503,
   // Cross-cutting auth/generic codes (also raised by resolveContext / requireRole).

@@ -67,6 +67,8 @@ export const KNOWN_NAMESPACES = [
   "limitation_period",
   /** §24 reserved-order statutory pronouncement limit — key `<case_type>` or `default`, value `{ maxDays }`. */
   "reserved_order_limit",
+  /** §8.1 officer/staff designation master — key = designation code (e.g. `tehsildar`); label = display name. */
+  "officer_designation",
 ] as const;
 export type KnownNamespace = typeof KNOWN_NAMESPACES[number];
 

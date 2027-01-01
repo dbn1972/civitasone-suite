@@ -2363,3 +2363,210 @@ paths:
       responses:
         '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         '422': { $ref: '#/components/responses/ErrorResponse' }
+  # ─────────────────────────── court-officer ───────────────────────────
+  # §8 Court Officer & Staff master + officer<->court mapping with preserved history (§8.2/§41).
+  # Designations are tenant config (config namespace officer_designation, §47), never a code enum.
+  # Assignments are temporal, append-only records: end/transfer close a record (effectiveTo), never delete.
+  /v1/court/officers/designations:
+    get:
+      tags: [court-officer]
+      summary: "Effective officer designation set (tenant officer_designation config, else the §8.1 fallback)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers:
+    post:
+      tags: [court-officer]
+      summary: "Register an officer / staff member"
+      x-roles: [court_admin, super_admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [officerCode, fullName, designation], properties: { officerCode: { type: string }, fullName: { type: string }, designation: { type: string }, userId: { type: string, format: uuid }, employeeRef: { type: string }, email: { type: string }, phone: { type: string }, dscRef: { type: string }, activeFrom: { type: string, format: date }, activeTo: { type: string, format: date } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-officer]
+      summary: "List officers (?status, ?designation, ?q, ?limit, ?offset)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/{id}:
+    get:
+      tags: [court-officer]
+      summary: "Get an officer"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+    patch:
+      tags: [court-officer]
+      summary: "Amend an officer (optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { fullName: { type: string }, designation: { type: string }, userId: { type: string, format: uuid, nullable: true }, employeeRef: { type: string, nullable: true }, email: { type: string, nullable: true }, phone: { type: string, nullable: true }, dscRef: { type: string, nullable: true }, activeFrom: { type: string, format: date, nullable: true }, activeTo: { type: string, format: date, nullable: true }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/deactivate:
+    post:
+      tags: [court-officer]
+      summary: "Soft-deactivate an officer (409 while the officer holds an open assignment)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/reactivate:
+    post:
+      tags: [court-officer]
+      summary: "Re-activate a deactivated officer"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [expectedVersion], properties: { expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/{id}/assignments:
+    post:
+      tags: [court-officer]
+      summary: "Assign an officer to a court (regular | additional_charge | delegation) for an effective period"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, effectiveFrom], properties: { courtId: { type: string, format: uuid }, designation: { type: string }, assignmentType: { type: string, enum: [regular, additional_charge, delegation] }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, delegatedByOfficerId: { type: string, format: uuid }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+    get:
+      tags: [court-officer]
+      summary: "Full assignment history of an officer, oldest first (?asOf= / ?onlyActive=true to filter)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/{id}/additional-charge:
+    post:
+      tags: [court-officer]
+      summary: "Set an additional charge (second court/post for an officer already holding a regular post)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [courtId, effectiveFrom], properties: { courtId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}:
+    get:
+      tags: [court-officer]
+      summary: "Get one assignment record"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/assignments/{id}/end:
+    post:
+      tags: [court-officer]
+      summary: "End an assignment (closes it at effectiveTo; history kept; optimistic lock)"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [effectiveTo, expectedVersion], properties: { effectiveTo: { type: string, format: date }, reason: { type: string }, expectedVersion: { type: integer, minimum: 1 } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}/transfer:
+    post:
+      tags: [court-officer]
+      summary: "Transfer: close this assignment the day before effectiveFrom and open a linked successor at the target court/designation"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [toCourtId, effectiveFrom, expectedVersion], properties: { toCourtId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, expectedVersion: { type: integer, minimum: 1 }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted (assignmentId + newAssignmentId), content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/{id}/substitute:
+    post:
+      tags: [court-officer]
+      summary: "Name a substitute officer to cover this assignment for a period (leave/vacancy); the covered assignment is not modified"
+      x-roles: [court_admin, super_admin]
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [substituteOfficerId, effectiveFrom], properties: { substituteOfficerId: { type: string, format: uuid }, designation: { type: string }, effectiveFrom: { type: string, format: date }, effectiveTo: { type: string, format: date }, jurisdiction: { type: object }, dscRef: { type: string }, allocationRulesRef: { type: string }, workloadLimit: { type: integer }, authorisationOrderRef: { type: string }, authorisationOrderDate: { type: string, format: date }, reason: { type: string } } }
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Accepted' } } } }
+        '404': { $ref: '#/components/responses/ErrorResponse' }
+        '409': { $ref: '#/components/responses/ErrorResponse' }
+        '422': { $ref: '#/components/responses/ErrorResponse' }
+  /v1/court/officers/assignments/active:
+    get:
+      tags: [court-officer]
+      summary: "Active additional-charge / substitute / delegation mappings as of a date (?kind=, ?asOf=, ?courtId=)"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/courts/{courtId}/holders:
+    get:
+      tags: [court-officer]
+      summary: "Who holds a court as of a date (?asOf=, default today IST; ?designation, ?assignmentType); each holder flagged with covering substitutes"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters:
+        - { name: courtId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: asOf, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/court/officers/courts/{courtId}/history:
+    get:
+      tags: [court-officer]
+      summary: "Full officer-mapping history of a court, oldest first"
+      x-roles: [registrar, court_admin, judge, court_clerk, super_admin]
+      parameters: [ { name: courtId, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }

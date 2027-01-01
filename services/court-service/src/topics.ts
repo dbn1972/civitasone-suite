@@ -129,6 +129,23 @@ export const COMMANDS = {
   deactivateVacation:         "court.calendar.vacation.deactivate",
   /** payload: { id, courtId?, weeklyOffDays, rolloverEnabled, expectedVersion? } — upsert weekly-off config */
   upsertCalendarConfig:       "court.calendar.config.upsert",
+  /** §8 court officer & staff master + officer<->court mapping history */
+  /** payload: { id, officerCode, fullName, designation, userId?, employeeRef?, email?, phone?, dscRef?, activeFrom?, activeTo? } */
+  registerOfficer:            "court.officer.register",
+  /** payload: { id, expectedVersion, ...changed officer master fields } */
+  updateOfficer:              "court.officer.update",
+  /** payload: { id, expectedVersion, today } — soft-deactivate (refused while the officer holds an open assignment) */
+  deactivateOfficer:          "court.officer.deactivate",
+  /** payload: { id, expectedVersion } — re-activate a deactivated officer */
+  reactivateOfficer:          "court.officer.reactivate",
+  /** payload: { id, officerId, courtId, designation, assignmentType, effectiveFrom, effectiveTo?, delegatedByOfficerId?, ...detail } */
+  assignOfficer:              "court.officer.assign",
+  /** payload: { id, expectedVersion, effectiveTo, reason? } — close an assignment (history kept) */
+  endOfficerAssignment:       "court.officer.assignment.end",
+  /** payload: { id, expectedVersion, newId, toCourtId, designation?, effectiveFrom, effectiveTo?, ...detail } — close + open */
+  transferOfficer:            "court.officer.transfer",
+  /** payload: { id (substitute assignment), coveredAssignmentId, substituteOfficerId, designation?, effectiveFrom, effectiveTo?, ...detail } */
+  setOfficerSubstitute:       "court.officer.substitute.set",
 } as const;
 
 /**
@@ -235,6 +252,22 @@ export const EVENTS = {
   calendarVacationDeactivated:"court.calendar.vacation_deactivated",
   /** payload: { configId, courtId, weeklyOffDays, rolloverEnabled } */
   calendarConfigSaved:        "court.calendar.config_saved",
+  /** §8 payload: { officerId, officerCode, designation, action: registered|updated } (no name/contact — PII-free) */
+  officerRegistered:          "court.officer.registered",
+  officerUpdated:             "court.officer.updated",
+  /** payload: { officerId, officerCode } */
+  officerDeactivated:         "court.officer.deactivated",
+  officerReactivated:         "court.officer.reactivated",
+  /** payload: { assignmentId, officerId, courtId, designation, assignmentType, effectiveFrom, effectiveTo } (regular | delegation) */
+  officerAssigned:            "court.officer.assigned",
+  /** payload: { assignmentId, officerId, courtId, designation, effectiveFrom, effectiveTo, parentAssignmentId? } */
+  officerAdditionalChargeSet: "court.officer.additional_charge_set",
+  /** payload: { assignmentId, officerId, courtId, effectiveTo, endReason: "ended" } */
+  officerAssignmentEnded:     "court.officer.assignment_ended",
+  /** payload: { officerId, fromAssignmentId, toAssignmentId, fromCourtId, toCourtId, designation, effectiveFrom } */
+  officerTransferred:         "court.officer.transferred",
+  /** payload: { assignmentId, coveredAssignmentId, coveredOfficerId, substituteOfficerId, courtId, designation, effectiveFrom, effectiveTo } */
+  officerSubstituteSet:       "court.officer.substitute_set",
   /**
    * Cross-service integration-out topic consumed by notification-service (NOT owned
    * or subscribed by court-service). Published fire-and-forget by public-lookup to
