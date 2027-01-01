@@ -67,3 +67,58 @@ export function isWithinValidity(validUntil: string | null | undefined, nowMs: n
   if (Number.isNaN(t)) return false;
   return Math.floor(nowMs / 86_400_000) <= Math.floor(t / 86_400_000);
 }
+
+// ---- D1: per-entry application checks (pure) ---------------------------
+
+/** The slice of an application row the selection-entry and offer guards rely on. */
+export interface ApplicationFacts {
+  id: string;
+  jobOpeningId: string;
+  screeningDecision: string;
+  stage: string;
+  status: string;
+}
+
+export interface EntryApplicationProblems {
+  notFound: string[];
+  wrongOpening: string[];
+  ineligible: string[];
+}
+
+/**
+ * Every entry must reference an application that EXISTS (in the tenant), belongs to the
+ * list's job opening, and is still eligible: shortlisted by screening and not withdrawn /
+ * rejected / not_selected (the same terminal rule the offer route uses).
+ */
+export function checkEntryApplications(
+  applicationIds: readonly string[], jobOpeningId: string, found: ReadonlyMap<string, ApplicationFacts>,
+): EntryApplicationProblems {
+  const out: EntryApplicationProblems = { notFound: [], wrongOpening: [], ineligible: [] };
+  for (const id of new Set(applicationIds)) {
+    const a = found.get(id);
+    if (!a) { out.notFound.push(id); continue; }
+    if (a.jobOpeningId !== jobOpeningId) { out.wrongOpening.push(id); continue; }
+    const terminal = ["withdrawn", "rejected"].includes(a.status) || ["withdrawn", "rejected", "not_selected"].includes(a.stage);
+    if (a.screeningDecision !== "shortlisted" || terminal) out.ineligible.push(id);
+  }
+  return out;
+}
+
+// ---- D2: offer gate on selection outcome (pure) -------------------------
+
+export interface SelectionStanding { category: string; listStatus: string; validityUntil: string | null }
+
+/**
+ * An offer may only be made to a candidate who is a SELECTED (not waitlisted) entry on a
+ * PUBLISHED, in-validity selection list. Returns null when offerable, else the refusal.
+ */
+export function offerSelectionGate(
+  standings: readonly SelectionStanding[], nowMs: number,
+): { code: "NOT_SELECTED" | "WAITLISTED"; message: string } | null {
+  const live = standings.filter((s) => s.listStatus === "published" && isWithinValidity(s.validityUntil, nowMs));
+  if (live.some((s) => s.category === "selected")) return null;
+  if (live.some((s) => s.category === "waitlist")) {
+    return { code: "WAITLISTED", message: "the candidate is waitlisted, not selected, on the published selection list; an offer can only be made to a selected candidate" };
+  }
+  return { code: "NOT_SELECTED", message: "an offer can only be made to a candidate selected on a published, in-validity selection list" };
+}

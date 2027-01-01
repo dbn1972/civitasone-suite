@@ -17,7 +17,7 @@ import { publishF3Write } from "../../shared/f3-publish.js";
 import type { FastifyInstance } from "fastify";
 import { z, ZodError } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
-import { ENTRY_CATEGORIES, validateEntries, validateApproval, isWithinValidity, type Entry } from "./selection-domain.js";
+import { ENTRY_CATEGORIES, validateEntries, checkEntryApplications, validateApproval, isWithinValidity, type Entry } from "./selection-domain.js";
 import * as repo from "./selection-repo.js";
 
 const HR_ROLES = ["hr_admin", "hr_officer", "super_admin"];
@@ -68,6 +68,13 @@ export async function selectionListRoutes(app: FastifyInstance): Promise<void> {
 
     const errors = validateEntries(body.entries.map((e): Entry => ({ applicationId: e.applicationId, category: e.category, rank: e.rank })), list.vacancies);
     if (errors.length > 0) throw new HttpError(422, "INVALID_ENTRIES", errors.join("; "));
+
+    // Every entry must reference an existing, same-opening, still-eligible (shortlisted) application.
+    const facts = await repo.findApplicationFacts(ctx.tenantId, [...new Set(body.entries.map((e) => e.applicationId))]);
+    const bad = checkEntryApplications(body.entries.map((e) => e.applicationId), list.jobOpeningId, facts);
+    if (bad.notFound.length > 0) throw new HttpError(404, "APPLICATION_NOT_FOUND", `unknown application(s): ${bad.notFound.join(", ")}`);
+    if (bad.wrongOpening.length > 0) throw new HttpError(422, "APPLICATION_OPENING_MISMATCH", `application(s) belong to a different job opening: ${bad.wrongOpening.join(", ")}`);
+    if (bad.ineligible.length > 0) throw new HttpError(422, "APPLICATION_NOT_ELIGIBLE", `application(s) are not shortlisted/eligible (rejected, withdrawn or not shortlisted): ${bad.ineligible.join(", ")}`);
 
     try {
       await publishF3Write(ctx, "recruitment_selection_routes__1", randomUUID(), { body: (req.body as Record<string, unknown>) ?? {}, params: req.params as Record<string, unknown>, query: req.query as Record<string, unknown> });

@@ -14,6 +14,7 @@ import { z, ZodError } from "zod";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import * as repo from "./repo.js";
 import { resolveDeptScope } from "./dept-scope.js";
+import { checkScorecardSubmission } from "./interview-scorecard-guard.js";
 
 const HR_ROLES = ["hr_admin", "hr_officer", "super_admin"];
 const ALL_ROLES = [...HR_ROLES, "manager"];
@@ -172,11 +173,10 @@ export async function interviewRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    const scorecard: Record<string, unknown> = {
-      ...body,
-      submittedBy: ctx.actorId,
-      submittedAt: new Date().toISOString(),
-    };
+    // Panel-only (403), not before the interview (422), immutable once submitted (409).
+    const refusal = checkScorecardSubmission(interview, ctx.actorId, Date.now());
+    if (refusal) throw new HttpError(refusal.status, refusal.code, refusal.message);
+
     await publishF3Write(ctx, "recruitment_interview_routes__1", randomUUID(), { body: (req.body as Record<string, unknown>) ?? {}, params: req.params as Record<string, unknown>, query: req.query as Record<string, unknown> });
 
     return reply.send({ id, status: "completed", message: "scorecard submitted" }) as any;

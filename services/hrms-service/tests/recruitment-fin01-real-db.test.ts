@@ -87,6 +87,14 @@ async function shortlist(appId: string): Promise<void> {
   const r = await app.inject({ method: "POST", url: `/v1/hrms/applications/${appId}/screening-decision`, headers: { ...as(U.admin, ["hr_admin"]), ...CT }, payload: { decision: "shortlisted" } });
   await drain();
   expect(r.statusCode).toBe(200);
+  // D2: an offer needs the candidate SELECTED on a published selection list — seed one directly.
+  await asTenant((tx) => tx`
+    with l as (
+      insert into recruitment.hrms_selection_lists (tenant_id, job_opening_id, title, vacancies, status, validity_until, created_by, updated_by)
+      select tenant_id, job_opening_id, 'seed merit list', 1, 'published', current_date + 30, created_by, created_by
+        from recruitment.hrms_applications where id = ${appId} returning id, tenant_id)
+    insert into recruitment.hrms_selection_list_entries (tenant_id, list_id, application_id, candidate_name, category, rank)
+    select tenant_id, id, ${appId}, 'Seed Candidate', 'selected', 1 from l`);
 }
 
 describe("recruitment settings (public organisation identity)", () => {

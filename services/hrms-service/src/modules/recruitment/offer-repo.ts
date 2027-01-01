@@ -123,3 +123,6 @@ export async function actorApprovedInCurrentCycle(
 ): Promise<boolean> {
   return scopedRead((tx) => actorApprovedInCurrentCycleTx(tx, tenantId, offerId, actorId));
 }
+
+/** Selection-list standings of an application (D2 offer gate) — delegates to the selection repo's query. */
+export { findSelectionStandings } from "./selection-repo.js";

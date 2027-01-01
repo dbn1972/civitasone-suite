@@ -14,7 +14,7 @@ const LIST = "dddddddd-9999-4000-8000-00000000d099";
 const A1 = "11111111-9999-4000-8000-000000000001";
 const A2 = "11111111-9999-4000-8000-000000000002";
 
-const H = vi.hoisted(() => ({ insertList: vi.fn(), findList: vi.fn(), updateList: vi.fn(), setEntries: vi.fn(), listEntries: vi.fn(), listByJob: vi.fn() }));
+const H = vi.hoisted(() => ({ insertList: vi.fn(), findList: vi.fn(), updateList: vi.fn(), setEntries: vi.fn(), listEntries: vi.fn(), listByJob: vi.fn(), findApplicationFacts: vi.fn() }));
 
 vi.mock("../src/shared/db.js", async (io) => {
   // markProcessed() in the F3 consumer runs
@@ -35,6 +35,7 @@ vi.mock("../src/modules/recruitment/selection-repo.js", async (io) => ({
   setEntries: (...a: unknown[]) => H.setEntries(...a),
   listEntries: (...a: unknown[]) => H.listEntries(...a),
   listByJob: (...a: unknown[]) => H.listByJob(...a),
+  findApplicationFacts: (...a: unknown[]) => H.findApplicationFacts(...a),
 }));
 
 import { buildApp } from "../src/app.js";
@@ -65,6 +66,8 @@ const creator = { authorization: tok(CREATOR, ["hr_admin"]) };
 const approver = { authorization: tok(APPROVER, ["hr_admin"]) };
 const officer = { authorization: tok(APPROVER, ["hr_officer"]) };
 const list = (over = {}) => ({ id: LIST, tenantId: TENANT, jobOpeningId: JOB, title: "Merit", vacancies: 2, status: "draft", createdBy: CREATOR, validityUntil: null, version: 1, ...over });
+const fact = (id: string, over = {}) => ({ id, jobOpeningId: JOB, screeningDecision: "shortlisted", stage: "shortlisted", status: "active", ...over });
+const facts = (ids: string[], over: Record<string, object> = {}) => new Map(ids.map((id) => [id, fact(id, over[id] ?? {})]));
 const futureIso = new Date(Date.now() + 365 * 86400_000).toISOString();
 const goodEntries = [
   { applicationId: A1, candidateName: "A", category: "selected", rank: 1 },
@@ -78,6 +81,7 @@ beforeEach(() => {
   H.setEntries.mockResolvedValue(undefined);
   H.listEntries.mockResolvedValue([]);
   H.listByJob.mockResolvedValue([]);
+  H.findApplicationFacts.mockResolvedValue(facts([A1, A2]));
 });
 afterAll(async () => { await sqlClient.end(); });
 
@@ -96,6 +100,40 @@ describe("selection list routes", () => {
     const r = await injectF3(app, { method: "PUT", url: `/v1/hrms/selection-lists/${LIST}/entries`, headers: creator, payload: { entries: goodEntries } });
     expect(r.statusCode).toBe(200);
     expect(H.setEntries).toHaveBeenCalledOnce();
+    await app.close();
+  });
+
+  it("D1: rejects an entry for a NONEXISTENT application (404) and persists nothing", async () => {
+    H.findList.mockResolvedValue(list());
+    H.findApplicationFacts.mockResolvedValue(facts([A1]));
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "PUT", url: `/v1/hrms/selection-lists/${LIST}/entries`, headers: creator, payload: { entries: goodEntries } });
+    expect(r.statusCode).toBe(404);
+    expect(r.json().code).toBe("APPLICATION_NOT_FOUND");
+    expect(H.setEntries).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("D1: rejects an entry for an INELIGIBLE (rejected / not shortlisted) application (422)", async () => {
+    H.findList.mockResolvedValue(list());
+    for (const over of [{ status: "rejected", stage: "rejected" }, { screeningDecision: "ineligible" }, { screeningDecision: "waitlisted" }]) {
+      H.findApplicationFacts.mockResolvedValue(facts([A1, A2], { [A2]: over }));
+      const app = await buildApp();
+      const r = await injectF3(app, { method: "PUT", url: `/v1/hrms/selection-lists/${LIST}/entries`, headers: creator, payload: { entries: goodEntries } });
+      expect(r.statusCode).toBe(422);
+      expect(r.json().code).toBe("APPLICATION_NOT_ELIGIBLE");
+      await app.close();
+    }
+    expect(H.setEntries).not.toHaveBeenCalled();
+  });
+
+  it("D1: rejects an entry whose application belongs to a different job opening (422)", async () => {
+    H.findList.mockResolvedValue(list());
+    H.findApplicationFacts.mockResolvedValue(facts([A1, A2], { [A2]: { jobOpeningId: "cccccccc-9999-4000-8000-00000000c0ff" } }));
+    const app = await buildApp();
+    const r = await injectF3(app, { method: "PUT", url: `/v1/hrms/selection-lists/${LIST}/entries`, headers: creator, payload: { entries: goodEntries } });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("APPLICATION_OPENING_MISMATCH");
     await app.close();
   });
 
