@@ -11,27 +11,13 @@ import { findTenantLeavePolicy } from "./repo.js";
 import { leaveEmployeeTypeCandidates } from "./employee-type-alias.js";
 import type { LeavePolicyRuleRow } from "./policy-schema.js";
 import { dayPartUnits, type LeaveDayPart } from "./domain.js";
+import { LEAVE_POLICIES, type EmployeeType, type LeaveCategory, type LeavePolicy } from "./catalogue.js";
+import { completedMonthsBetween, type LeavePolicyVersion } from "./policy-version.js";
+
+export { LEAVE_POLICIES };
+export type { EmployeeType, LeaveCategory, LeavePolicy };
 
 // ─── Types ──────────────────────────────────────────────────────────────────
-
-export type EmployeeType = "permanent" | "temporary" | "contract" | "deputation";
-
-export type LeaveCategory = "CL" | "EL" | "HPL" | "COML" | "ML" | "PL" | "CCL" | "SL" | "SCL" | "CO";
-
-export interface LeavePolicy {
-  code: LeaveCategory;
-  name: string;
-  maxDaysPerYear: number;
-  carryForward: boolean;
-  maxAccumulation: number;
-  encashable: boolean;
-  countMethod: "calendar" | "working_days";
-  maxContinuousDays: number;
-  minServiceYears: number;
-  applicableTo: EmployeeType[];
-  prefixSuffixRule: boolean;
-  sandwichRule: boolean;
-}
 
 export interface LeaveValidationInput {
   employeeType: EmployeeType;
@@ -85,6 +71,13 @@ export interface LeaveValidationInput {
   leaveTypeName?: string;
   /** Custom mode: the leave type's own gender restriction (a tenant rule's wins when set). */
   typeGenderRestriction?: "male" | "female" | null;
+  /**
+   * The effective-dated policy version in force on `fromDate` (resolved by the caller via
+   * policy-version-repo.resolveVersionAsOf). Only a 'configured' (admin-approved) version changes anything:
+   * it overrides the catalogue / tenant-row values field by field. A 'system_default' version (or none)
+   * equals the catalogue, so the engine behaves exactly as before.
+   */
+  datedPolicy?: LeavePolicyVersion | null;
 }
 
 export interface ValidationResult {
@@ -107,18 +100,7 @@ export interface ValidationResult {
  * given (leaveTypeId, employeeType) combination, preserving prior behavior
  * for tenants who never customized anything.
  */
-export const LEAVE_POLICIES: LeavePolicy[] = [
-  { code: "CL",   name: "Casual Leave",       maxDaysPerYear: 8,   carryForward: false, maxAccumulation: 8,   encashable: false, countMethod: "calendar",     maxContinuousDays: 8,   minServiceYears: 0, applicableTo: ["permanent", "temporary", "contract", "deputation"], prefixSuffixRule: true,  sandwichRule: true },
-  { code: "EL",   name: "Earned Leave",        maxDaysPerYear: 30,  carryForward: true,  maxAccumulation: 300, encashable: true,  countMethod: "working_days", maxContinuousDays: 180, minServiceYears: 1, applicableTo: ["permanent", "deputation"],                          prefixSuffixRule: false, sandwichRule: false },
-  { code: "HPL",  name: "Half Pay Leave",      maxDaysPerYear: 20,  carryForward: true,  maxAccumulation: 9999,encashable: false, countMethod: "calendar",     maxContinuousDays: 180, minServiceYears: 0, applicableTo: ["permanent", "deputation"],                          prefixSuffixRule: false, sandwichRule: false },
-  { code: "COML", name: "Commuted Leave",      maxDaysPerYear: 0,   carryForward: false, maxAccumulation: 0,   encashable: false, countMethod: "calendar",     maxContinuousDays: 180, minServiceYears: 0, applicableTo: ["permanent"],                                        prefixSuffixRule: false, sandwichRule: false },
-  { code: "ML",   name: "Maternity Leave",     maxDaysPerYear: 180, carryForward: false, maxAccumulation: 180, encashable: false, countMethod: "calendar",     maxContinuousDays: 180, minServiceYears: 0, applicableTo: ["permanent", "deputation"],                          prefixSuffixRule: false, sandwichRule: false },
-  { code: "PL",   name: "Paternity Leave",     maxDaysPerYear: 15,  carryForward: false, maxAccumulation: 15,  encashable: false, countMethod: "calendar",     maxContinuousDays: 15,  minServiceYears: 0, applicableTo: ["permanent", "deputation"],                          prefixSuffixRule: false, sandwichRule: false },
-  { code: "CCL",  name: "Child Care Leave",    maxDaysPerYear: 365, carryForward: false, maxAccumulation: 730, encashable: false, countMethod: "calendar",     maxContinuousDays: 365, minServiceYears: 0, applicableTo: ["permanent"],                                        prefixSuffixRule: false, sandwichRule: false },
-  { code: "SL",   name: "Study Leave",         maxDaysPerYear: 365, carryForward: false, maxAccumulation: 730, encashable: false, countMethod: "calendar",     maxContinuousDays: 730, minServiceYears: 5, applicableTo: ["permanent"],                                        prefixSuffixRule: false, sandwichRule: false },
-  { code: "SCL",  name: "Special Casual Leave",maxDaysPerYear: 10,  carryForward: false, maxAccumulation: 10,  encashable: false, countMethod: "calendar",     maxContinuousDays: 10,  minServiceYears: 0, applicableTo: ["permanent", "deputation"],                          prefixSuffixRule: false, sandwichRule: false },
-  { code: "CO",   name: "Compensatory Off",    maxDaysPerYear: 0,   carryForward: false, maxAccumulation: 0,   encashable: false, countMethod: "calendar",     maxContinuousDays: 3,   minServiceYears: 0, applicableTo: ["permanent", "temporary", "contract", "deputation"], prefixSuffixRule: false, sandwichRule: false },
-];
+
 
 // ─── Tenant-configured policy resolution (DOM-009) ─────────────────────────
 
@@ -162,7 +144,11 @@ export interface AccumulationCap {
  * "nothing breaks" fallback this module already uses for engine-unknown
  * codes elsewhere (see routes.ts's enforceCcsLeaveRules).
  */
-export function resolveAccumulationCap(policyRow: LeavePolicyRuleRow | null, leaveCode: string): AccumulationCap {
+export function resolveAccumulationCap(policyRow: LeavePolicyRuleRow | null, leaveCode: string, datedPolicy?: LeavePolicyVersion | null): AccumulationCap {
+  // An admin-approved effective-dated version (resolved as of the credit date) wins over the per-employee-type row and the catalogue.
+  if (datedPolicy && datedPolicy.source === "configured" && datedPolicy.status === "approved") {
+    return { carryForward: datedPolicy.carryForward, maxAccumulation: datedPolicy.maxAccumulation };
+  }
   if (policyRow) return { carryForward: policyRow.carryForward, maxAccumulation: policyRow.maxAccumulation };
   const def = LEAVE_POLICIES.find((p) => p.code === leaveCode);
   if (def) return { carryForward: def.carryForward, maxAccumulation: def.maxAccumulation };
@@ -312,9 +298,22 @@ export async function validateLeaveRequest(input: LeaveValidationInput): Promise
     maxDaysPerYear: 0, carryForward: false, maxAccumulation: 0, encashable: false, countMethod: "calendar",
     maxContinuousDays: 365, minServiceYears: 0, applicableTo: [input.employeeType], prefixSuffixRule: false, sandwichRule: false,
   };
-  const policy: LeavePolicy = tenantRow
+  let policy: LeavePolicy = tenantRow
     ? tenantPolicyToEngine(tenantRow, custom && input.leaveTypeName ? { ...baseline, name: input.leaveTypeName, code: input.leaveCode as LeaveCategory } : baseline, input.employeeType)
     : baseline;
+
+  // Effective-dated policy: an admin-approved version in force on the application's start date wins, field by field,
+  // over the catalogue and the tenant's per-employee-type row (the leave period decides which version, not today).
+  const dated = input.datedPolicy;
+  if (dated && dated.source === "configured" && dated.status === "approved") {
+    policy = {
+      ...policy,
+      maxDaysPerYear: dated.maxDaysPerYear, carryForward: dated.carryForward, maxAccumulation: dated.maxAccumulation,
+      encashable: dated.encashmentRule !== "none", countMethod: dated.countMethod, maxContinuousDays: dated.maxContinuousDays,
+      minServiceYears: Math.ceil(dated.minServiceMonths / 12), minServiceMonths: dated.minServiceMonths,
+      prefixSuffixRule: dated.prefixSuffixRule, sandwichRule: dated.sandwichRule,
+    };
+  }
 
   // R1: Eligibility by employee type
   if (!policy.applicableTo.includes(input.employeeType)) {
@@ -335,8 +334,14 @@ export async function validateLeaveRequest(input: LeaveValidationInput): Promise
 
   // R3: Minimum service requirement — completed years of service evaluated as
   // of the leave start date (fromDate), not a wall-clock calendar-year diff.
+  if (policy.minServiceMonths !== undefined) {
+    const serviceMonths = completedMonthsBetween(input.serviceStartDate, input.fromDate);
+    if (serviceMonths < policy.minServiceMonths) {
+      errors.push(`${policy.name} requires minimum ${policy.minServiceMonths} month(s) of service. Current: ${serviceMonths} months`);
+    }
+  }
   const serviceYears = completedYearsBetween(input.serviceStartDate, input.fromDate);
-  if (serviceYears < policy.minServiceYears) {
+  if (policy.minServiceMonths === undefined && serviceYears < policy.minServiceYears) {
     errors.push(`${policy.name} requires minimum ${policy.minServiceYears} year(s) of service. Current: ${serviceYears} years`);
   }
 

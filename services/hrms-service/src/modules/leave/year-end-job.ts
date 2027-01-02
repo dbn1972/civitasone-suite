@@ -27,6 +27,8 @@ import { enqueue } from "../../shared/outbox.js";
 import { todayIST, addDaysToDateOnly } from "../../shared/ist.js";
 import * as employeeRepo from "../employee/repo.js";
 import * as repo from "./repo.js";
+import { resolveAccrualConfigTx } from "./policy-version-repo.js";
+import type { AccrualConfig } from "./policy-version.js";
 import { and, eq } from "drizzle-orm";
 import { hrmsServiceBookEntries } from "../service-book/schema.js";
 import {
@@ -74,6 +76,8 @@ interface Snapshot {
   allocsByEmployee: Map<string, YearEndAlloc[]>;
   eolByEmployee: Map<string, number>;
   done: Map<string, Set<string>>;
+  /** EL / HPL / CL accrual parameters in force on the credit date (effective-dated leave policy). */
+  accrual: AccrualConfig;
 }
 
 async function loadSnapshot(tx: ScopedTx, tenantId: string, runDate: string): Promise<Snapshot> {
@@ -147,6 +151,7 @@ async function loadSnapshot(tx: ScopedTx, tenantId: string, runDate: string): Pr
   }
   return {
     half, startMonth, types, allocsByEmployee, eolByEmployee, done,
+    accrual: await resolveAccrualConfigTx(tx, tenantId, runDate),
     employees: emps.map((e) => {
       const age = ages[String(e.employee_type)];
       return {
@@ -170,7 +175,7 @@ function planAll(s: Snapshot, joinersOnly = false): { ops: YearEndOp[]; alreadyP
     if (done) alreadyProcessed += 1;
     ops.push(...planEmployeeYearEnd({
       half: s.half, employee: e, types: s.types, allocs: s.allocsByEmployee.get(e.id) ?? [],
-      eolDaysPrevHalf: s.eolByEmployee.get(e.id) ?? 0, ...(done ? { done } : {}),
+      eolDaysPrevHalf: s.eolByEmployee.get(e.id) ?? 0, accrual: s.accrual, ...(done ? { done } : {}),
     }));
   }
   return { ops, alreadyProcessed };

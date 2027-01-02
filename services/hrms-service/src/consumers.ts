@@ -25,6 +25,7 @@ import { registerDisciplinaryEOfficeConsumers } from "./modules/disciplinary/eof
 import { registerLeaveSpecialEOfficeConsumers } from "./modules/leave/eoffice-consumer.js";
 import { registerRecruitmentEOfficeConsumers } from "./modules/recruitment/eoffice-consumer.js";
 import { registerLeaveConsumers }      from "./modules/leave/consumer.js";
+import { registerLeavePolicyVersionConsumers } from "./modules/leave/policy-version-consumer.js";
 import { registerPolicySettingsConsumers } from "./modules/policy-settings/consumer.js";
 import { registerAttendanceConsumers } from "./modules/attendance/consumer.js";
 import { registerRecruitmentConsumers } from "./modules/recruitment/consumer.js";
@@ -121,6 +122,7 @@ export function registerConsumers(queue: Queue, profile: ModuleProfile): void {
   // ── NON-CORE consumers (gated by HRMS_MODULES) ───────────────────────────
   if (nonCore("leave")) {
     registerLeaveConsumers(queue);
+    registerLeavePolicyVersionConsumers(queue);
     registerPolicySettingsConsumers(queue);
     registerLeaveSpecialEOfficeConsumers(queue);
   }

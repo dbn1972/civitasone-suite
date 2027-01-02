@@ -30,6 +30,9 @@ export const COMMANDS = {
   leaveTypeChangeDecide:  "hrms.leave_type.change_decide",
   leaveTypeReactivate:    "hrms.leave_type.reactivate",
   leaveCustomRulesSet:    "hrms.leave.custom_rules.set",
+  // Effective-dated leave policy versions (modules/leave/policy-version-*.ts): maker proposes, a different admin decides.
+  leavePolicyVersionPropose: "hrms.leave_policy_version.propose",
+  leavePolicyVersionDecide:  "hrms.leave_policy_version.decide",
   leaveAllocate:        "hrms.leave.allocate",
   leaveApply:           "hrms.leave.apply",
   leaveApprove:         "hrms.leave.approve",
