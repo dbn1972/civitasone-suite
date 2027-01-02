@@ -16,6 +16,8 @@ const defined = new Set<string>(realm.roles.realm.map((r: { name: string }) => r
 
 /** role -> a service source file whose guard names it (verified 2026-11-09). */
 const GUARDED: Record<string, string> = {
+  smarttransfer_approver: "services/smarttransfer-service/src/shared/guard.ts",
+  smarttransfer_head: "services/smarttransfer-service/src/shared/guard.ts",
   store_officer: "services/inventory-service/src/modules/srn/routes.ts",
   warehouse_officer: "services/procurement-service/src/modules/grn/routes.ts",
   store_keeper: "services/inventory-service/src/modules/stores/routes.ts",

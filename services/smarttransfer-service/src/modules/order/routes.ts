@@ -46,10 +46,18 @@ export async function orderRoutes(app: FastifyInstance): Promise<void> {
   });
   app.post("/v1/smarttransfer/orders/:id/publish", async (req, reply) => {
     const ctx = await guard(req);
-    return reply.code(202).send(await commands.publishOrder(ctx, idParam.parse(req.params).id));
+    const { id } = idParam.parse(req.params);
+    const o = await repo.findOrder(id, ctx.tenantId, ctx.jurisdictionUnitIds);
+    if (!o) throw new HttpError(404, "ORDER_NOT_FOUND", "order not found");
+    requireAuthority(ctx, o.requiredAuthority);
+    return reply.code(202).send(await commands.publishOrder(ctx, id));
   });
   app.post("/v1/smarttransfer/orders/:id/cancel", async (req, reply) => {
     const ctx = await guard(req);
-    return reply.code(202).send(await commands.cancelOrder(ctx, idParam.parse(req.params).id, reasonBody.parse(req.body).reasonCode));
+    const { id } = idParam.parse(req.params);
+    const o = await repo.findOrder(id, ctx.tenantId, ctx.jurisdictionUnitIds);
+    if (!o) throw new HttpError(404, "ORDER_NOT_FOUND", "order not found");
+    requireAuthority(ctx, o.requiredAuthority);
+    return reply.code(202).send(await commands.cancelOrder(ctx, id, reasonBody.parse(req.body).reasonCode));
   });
 }

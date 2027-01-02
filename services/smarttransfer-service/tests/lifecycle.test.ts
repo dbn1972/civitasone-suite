@@ -35,6 +35,7 @@ const REQUESTER = actor(["smarttransfer_approver"]); // raises E2's request, als
 const APPROVER = actor(["smarttransfer_approver", "dept_head"]); // L2 (cadre-controlling)
 const HEAD = actor(["smarttransfer_head"]); // L3 (state government)
 const APPEAL_AUTH = actor(["dept_head"]);
+const USER = actor(["smarttransfer_user"]); // read/raise only — no authority rung
 
 let app: FastifyInstance;
 let restoreFetch: () => void;
@@ -382,12 +383,24 @@ describe("lifecycle — DEPUTATION (deputation period, foreign-service terms, re
     expect((await api("POST", `/v1/smarttransfer/orders/${oid}/approve`, APPROVER)).status).toBe(403); // L2 < L3
     expect((await api("POST", `/v1/smarttransfer/orders/${oid}/approve`, MAKER)).status).toBe(403);
     await ok(`/v1/smarttransfer/orders/${oid}/approve`, HEAD);
-    await ok(`/v1/smarttransfer/orders/${oid}/publish`, MAKER);
+    // publish/cancel are guarded at the order's authority level too (L1 MAKER and L2 APPROVER are refused for deputation)
+    expect((await api("POST", `/v1/smarttransfer/orders/${oid}/publish`, MAKER)).status).toBe(403);
+    expect((await api("POST", `/v1/smarttransfer/orders/${oid}/publish`, APPROVER)).status).toBe(403);
+    await ok(`/v1/smarttransfer/orders/${oid}/publish`, HEAD);
     await ok("/v1/smarttransfer/relievings", ADMIN, { orderId: oid, relievedOn: "2026-11-02T09:00:00.000Z", sourceOfficeId: randomUUID(), handover: { handedOverTo: "Section Officer, Establishment", chargeReportRef: "CR/2026/301" } });
     await ok("/v1/smarttransfer/joinings", ADMIN, { orderId: oid, joinedOn: "2026-11-05T10:00:00.000Z", destOfficeId: randomUUID(), joiningReportRef: "OSRDC/JR/2026/9" });
     const closed = await get(`/v1/smarttransfer/orders/${oid}`);
     expect(closed.status).toBe("closed");
     expect(closed.terms.repatriationDueOn).toBe("2029-11-05"); // joinedOn + 36 months
+
+    // Appeal authority must be STRICTLY ABOVE the approving authority: for a deputation order (state_government) a
+    // dept_head (or even smarttransfer_head) cannot decide, so a lower authority can never nullify a higher one's order.
+    const ap = await ok("/v1/smarttransfer/appeals", ADMIN, { orderId: oid, groundCode: "PERSONAL_HARDSHIP", statement: "Request reconsideration of the deputation posting." });
+    const body = { outcome: "modified", reasonCode: "X", modifiedPostId: randomUUID(), effectiveDate: "2026-12-01" };
+    expect((await api("POST", `/v1/smarttransfer/appeals/${ap.id}/decide`, APPEAL_AUTH, body)).status).toBe(403);
+    expect((await api("POST", `/v1/smarttransfer/appeals/${ap.id}/decide`, APPROVER, body)).status).toBe(403);
+    expect((await api("POST", `/v1/smarttransfer/appeals/${ap.id}/decide`, HEAD, body)).status).toBe(403);
+    expect((await get(`/v1/smarttransfer/orders/${oid}`)).status).toBe("closed"); // untouched
   });
 });
 
@@ -420,11 +433,33 @@ describe("lifecycle — INTER-CADRE (extra eligibility + higher authority)", () 
     const r = await get(`/v1/smarttransfer/orders/${oid}`);
     expect(r).toMatchObject({ status: "approved", approvedBy: APPEAL_AUTH.id });
     // cancel path: a published-but-unrelieved order can be withdrawn, closing its pending relieving/joining
-    await ok(`/v1/smarttransfer/orders/${oid}/publish`, MAKER);
+    expect((await api("POST", `/v1/smarttransfer/orders/${oid}/publish`, MAKER)).status).toBe(403); // L1 < L2
+    await ok(`/v1/smarttransfer/orders/${oid}/publish`, APPROVER);
+    // a caller with no authority rung cannot cancel an issued order (nor touch its relieving/joining records)
+    expect((await api("POST", `/v1/smarttransfer/orders/${oid}/cancel`, USER, { reasonCode: "X" })).status).toBe(403);
+    expect((await api("POST", `/v1/smarttransfer/orders/${oid}/cancel`, MAKER, { reasonCode: "X" })).status).toBe(403);
+    expect((await get(`/v1/smarttransfer/orders/${oid}`)).status).toBe("issued");
     await ok(`/v1/smarttransfer/orders/${oid}/cancel`, APPROVER, { reasonCode: "CADRE_CONTROLLING_AUTHORITY_WITHDRAWN" });
     expect((await get(`/v1/smarttransfer/orders/${oid}`)).status).toBe("cancelled");
     const rel = await fromDb(() => db.transaction((tx) => tx.select().from(relievingRecords).where(eq(relievingRecords.orderId, oid))));
     expect(rel[0]!.status).toBe("cancelled");
+  });
+});
+
+describe("lifecycle — SoD: the employee cannot approve their own transfer order", () => {
+  it("employee-id == actor is refused (EMPLOYEE branch fires)", async () => {
+    const cycleId = await openCycle("Annual General Transfer 2026-27 — employee self-approval check");
+    const POST = randomUUID();
+    // the employee record id coincides with an approver principal's id
+    const rid = await raise(cycleId, APPROVER.id, { movementKind: "inter_district", profile: profile(), target: { district: "Khordha", cadre: CADRE } });
+    expect((await prefer(rid, [POST])).status).toBe("succeeded");
+    const { run } = await solveRun(cycleId, { [POST]: 1 });
+    const [asg] = await assignmentsOf(run.id);
+    await ok(`/v1/smarttransfer/assignments/${asg!.id}/accept`, ADMIN);
+    const oid = (await ok("/v1/smarttransfer/orders", MAKER, { assignmentId: asg!.id, effectiveDate: "2026-09-01" })).id;
+    const self = await cmd(`/v1/smarttransfer/orders/${oid}/approve`, APPROVER);
+    expect([self.status, self.code]).toEqual(["rejected", "SOD_VIOLATION"]);
+    expect((await get(`/v1/smarttransfer/orders/${oid}`)).status).toBe("drafted");
   });
 });
 

@@ -124,6 +124,8 @@ export function registerPreferenceConsumers(queue: Queue): void {
         candidates = rows.map((r) => r.employeeId);
       }
       if (candidates.length === 0) throw refuse("NO_DRAW_CANDIDATES", { postId: p.postId });
+      // DEFAULT is the pure derivedSeed(cycle, post) so no one can pick a favourable seed. An explicit override is kept and
+      // audited as such. OWNER DECISION: make a witnessed/published seed mandatory (and who may supply it).
       const seed = p.seed ?? derivedSeed(p.cycleId, p.postId);
       const result = runDraw(seed, p.postId, candidates, p.vacancies);
       await h.tx.insert(draws).values({
@@ -146,7 +148,7 @@ export function registerPreferenceConsumers(queue: Queue): void {
         action: "draw.execute",
         resourceType: "draw",
         resourceId: p.id,
-        details: { postId: p.postId, seed, algorithm: DRAW_ALGORITHM, winners: result.winners.length, resultHash: result.resultHash },
+        details: { postId: p.postId, seed, seedSource: p.seed === undefined ? "derived" : "supplied", algorithm: DRAW_ALGORITHM, winners: result.winners.length, resultHash: result.resultHash },
       });
     },
   });

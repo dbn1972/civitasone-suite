@@ -30,8 +30,16 @@ export const AUTHORITY_ROLES: Record<string, string[]> = {
   state_government: ["smarttransfer_head", "super_admin"],
 };
 
-/** Appeal authority: one rung above the appointing authority. */
-export const APPEAL_AUTHORITY_ROLES = AUTHORITY_ROLES.cadre_controlling_authority as string[];
+/**
+ * The rung STRICTLY ABOVE each approving authority: the only callers who may decide an appeal against an order approved
+ * at that level (a lower authority must never be able to nullify a higher one's order). state_government is the top rung,
+ * so an appeal against a deputation order can only be decided by super_admin (OWNER DECISION: a higher appellate body).
+ */
+export const APPEAL_ABOVE: Record<string, string[]> = {
+  appointing_authority: AUTHORITY_ROLES.cadre_controlling_authority as string[],
+  cadre_controlling_authority: AUTHORITY_ROLES.state_government as string[],
+  state_government: ["super_admin"],
+};
 
 /** requireRole + entitlement re-check (fails CLOSED); returns the server-derived context. */
 export async function guard(req: FastifyRequest, roles: string[] = ST_ROLES): Promise<RequestContext> {
@@ -46,5 +54,13 @@ export function requireAuthority(ctx: RequestContext, level: string | null | und
   const roles = AUTHORITY_ROLES[level ?? "appointing_authority"];
   if (!roles || !hasAnyRole(ctx, roles)) {
     throw new HttpError(403, "INSUFFICIENT_AUTHORITY", `this movement requires ${level ?? "appointing_authority"}`);
+  }
+}
+
+/** 403 unless the caller holds a role strictly above the authority level that approved the order (appeal decisions). */
+export function requireAuthorityAbove(ctx: RequestContext, level: string | null | undefined): void {
+  const roles = APPEAL_ABOVE[level ?? "appointing_authority"];
+  if (!roles || !hasAnyRole(ctx, roles)) {
+    throw new HttpError(403, "INSUFFICIENT_AUTHORITY", `deciding an appeal needs an authority above ${level ?? "appointing_authority"}`);
   }
 }

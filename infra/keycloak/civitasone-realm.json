@@ -37,6 +37,14 @@
         "description": "Tenant administrator \u2014 manages users and config"
       },
       {
+        "name": "smarttransfer_approver",
+        "description": "SmartTransfer appointing authority \u2014 approves inter-district transfer orders"
+      },
+      {
+        "name": "smarttransfer_head",
+        "description": "SmartTransfer state-government authority \u2014 approves deputation orders"
+      },
+      {
         "name": "dept_head",
         "description": "Department head \u2014 approves, audits within dept"
       },

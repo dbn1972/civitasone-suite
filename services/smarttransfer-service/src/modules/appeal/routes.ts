@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { guard, APPEAL_AUTHORITY_ROLES } from "../../shared/guard.js";
+import { guard, requireAuthorityAbove } from "../../shared/guard.js";
+import { findOrder } from "../order/repo.js";
 import { HttpError } from "../../shared/context.js";
 import { idParam } from "../movement/validators.js";
 import { submitAppealBody, decideAppealBody, appealListQuery } from "./validators.js";
@@ -11,10 +12,17 @@ export async function appealRoutes(app: FastifyInstance): Promise<void> {
     const ctx = await guard(req);
     return reply.code(202).send(await commands.submitAppeal(ctx, submitAppealBody.parse(req.body)));
   });
-  // Deciding is reserved to the appeal authority (one rung above the appointing authority).
+  // Deciding is reserved to an authority STRICTLY ABOVE the one that approved the order (per movement kind), so a lower
+  // authority can never supersede a higher authority's order.
   app.post("/v1/smarttransfer/appeals/:id/decide", async (req, reply) => {
-    const ctx = await guard(req, APPEAL_AUTHORITY_ROLES);
-    return reply.code(202).send(await commands.decideAppeal(ctx, idParam.parse(req.params).id, decideAppealBody.parse(req.body)));
+    const ctx = await guard(req);
+    const { id } = idParam.parse(req.params);
+    const appeal = await repo.findAppeal(id, ctx.tenantId, ctx.jurisdictionUnitIds);
+    if (!appeal) throw new HttpError(404, "APPEAL_NOT_FOUND", "appeal not found");
+    const order = await findOrder(appeal.orderId, ctx.tenantId, ctx.jurisdictionUnitIds);
+    if (!order) throw new HttpError(404, "ORDER_NOT_FOUND", "order not found");
+    requireAuthorityAbove(ctx, order.requiredAuthority);
+    return reply.code(202).send(await commands.decideAppeal(ctx, id, decideAppealBody.parse(req.body)));
   });
   app.get("/v1/smarttransfer/appeals", async (req, reply) => {
     const ctx = await guard(req);

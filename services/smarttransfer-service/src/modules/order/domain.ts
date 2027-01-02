@@ -21,6 +21,13 @@ export const formatOrderNumber = (scope: string, seq: number) => `${scope}/${Str
 /**
  * Maker-checker / segregation of duties: the approver (or rejecter) must not be the order's maker, the person who
  * raised the request, nor the employee being moved. Returns the violated role, or null when clean.
+ *
+ * KNOWN LIMIT (EMPLOYEE branch): `actorId` is the authenticated USER id (JWT `sub`) while `employeeId` is the Workforce
+ * Core employee-record id. The request context carries no user->employee mapping claim, so the two id spaces cannot be
+ * bridged inside this service; the branch fires only where they coincide (e.g. employee-id-keyed principals). The
+ * effective self-approval barrier for a self-raised request is the REQUESTER check (the employee who raised it is its
+ * createdBy); for an admin-raised request, closing this fully needs an `employee_id` claim (OWNER DECISION, flagged).
+ * The branch is exercised by tests/lifecycle.test.ts ("employee-id == actor") and tests/domain.test.ts.
  */
 export function sodViolation(
   actorId: string,
