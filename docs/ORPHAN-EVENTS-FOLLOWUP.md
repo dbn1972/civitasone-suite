@@ -1,3 +1,18 @@
+---
+title: "Orphan Events — Class (a) Follow-up (consumers to be built)"
+doc_type: register
+status: draft
+owner: Platform Architecture
+segments: []
+version: 1.0.0
+last_updated: 2027-01-02
+grounded_in:
+  - tests/contract/cross-service-events.allowlist.ts
+  - tests/contract/cross-service-events.no-consumer.ts
+  - tests/contract/known-defects.json (orphanEvents baseline)
+  - packages/schemas/src/**/events (EVENTS maps)
+---
+
 # Orphan events: class (a) follow-up (consumers to be built)
 
 Source: PR #1929 (Architecture Guard + Contract Tests), owner decision 2026-10-07: "ok accepting your reccommendation".
