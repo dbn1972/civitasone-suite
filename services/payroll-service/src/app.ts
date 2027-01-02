@@ -16,6 +16,8 @@ import { bonusRuleRoutes } from "./modules/bonus-rules/routes.js";
 import { daRateRoutes } from "./modules/da-rates/routes.js";
 import { payComponentRoutes } from "./modules/pay-components/routes.js";
 import { loansRoutes }   from "./modules/loans/routes.js";
+import { advanceRoutes } from "./modules/advances/routes.js";
+import { claimRoutes }   from "./modules/claims/routes.js";
 import { statutoryRoutes } from "./modules/statutory/routes.js";
 import { ecrRoutes } from "./modules/statutory/ecr-routes.js";
 import { payslipPdfRoutes } from "./modules/payslip-pdf/routes.js";
@@ -105,6 +107,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(daRateRoutes);
   await app.register(payComponentRoutes);
   await app.register(loansRoutes);
+  await app.register(advanceRoutes);
+  await app.register(claimRoutes);
   await app.register(statutoryRoutes);
   await app.register(ecrRoutes);
   await app.register((await import("./modules/payroll/pension-scheme-retro.js")).pensionSchemeRetroRoutes);
