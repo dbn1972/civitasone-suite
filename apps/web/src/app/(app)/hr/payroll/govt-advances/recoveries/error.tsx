@@ -1,7 +1,17 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { RouteError } from "@/app/_components/RouteError";
 
 export default function ErrorBoundary({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <RouteError error={error} reset={reset} backHref="/hr/payroll/govt-advances" backLabel="Back to advances" area="This advances page" />;
+  const t = useTranslations("payrollGovtAdvances");
+  return (
+    <RouteError
+      error={error}
+      reset={reset}
+      backHref="/hr/payroll/govt-advances"
+      backLabel={t("backToAdvances")}
+      area={t("errorArea")}
+    />
+  );
 }

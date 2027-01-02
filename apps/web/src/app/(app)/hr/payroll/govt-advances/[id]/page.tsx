@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Card, DetailList, EmptyState, LoadErrorState, PageHeader, StatusPill } from "@/app/_components/ds";
@@ -13,18 +14,19 @@ import { ScheduleTable } from "./ScheduleTable";
 export const dynamic = "force-dynamic";
 
 export default async function AdvanceDetailPage(props: { params: Promise<{ id: string }> }) {
+  const t = await getTranslations("payrollGovtAdvances");
   const { id } = await props.params;
   const roles = getSessionRoles();
   if (!hasRole(roles, GOVT_READ_ROLES)) {
     return (
       <>
-        <PageHeader title="Government advance" back="/hr/payroll/govt-advances" backLabel="Government advances" />
-        <PermissionDenied module="government advances" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll/govt-advances" backLabel="Back to advances" />
+        <PageHeader title="Government advance" back="/hr/payroll/govt-advances" backLabel={t("advancesLabel")} />
+        <PermissionDenied module="government advances" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll/govt-advances" backLabel={t("backToAdvances")} />
       </>
     );
   }
   const advance = await getAdvance(id);
-  const back = { back: "/hr/payroll/govt-advances", backLabel: "Government advances" } as const;
+  const back = { back: "/hr/payroll/govt-advances", backLabel: t("advancesLabel") };
   if (advance.source === "error" || !advance.data) {
     return (
       <>
@@ -34,7 +36,7 @@ export default async function AdvanceDetailPage(props: { params: Promise<{ id: s
             <EmptyState icon="💼" title="Advance not found" message="It may belong to another employee or have been removed. Go back to the list and pick another." />
           </Card>
         ) : (
-          <LoadErrorState result={advance} area="this advance" backHref={back.back} backLabel="Back to advances" />
+          <LoadErrorState result={advance} area="this advance" backHref={back.back} backLabel={t("backToAdvances")} />
         )}
       </>
     );

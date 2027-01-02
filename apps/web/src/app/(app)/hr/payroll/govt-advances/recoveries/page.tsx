@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Button, Card, Field, Input, LoadErrorState, PageHeader } from "@/app/_components/ds";
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export default async function AdvanceRecoveriesPage(props: { searchParams: Promise<{ period?: string }> }) {
+  const t = await getTranslations("payrollGovtAdvances");
   const sp = await props.searchParams;
   const roles = getSessionRoles();
   const header = (
@@ -19,14 +21,14 @@ export default async function AdvanceRecoveriesPage(props: { searchParams: Promi
       title="Advance recoveries by month"
       subtitle="Instalments that fall due up to the chosen month and are ready to be deducted in payroll."
       back="/hr/payroll/govt-advances"
-      backLabel="Government advances"
+      backLabel={t("advancesLabel")}
     />
   );
   if (!hasRole(roles, PAYROLL_STAFF_ROLES)) {
     return (
       <>
         {header}
-        <PermissionDenied module="advance recoveries" requiredRoles={PAYROLL_STAFF_ROLES} backHref="/hr/payroll/govt-advances" backLabel="Back to advances" />
+        <PermissionDenied module="advance recoveries" requiredRoles={PAYROLL_STAFF_ROLES} backHref="/hr/payroll/govt-advances" backLabel={t("backToAdvances")} />
       </>
     );
   }
@@ -59,7 +61,7 @@ export default async function AdvanceRecoveriesPage(props: { searchParams: Promi
       </Card>
       <DataSourceBadge source={result.source} />
       {result.source === "error" ? (
-        <LoadErrorState result={result} area="advance recoveries" backHref="/hr/payroll/govt-advances" backLabel="Back to advances" />
+        <LoadErrorState result={result} area="advance recoveries" backHref="/hr/payroll/govt-advances" backLabel={t("backToAdvances")} />
       ) : (
         <>
           <p role="status" style={{ margin: "0 0 12px" }}>

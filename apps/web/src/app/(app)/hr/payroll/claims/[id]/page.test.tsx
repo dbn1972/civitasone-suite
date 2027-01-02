@@ -21,7 +21,7 @@ const claim: Claim = {
   id: "c1", claimNo: "CLM-001", employeeId: "emp-1", claimType: "tada", status: "verified", payLevel: 6,
   details: { tourFrom: "2026-12-08", tourTo: "2026-12-10", purpose: "Audit visit", nights: 2, fareMinor: 300000, lodgingMinor: 500000, dailyAllowanceClaimedMinor: 150000 },
   claimedMinor: 950_000, entitlementMinor: 800_000,
-  breakdown: [{ label: "Daily allowance, 3 day(s)", claimedMinor: "150000", allowedMinor: "100000", rule: "TADA_DAILY_ALLOWANCE ₹333.00/day (level 6)" }],
+  breakdown: [{ label: "Daily allowance, 3 day(s)", claimedMinor: "150000", allowedMinor: "100000", rule: "TADA_DAILY_ALLOWANCE 33300/day (level 6)" }],
   approvedMinor: null, blockYear: null, academicYear: null, childRef: null, submittedBy: "user-claimant", verifiedBy: "user-v", sanctionedBy: null, sanctionedAt: null, paymentPeriod: null, createdAt: "2027-01-02",
 };
 
@@ -36,7 +36,8 @@ describe("claim detail page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Claim CLM-001" })).toBeInTheDocument();
     expect(screen.getByText("Audit visit")).toBeInTheDocument();
     expect(screen.getByText("Daily allowance, 3 day(s)")).toBeInTheDocument();
-    expect(screen.getByText("TADA_DAILY_ALLOWANCE ₹333.00/day (level 6)")).toBeInTheDocument();
+    expect(screen.getByText("Tour daily allowance: ₹333.00/day (level 6)")).toBeInTheDocument();
+    expect(screen.queryByText(/33300/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sanction…" })).toBeEnabled();
   });
 

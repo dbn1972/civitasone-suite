@@ -2,6 +2,7 @@
 
 import { Alert, Card, DataTable } from "@/app/_components/ds";
 import { formatMoney } from "@/lib/formatters";
+import { humanRule } from "../_data/ruleText";
 import type { Entitlement, EntitlementLine } from "../_data/types";
 
 export type PreviewState =
@@ -19,7 +20,7 @@ export function LinesTable({ lines, caption }: { lines: EntitlementLine[]; capti
         { key: "label", label: "Item" },
         { key: "claimedMinor", label: "Claimed", align: "right", render: (r) => formatMoney(r.claimedMinor) },
         { key: "allowedMinor", label: "Allowed", align: "right", render: (r) => formatMoney(r.allowedMinor) },
-        { key: "rule", label: "Rule applied" },
+        { key: "rule", label: "Rule applied", render: (r) => humanRule(r.rule) },
       ]}
       rows={lines}
       emptyTitle="No lines"

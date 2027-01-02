@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Alert, Card, PageHeader } from "@/app/_components/ds";
 import { getMyProfile } from "@/app/_data/loaders";
@@ -8,20 +9,21 @@ import { ClaimForm } from "./ClaimForm";
 export const dynamic = "force-dynamic";
 
 export default async function NewClaimPage() {
+  const t = await getTranslations("payrollClaims");
   const roles = getSessionRoles();
   const header = (
     <PageHeader
       title="New claim"
       subtitle="Pick the kind of claim and fill in the details. The entitlement preview updates as you type."
       back="/hr/payroll/claims"
-      backLabel="Employee claims"
+      backLabel={t("claimsLabel")}
     />
   );
   if (!hasRole(roles, GOVT_WRITE_ROLES)) {
     return (
       <>
         {header}
-        <PermissionDenied module="employee claims" requiredRoles={GOVT_WRITE_ROLES} backHref="/hr/payroll/claims" backLabel="Back to claims" />
+        <PermissionDenied module="employee claims" requiredRoles={GOVT_WRITE_ROLES} backHref="/hr/payroll/claims" backLabel={t("backToClaims")} />
       </>
     );
   }

@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
@@ -15,13 +16,14 @@ import { ClaimsTable, type ClaimListRow } from "./ClaimsTable";
 export const dynamic = "force-dynamic";
 
 export default async function ClaimsPage(props: { searchParams: Promise<{ status?: string; claimType?: string; empId?: string }> }) {
+  const tC = await getTranslations("payrollCommon");
   const sp = await props.searchParams;
   const roles = getSessionRoles();
   if (!hasRole(roles, GOVT_READ_ROLES)) {
     return (
       <>
-        <PageHeader title="Employee claims" back="/hr/payroll" backLabel="Payroll" />
-        <PermissionDenied module="employee claims" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll" backLabel="Back to Payroll" />
+        <PageHeader title="Employee claims" back="/hr/payroll" backLabel={tC("backToPayroll")} />
+        <PermissionDenied module="employee claims" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll" backLabel={tC("backToPayroll")} />
       </>
     );
   }
@@ -48,7 +50,7 @@ export default async function ClaimsPage(props: { searchParams: Promise<{ status
         title="Employee claims"
         subtitle="Leave travel, medical, children's education and tour claims, checked against pay-level entitlements."
         back="/hr/payroll"
-        backLabel="Payroll"
+        backLabel={tC("backToPayroll")}
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {hasRole(roles, GOVT_TYPE_ADMIN_ROLES) && <Link href="/hr/payroll/claims/rules" className="btn">Entitlement rules</Link>}
@@ -79,7 +81,7 @@ export default async function ClaimsPage(props: { searchParams: Promise<{ status
       </Card>
       <DataSourceBadge source={claims.source} />
       {claims.source === "error" ? (
-        <LoadErrorState result={claims} area="employee claims" backHref="/hr/payroll" backLabel="Back to Payroll" />
+        <LoadErrorState result={claims} area="employee claims" backHref="/hr/payroll" backLabel={tC("backToPayroll")} />
       ) : (
         <ClaimsTable rows={rows} />
       )}

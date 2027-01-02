@@ -25,7 +25,7 @@ import { ClaimForm } from "./ClaimForm";
 
 const ENT: Entitlement = {
   payLevel: 6, provisional: true, claimedMinor: 1_200_000, entitlementMinor: 900_000, blockYear: "2026-29", academicYear: null, entitledClass: "AC 3-tier / AC chair car", issues: [],
-  lines: [{ label: "LTC home-town fare, 2 traveller(s)", claimedMinor: "1200000", allowedMinor: "900000", rule: "LTC_FARE_CAP_HOMETOWN ₹7,500.00/person (level 6)" }],
+  lines: [{ label: "LTC home-town fare, 2 traveller(s)", claimedMinor: "1200000", allowedMinor: "900000", rule: "LTC_FARE_CAP_HOMETOWN 750000/person (level 6)" }],
 };
 
 function fillLtc() {
@@ -53,6 +53,8 @@ describe("ClaimForm", () => {
     expect(await screen.findByText("LTC home-town fare, 2 traveller(s)")).toBeInTheDocument();
     expect(screen.getByText(/Entitled class: AC 3-tier/)).toBeInTheDocument();
     expect(screen.getByText(/platform default rules/)).toBeInTheDocument();
+    expect(screen.getByText("LTC fare cap — home town: ₹7,500.00/person (level 6)")).toBeInTheDocument();
+    expect(screen.queryByText(/750000/)).not.toBeInTheDocument();
   });
 
   it("switches claim type with tabs and previews that type's body", async () => {

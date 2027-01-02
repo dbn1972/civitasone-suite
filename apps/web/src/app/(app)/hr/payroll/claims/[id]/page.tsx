@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Card, DetailList, EmptyState, LoadErrorState, PageHeader, StatusPill } from "@/app/_components/ds";
@@ -16,14 +17,15 @@ import { ClaimActions } from "./ClaimActions";
 export const dynamic = "force-dynamic";
 
 export default async function ClaimDetailPage(props: { params: Promise<{ id: string }> }) {
+  const t = await getTranslations("payrollClaims");
   const { id } = await props.params;
   const roles = getSessionRoles();
-  const back = { back: "/hr/payroll/claims", backLabel: "Employee claims" } as const;
+  const back = { back: "/hr/payroll/claims", backLabel: t("claimsLabel") };
   if (!hasRole(roles, GOVT_READ_ROLES)) {
     return (
       <>
         <PageHeader title="Claim" {...back} />
-        <PermissionDenied module="employee claims" requiredRoles={GOVT_READ_ROLES} backHref={back.back} backLabel="Back to claims" />
+        <PermissionDenied module="employee claims" requiredRoles={GOVT_READ_ROLES} backHref={back.back} backLabel={t("backToClaims")} />
       </>
     );
   }
@@ -37,7 +39,7 @@ export default async function ClaimDetailPage(props: { params: Promise<{ id: str
             <EmptyState icon="🧾" title="Claim not found" message="It may belong to another employee or have been removed. Go back to the list and pick another." />
           </Card>
         ) : (
-          <LoadErrorState result={claim} area="this claim" backHref={back.back} backLabel="Back to claims" />
+          <LoadErrorState result={claim} area="this claim" backHref={back.back} backLabel={t("backToClaims")} />
         )}
       </>
     );

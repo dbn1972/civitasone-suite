@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
@@ -13,13 +14,14 @@ import { AdvancesTable, type AdvanceListRow } from "./AdvancesTable";
 export const dynamic = "force-dynamic";
 
 export default async function GovtAdvancesPage(props: { searchParams: Promise<{ status?: string; empId?: string }> }) {
+  const tC = await getTranslations("payrollCommon");
   const sp = await props.searchParams;
   const roles = getSessionRoles();
   if (!hasRole(roles, GOVT_READ_ROLES)) {
     return (
       <>
-        <PageHeader title="Government advances" back="/hr/payroll" backLabel="Payroll" />
-        <PermissionDenied module="government advances" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll" backLabel="Back to Payroll" />
+        <PageHeader title="Government advances" back="/hr/payroll" backLabel={tC("backToPayroll")} />
+        <PermissionDenied module="government advances" requiredRoles={GOVT_READ_ROLES} backHref="/hr/payroll" backLabel={tC("backToPayroll")} />
       </>
     );
   }
@@ -49,7 +51,7 @@ export default async function GovtAdvancesPage(props: { searchParams: Promise<{ 
         title="Government advances"
         subtitle="Advances against pay (house building, vehicle, festival and similar) with sanction, disbursement and recovery."
         back="/hr/payroll"
-        backLabel="Payroll"
+        backLabel={tC("backToPayroll")}
         actions={
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {hasRole(roles, PAYROLL_STAFF_ROLES) && (
@@ -79,7 +81,7 @@ export default async function GovtAdvancesPage(props: { searchParams: Promise<{ 
       </Card>
       <DataSourceBadge source={advances.source} />
       {advances.source === "error" ? (
-        <LoadErrorState result={advances} area="government advances" backHref="/hr/payroll" backLabel="Back to Payroll" />
+        <LoadErrorState result={advances} area="government advances" backHref="/hr/payroll" backLabel={tC("backToPayroll")} />
       ) : (
         <AdvancesTable rows={rows} />
       )}

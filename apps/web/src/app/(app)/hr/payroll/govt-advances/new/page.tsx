@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Alert, Card, LoadErrorState, PageHeader } from "@/app/_components/ds";
 import { getMyProfile } from "@/app/_data/loaders";
@@ -9,20 +10,21 @@ import { ApplyAdvanceForm } from "./ApplyAdvanceForm";
 export const dynamic = "force-dynamic";
 
 export default async function NewAdvancePage() {
+  const t = await getTranslations("payrollGovtAdvances");
   const roles = getSessionRoles();
   const header = (
     <PageHeader
       title="New government advance"
       subtitle="Choose the advance type, the amount and the number of monthly instalments."
       back="/hr/payroll/govt-advances"
-      backLabel="Government advances"
+      backLabel={t("advancesLabel")}
     />
   );
   if (!hasRole(roles, GOVT_WRITE_ROLES)) {
     return (
       <>
         {header}
-        <PermissionDenied module="government advances" requiredRoles={GOVT_WRITE_ROLES} backHref="/hr/payroll/govt-advances" backLabel="Back to advances" />
+        <PermissionDenied module="government advances" requiredRoles={GOVT_WRITE_ROLES} backHref="/hr/payroll/govt-advances" backLabel={t("backToAdvances")} />
       </>
     );
   }
@@ -33,7 +35,7 @@ export default async function NewAdvancePage() {
     <>
       {header}
       {types.source === "error" ? (
-        <LoadErrorState result={types} area="advance types" backHref="/hr/payroll/govt-advances" backLabel="Back to advances" />
+        <LoadErrorState result={types} area="advance types" backHref="/hr/payroll/govt-advances" backLabel={t("backToAdvances")} />
       ) : !staff && !self ? (
         <Card padding>
           <Alert variant="warning" title="No employee record is linked to your login">
