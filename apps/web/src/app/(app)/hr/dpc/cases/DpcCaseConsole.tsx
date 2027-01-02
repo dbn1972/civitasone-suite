@@ -291,7 +291,7 @@ export function DpcCaseConsole({
                     </div>
                   </div>
                   {o.status === "proposed" && (
-                    <div style={{ textAlign: "right" }}>
+                    <div style={{ textAlign: "end" }}>
                       <Button size="sm" variant="secondary" type="button" disabled={block !== null} onClick={() => setTarget(o)}>{t("console.approveReject")}</Button>
                       {block && <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4 }}>{block}</div>}
                     </div>
