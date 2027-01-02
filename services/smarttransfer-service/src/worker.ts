@@ -4,7 +4,7 @@ import { db, sqlClient } from "./shared/db.js";
 import { scannerDb, scannerSqlClient } from "./shared/scanner-db.js";
 import { queue } from "./shared/infra.js";
 import { SERVICE } from "./topics.js";
-import { registerMovementConsumers } from "./modules/movement/consumer.js";
+import { registerAllConsumers } from "./consumers.js";
 
 const log = pino({ name: "smarttransfer-worker" });
 
@@ -21,7 +21,7 @@ if ((process.env.NODE_ENV ?? "") === "production") {
   }
 }
 
-registerMovementConsumers(queue);
+registerAllConsumers(queue);
 
 await queue.start();
 // Cross-tenant relay + purge run on the BYPASSRLS scanner pool (FORCE RLS on the

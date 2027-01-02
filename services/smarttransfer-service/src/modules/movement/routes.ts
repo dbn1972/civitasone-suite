@@ -7,6 +7,7 @@ import { scopedRead } from "../../shared/db.js";
 import { createCycleBody, listQuery, commandIdParam, idParam } from "./validators.js";
 import * as commands from "./commands.js";
 import * as repo from "./repo.js";
+import { ST_ROLES } from "../../shared/guard.js";
 
 /**
  * Every SmartTransfer route is STAFF-ONLY. `citizen` is deliberately NOT in
@@ -14,7 +15,7 @@ import * as repo from "./repo.js";
  * Employee self-service (spec §9) is a later milestone with its own guarded
  * surface; it is not part of this skeleton.
  */
-const ST_ROLES = ["smarttransfer_user", "smarttransfer_admin", "dept_head", "officer", "super_admin"];
+
 
 export async function cycleRoutes(app: FastifyInstance): Promise<void> {
   // POST /v1/smarttransfer/cycles — the one example write path.
@@ -25,6 +26,15 @@ export async function cycleRoutes(app: FastifyInstance): Promise<void> {
     await requireSmartTransferEntitlement(ctx);
     const body = createCycleBody.parse(req.body);
     return reply.code(202).send(await commands.createCycle(ctx, body));
+  });
+
+  // POST /v1/smarttransfer/cycles/:id/open — draft -> open.
+  app.post("/v1/smarttransfer/cycles/:id/open", async (req, reply) => {
+    const ctx = resolveContext(req);
+    requireRole(ctx, ST_ROLES);
+    await requireSmartTransferEntitlement(ctx);
+    const { id } = idParam.parse(req.params);
+    return reply.code(202).send(await commands.openCycle(ctx, id));
   });
 
   // GET /v1/smarttransfer/cycles — list scoped to the caller's jurisdiction.

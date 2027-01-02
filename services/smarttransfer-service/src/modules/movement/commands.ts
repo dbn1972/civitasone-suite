@@ -26,3 +26,7 @@ export async function createCycle(ctx: RequestContext, body: CreateCycleBody): P
     jurisdictionUnitId,
   });
 }
+
+/** POST /v1/smarttransfer/cycles/:id/open — draft -> open (requests can only be raised in an OPEN cycle). */
+export const openCycle = (ctx: RequestContext, id: string): Promise<Accepted> =>
+  publishCommand(ctx, COMMANDS.openCycle, { id });

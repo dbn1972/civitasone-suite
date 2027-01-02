@@ -122,6 +122,10 @@ export const AUTHZ_HELPER_NAMES = [
   "enforceEmployeeOwnership",
   "isSelfServiceEmployee",
   "isOfficer",
+  // smarttransfer-service: services/smarttransfer-service/src/shared/guard.ts `guard()` wraps
+  // resolveContext + requireRole(ctx, ST_ROLES) + requireSmartTransferEntitlement and fails closed.
+  // No other `guard(` function exists in services/*/src (fleet-grepped), so the bare name is safe.
+  "guard",
 ];
 const AUTHZ_HELPER_RE = new RegExp(`\\b(?:${AUTHZ_HELPER_NAMES.join("|")})\\s*\\(`);
 
