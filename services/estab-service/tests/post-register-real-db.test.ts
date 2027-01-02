@@ -131,6 +131,13 @@ describe("post creation is maker-checker", () => {
     expect((await proposalOf(id)).status).toBe("pending");
     const posts = (await call("GET", `${BASE}/posts?limit=200`, as(MAKER))).json().data as { postNumber: string }[];
     expect(posts.map((x) => x.postNumber)).not.toContain(UDC.postNumber);
+    // a bypass reject without remarks is refused by the consumer (no "undefined" stored)
+    await queue.publish(COMMANDS.postReject, {
+      messageId: randomUUID(), type: COMMANDS.postReject, tenantId: TENANT, actorId: CHECKER, correlationId: "c", schemaVersion: "1.0",
+      payload: { tenantId: TENANT, id },
+    }).catch(() => undefined);
+    await queue.drain();
+    expect((await proposalOf(id)).status).toBe("pending");
     // reject needs a reason, and is also maker-checker
     expect((await call("POST", `${BASE}/proposals/${id}/reject`, as(CHECKER), {})).statusCode).toBe(400);
     expect((await call("POST", `${BASE}/proposals/${id}/reject`, as(MAKER), { remarks: "withdrawn" })).statusCode).toBe(403);
@@ -231,6 +238,9 @@ describe("abolition, upgrade/downgrade and temporary sanction", () => {
     expect(june.rows.find((r: any) => r.label === "Level 8").sanctioned).toBe(6);
     expect(july.rows.find((r: any) => r.label === "Level 8")).toBeUndefined();
     expect(july.rows.find((r: any) => r.label === "Level 10").sanctioned).toBe(6);
+    // the re-designated line inherits the reported filled count, so vacancy is continuous across the changeover
+    const v = dataOf(await call("GET", `${BASE}/vacancies?asOf=2026-07-15&groupBy=grade`, as(MAKER)));
+    expect(v.rows.find((r: any) => r.label === "Level 10")).toMatchObject({ sanctioned: 6, filled: 5, vacant: 1, unreportedLines: 0 });
     // downgrade must lower the level
     const wrong = await call("POST", `${BASE}/proposals`, as(MAKER), { actionType: "downgrade", sanctionOrderRef: GO, effectiveDate: "2026-09-01", targetPostId: neu.id, details: { postNumber: "SP/ESTB/2026/040", sanctionOrderDate: "2026-08-01", payLevel: "Level 11" } });
     expect(wrong.statusCode).toBe(409);
@@ -241,6 +251,19 @@ describe("abolition, upgrade/downgrade and temporary sanction", () => {
   it("a temporary sanction lapses on its end date and needs one", async () => {
     const noEnd = await call("POST", `${BASE}/proposals`, as(MAKER), { actionType: "temporary", sanctionOrderRef: GO, effectiveDate: "2026-01-01", details: { ...UDC, postNumber: "SP/ESTB/2026/031", cadreId: gcGen, sanctionedCount: 3 } });
     expect(noEnd.statusCode).toBe(400);
+    // end date before the effective date: refused at the route...
+    const badEnd = await call("POST", `${BASE}/proposals`, as(MAKER), { actionType: "temporary", sanctionOrderRef: GO, effectiveDate: "2026-01-01", details: { ...UDC, postNumber: "SP/ESTB/2026/032", cadreId: gcGen, sanctionedCount: 3, effectiveTo: "2025-12-31" } });
+    expect(badEnd.statusCode).toBe(422);
+    expect(badEnd.json().code).toBe("INVALID_PERIOD");
+    // ...and by the consumer if the route is bypassed: no stuck pending proposal is created
+    const bypassId = randomUUID();
+    await queue.publish(COMMANDS.postPropose, {
+      messageId: randomUUID(), type: COMMANDS.postPropose, tenantId: TENANT, actorId: MAKER, correlationId: "c", schemaVersion: "1.0",
+      payload: { tenantId: TENANT, id: bypassId, newPostId: randomUUID(), actionType: "temporary", sanctionOrderRef: GO, effectiveDate: "2026-01-01",
+        details: { ...UDC, postNumber: "SP/ESTB/2026/033", cadreId: gcGen, sanctionedCount: 3, effectiveTo: "2025-12-31" } },
+    }).catch(() => undefined);
+    await queue.drain();
+    expect((await call("GET", `${BASE}/proposals/${bypassId}`, as(CHECKER))).statusCode).toBe(404);
     await sanction({ actionType: "temporary", sanctionOrderRef: "GO No. 3/1/2026-Estt(Pay-II) dated 05.01.2026 (temporary, Census cell)", effectiveDate: "2026-01-01",
       details: { ...UDC, postNumber: "SP/ESTB/2026/031", cadreId: gcGen, sanctionedCount: 3, effectiveTo: "2026-06-30", designation: "Data Entry Operator (temporary)", payLevel: "Level 4" } });
     const tmp = await postByNumber("SP/ESTB/2026/031");
@@ -375,5 +398,10 @@ describe("domain (pure)", () => {
     expect(() => assertLevelDirection("upgrade", "Level 6", "Level 7")).not.toThrow();
     expect(() => assertLevelDirection("upgrade", "Level 6", "Level 6")).toThrow(DomainError);
     expect(() => assertLevelDirection("downgrade", "Level 6", "Level 5")).not.toThrow();
+    // 7th CPC Level 13A sits between 13 and 14
+    expect(() => assertLevelDirection("upgrade", "Level 13", "Level 13A")).not.toThrow();
+    expect(() => assertLevelDirection("upgrade", "Level 13A", "Level 14")).not.toThrow();
+    expect(() => assertLevelDirection("downgrade", "Level 13A", "Level 13")).not.toThrow();
+    expect(() => assertLevelDirection("upgrade", "Level 13A", "Level 13")).toThrow(DomainError);
   });
 });

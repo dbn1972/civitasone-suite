@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS posts.post_proposals (
   CONSTRAINT chk_pp_status CHECK (status IN ('pending','approved','rejected')),
   CONSTRAINT chk_pp_decider CHECK (decided_by IS NULL OR decided_by <> proposed_by)
 );
+-- A decided proposal must record its decider (and a pending one must not have one).
+ALTER TABLE posts.post_proposals DROP CONSTRAINT IF EXISTS chk_pp_decided_by_set;
+ALTER TABLE posts.post_proposals ADD CONSTRAINT chk_pp_decided_by_set CHECK ((status = 'pending') = (decided_by IS NULL));
 CREATE INDEX IF NOT EXISTS idx_pp_tenant_status ON posts.post_proposals (tenant_id, status);
 
 CREATE TABLE IF NOT EXISTS posts.post_filled_counts (
@@ -146,3 +149,7 @@ BEGIN
       WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$p$, t, t);
   END LOOP;
 END $$;
+
+-- ─── Grants (runtime role; same pattern as 0050_booking) ─────────────────────
+GRANT USAGE ON SCHEMA posts TO estab_svc;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA posts TO estab_svc;

@@ -7,7 +7,7 @@
  */
 import { pino } from "pino";
 import { NonRetryableError, type Queue } from "@civitasone/queue";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, lte, desc } from "drizzle-orm";
 import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { COMMANDS, EVENTS } from "../../topics.js";
@@ -92,6 +92,9 @@ export function registerPostRegisterConsumers(queue: Queue): void {
   handle(queue, COMMANDS.postPropose, async (tx, msg, p) => {
     const action = String(p.actionType);
     const body = (p.details ?? {}) as P;
+    if (action === "temporary" && !(typeof body.effectiveTo === "string" && body.effectiveTo >= String(p.effectiveDate))) {
+      throw new DomainError("INVALID_PERIOD", "a temporary sanction needs an end date on or after its effective date");
+    }
     if (action === "create" || action === "temporary") {
       await assertCadre(tx, msg.tenantId, String(body.cadreId));
       await assertNumberFree(tx, msg.tenantId, String(body.postNumber));
@@ -161,6 +164,16 @@ export function registerPostRegisterConsumers(queue: Queue): void {
           annualAllowancesPaise: d.annualAllowancesPaise != null ? paise(d.annualAllowancesPaise) : old.annualAllowancesPaise,
           costBasis: (d.costBasis as string | undefined) ?? old.costBasis, createdBy: msg.actorId, updatedBy: msg.actorId,
         });
+        // Incumbency does not change on a re-designation: carry the latest reported filled count to the successor
+        // line from its effective date so vacancy stays continuous across the changeover.
+        const [last] = await tx.select().from(postFilledCounts)
+          .where(and(eq(postFilledCounts.tenantId, msg.tenantId), eq(postFilledCounts.postId, old.id), lte(postFilledCounts.asOfDate, eff)))
+          .orderBy(desc(postFilledCounts.asOfDate)).limit(1);
+        if (last) {
+          await tx.insert(postFilledCounts).values({
+            tenantId: msg.tenantId, postId: prop.newPostId!, asOfDate: eff, filledCount: last.filledCount, source: last.source, reportedBy: msg.actorId,
+          });
+        }
         await emit(tx, msg, EVENTS.postRevised, { kind: prop.actionType, oldPostId: old.id, newPostId: prop.newPostId, effectiveDate: eff, sanctionOrderRef: prop.sanctionOrderRef });
       }
     }
@@ -174,6 +187,7 @@ export function registerPostRegisterConsumers(queue: Queue): void {
       .where(and(eq(postProposals.id, String(p.id)), eq(postProposals.tenantId, msg.tenantId))).for("update").limit(1);
     if (!prop) throw new DomainError("PROPOSAL_NOT_FOUND", "proposal not found");
     assertCanDecide(prop, msg.actorId);
+    if (typeof p.remarks !== "string" || p.remarks.trim().length < 3) throw new DomainError("REMARKS_REQUIRED", "a rejection needs remarks (min 3 characters)");
     await tx.update(postProposals).set({ status: "rejected", decidedBy: msg.actorId, decidedAt: new Date(), decisionRemarks: String(p.remarks) })
       .where(eq(postProposals.id, prop.id));
     await audit(tx, msg, `post_${prop.actionType}_rejected`, "post_proposal", prop.id);
@@ -228,6 +242,7 @@ export function registerPostRegisterConsumers(queue: Queue): void {
       )).for("update").limit(1);
       if (!pt) throw new DomainError("POINT_NOT_FOUND", "roster point not found");
       const next = assertPointTransition(action, pt.status, pt.category);
+      if (action === "fill" && p.postId) await loadPost(tx, msg.tenantId, String(p.postId));
       await tx.update(rosterPoints).set({
         status: next, updatedBy: msg.actorId, updatedAt: new Date(),
         ...(action === "fill" ? { incumbentRef: String(p.incumbentRef), filledOn: String(p.filledOn), postId: (p.postId as string | undefined) ?? null } : {}),

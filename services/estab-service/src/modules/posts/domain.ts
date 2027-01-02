@@ -32,9 +32,10 @@ export function activeAsOf(p: { effectiveFrom: string; effectiveTo: string | nul
 
 /** "Level 6" / "L-10" / "10" -> 6 / 10 / 10 (7th CPC pay-matrix level). */
 export function payLevelNumber(level: string): number {
-  const m = /(\d{1,2})\s*$/.exec(level.trim());
+  // "13A" (7th CPC Level 13A) ranks between 13 and 14.
+  const m = /(\d{1,2})\s*([A-Za-z])?\s*$/.exec(level.trim());
   if (!m) throw new DomainError("INVALID_PAY_LEVEL", `cannot read a pay-matrix level from "${level}"`);
-  return Number(m[1]);
+  return Number(m[1]) + (m[2] ? 0.5 : 0);
 }
 
 /** Upgrade must raise the pay level, downgrade must lower it. */

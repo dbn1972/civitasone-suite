@@ -137,6 +137,9 @@ export async function postRegisterRoutes(app: FastifyInstance): Promise<void> {
         guard(() => assertLevelDirection(body.actionType as "upgrade" | "downgrade", target.payLevel, body.details.payLevel));
       }
     }
+    if (body.actionType === "temporary" && body.details.effectiveTo < body.effectiveDate) {
+      throw new HttpError(422, "INVALID_PERIOD", "a temporary sanction needs an end date on or after its effective date");
+    }
     if ("details" in body) {
       if (await queries.postNumberTaken(ctx.tenantId, body.details.postNumber)) throw new HttpError(409, "POST_NUMBER_EXISTS", `post number ${body.details.postNumber} is already registered`);
       if (body.details.cadreId && !(await queries.getCadre(ctx.tenantId, body.details.cadreId))) throw new HttpError(404, "NOT_FOUND", "cadre not found");
@@ -213,7 +216,7 @@ export async function postRegisterRoutes(app: FastifyInstance): Promise<void> {
     if (!r) throw new HttpError(404, "NOT_FOUND", "roster not found");
     return reply.send({ data: r });
   });
-  const pointRoute = (suffix: string, topic: string, bodySchema: z.ZodType<Record<string, unknown>>) =>
+  const pointRoute = (suffix: string, topic: string, bodySchema: z.ZodType<Record<string, unknown>>, extra?: (ctx: { tenantId: string }, body: Record<string, unknown>) => Promise<void>) =>
     app.post(`${base}/rosters/:id/points/:n/${suffix}`, async (req, reply) => {
       const ctx = resolveContext(req); requireRole(ctx, WRITE_ROLES);
       const { id, n } = pointParam.parse(req.params);
@@ -223,11 +226,14 @@ export async function postRegisterRoutes(app: FastifyInstance): Promise<void> {
       if (!r || !pt) throw new HttpError(404, "NOT_FOUND", "roster point not found");
       const action = suffix === "fill" ? "fill" : suffix === "backlog" ? "backlog" : "carry_forward";
       guard(() => { assertPointTransition(action, pt.status, pt.category); });
+      if (extra) await extra(ctx, body);
       return sendAccepted(reply, acceptedResponseSchema, await commands.pointAction(ctx, topic, id, n, body));
     });
   pointRoute("fill", COMMANDS.rosterPointFill, z.object({
     incumbentRef: z.string().min(2).max(200), filledOn: isoDate, postId: z.string().uuid().optional(),
-  }));
+  }), async (ctx, body) => {
+    if (body.postId && !(await queries.getPost(ctx.tenantId, String(body.postId)))) throw new HttpError(404, "NOT_FOUND", "post not found");
+  });
   pointRoute("backlog", COMMANDS.rosterPointBacklog, z.object({}));
   pointRoute("carry-forward", COMMANDS.rosterPointCarryForward, z.object({ fromYear: z.number().int().min(1950).max(2100) }));
 }
