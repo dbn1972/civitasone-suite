@@ -18,6 +18,13 @@ export const HR_AUDIT_SERVICES = ["hrms", "payroll"] as const;
  * `audit(...)`/`emitAudit(...)` args; auditResource.test.ts fails if this list drifts). Drives the resource-type filter.
  */
 export const HR_AUDIT_RESOURCE_TYPES = [
+  "advance", // payroll govt-advances audit (#2872)
+  "advance_type", // payroll advance-type admin audit (#2872)
+  "claim_rule", // payroll claim-rule admin audit (#2872)
+  "dpc_case", // hrms DPC promotion audit (#2873)
+  "family_pension_award", // hrms family pension audit (#2873)
+  "leave_policy_version", // hrms effective-dated leave policy audit (#2873)
+  "pension_case", // hrms pension processing audit (#2873)
   "ai_prediction",
   "ai_recommendation", // hrms ai-fraud f3-consumer audit.event.record (#2323)
   "announcement",
