@@ -104,13 +104,15 @@ CREATE TABLE IF NOT EXISTS smarttransfer.order_sequences (
 
 -- RLS: literal per-table statements (not a DO/EXECUTE format loop) so the SEC-010 static guard
 -- (scripts/ci/tenant-table-rls-guard.mjs) can verify ENABLE + FORCE + CREATE POLICY in this file.
--- The legacy policy name (tenant_isolation) is dropped so a re-run never leaves two equivalent policies.
+-- Policy name is `tenant_isolation` to match 0001_init.sql and the runtime rls-security.test.ts
+-- (which asserts policyname='tenant_isolation' from pg_class); any stray `tenant_isolation_policy`
+-- is dropped so a re-run never leaves two equivalent policies.
 
 ALTER TABLE smarttransfer.draws ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarttransfer.draws FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON smarttransfer.draws;
 DROP POLICY IF EXISTS tenant_isolation_policy ON smarttransfer.draws;
-CREATE POLICY tenant_isolation_policy ON smarttransfer.draws
+CREATE POLICY tenant_isolation ON smarttransfer.draws
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
@@ -118,6 +120,6 @@ ALTER TABLE smarttransfer.order_sequences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE smarttransfer.order_sequences FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON smarttransfer.order_sequences;
 DROP POLICY IF EXISTS tenant_isolation_policy ON smarttransfer.order_sequences;
-CREATE POLICY tenant_isolation_policy ON smarttransfer.order_sequences
+CREATE POLICY tenant_isolation ON smarttransfer.order_sequences
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
