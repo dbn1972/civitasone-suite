@@ -91,6 +91,7 @@ import { pensionRoutes } from "./modules/pension/routes.js";
 import { pensionCaseRoutes } from "./modules/pension/case-routes.js";
 import { aparRoutes } from "./modules/apar/routes.js";
 import { seniorityRoutes } from "./modules/seniority/routes.js";
+import { dpcRoutes } from "./modules/seniority/dpc-routes.js";
 import { gpfRoutes } from "./modules/gpf/routes.js";
 import { npsRoutes } from "./modules/nps/routes.js";
 import { cpfRoutes } from "./modules/cpf/routes.js";
@@ -251,6 +252,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
   await app.register(bgvPropertyPolicyRoutes);
   await app.register(serviceBookRoutes);
   await app.register(seniorityRoutes);
+  await app.register(dpcRoutes);
   await app.register(holdRoutes);
   await app.register(m7ListRoutes);
   await app.register(reservationRoutes);

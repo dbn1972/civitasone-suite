@@ -170,6 +170,13 @@ export const COMMANDS = {
   // seniority
   seniorityGenerate:    "hrms.seniority.generate",
   seniorityApprove:     "hrms.seniority.approve",
+  seniorityGenerateCadre: "hrms.seniority.generate_cadre",
+  // DPC workflow (modules/seniority/dpc-*.ts)
+  dpcScreen:            "hrms.dpc.screen",
+  dpcPreparePanel:      "hrms.dpc.prepare_panel",
+  dpcRecordMeeting:     "hrms.dpc.record_meeting",
+  dpcProposeOrder:      "hrms.dpc.propose_order",
+  dpcDecideOrder:       "hrms.dpc.decide_order",
 
   // service-book
   serviceBookAddEntry:  "hrms.service_book.add_entry",

@@ -54,6 +54,7 @@ import { registerPayMatrixConsumers }  from "./modules/pay-matrix/consumer.js";
 import { registerPensionConsumers }    from "./modules/pension/consumer.js";
 import { registerReservationConsumers } from "./modules/reservation/consumer.js";
 import { registerSeniorityConsumers }  from "./modules/seniority/consumer.js";
+import { registerDpcConsumers }        from "./modules/seniority/dpc-consumer.js";
 import { registerServiceBookConsumers } from "./modules/service-book/consumer.js";
 import { registerWorkforcePlanningConsumers } from "./modules/workforce-planning/consumer.js";
 import { registerAiFraudConsumers }    from "./modules/ai-fraud/consumer.js";
@@ -107,6 +108,7 @@ export function registerConsumers(queue: Queue, profile: ModuleProfile): void {
   registerGradeBandConsumers(queue); // S8-G4: private grade bands
   registerReservationConsumers(queue);
   registerSeniorityConsumers(queue);
+  registerDpcConsumers(queue);
   registerServiceBookConsumers(queue);
   registerBulkImportConsumers(queue);
   registerDashboardConsumers(queue);

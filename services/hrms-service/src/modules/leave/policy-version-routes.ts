@@ -10,7 +10,7 @@
  * doomed request answers 4xx instead of a false 202.
  */
 import type { FastifyInstance } from "fastify";
-import { eq, and } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { acceptedResponseSchema } from "@civitasone/schemas/common";
 import { sendAccepted } from "@civitasone/schemas/validate";
 import { istToday } from "@civitasone/schemas/validators";
