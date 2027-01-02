@@ -2120,6 +2120,82 @@
     {
       "module": "works",
       "screen": "/works"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/appeals/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/appeals"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/cycles/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/cycles"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/joining"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/orders/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/orders"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/draws"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/new"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/relieving"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests/new"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs/[id]"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs/scenarios"
     }
   ]
 }

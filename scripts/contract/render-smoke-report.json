@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-11T06:20:30.650Z",
+  "generatedAt": "2027-01-02T11:01:49.551Z",
   "counts": {
-    "totalNoLoader": 585,
-    "renderPassed": 541,
+    "totalNoLoader": 632,
+    "renderPassed": 588,
     "renderFailed": 44,
-    "manifestConfirmed": 531
+    "manifestConfirmed": 549
   },
-  "coveragePct": 93.9,
+  "coveragePct": 91.2,
   "results": [
     {
       "module": "admin",
@@ -100,7 +100,19 @@
     },
     {
       "module": "admin",
+      "screen": "/admin/invoices/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "admin",
       "screen": "/admin",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "admin",
+      "screen": "/admin/plan-pricing",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -209,6 +221,12 @@
     {
       "module": "analytics",
       "screen": "/analytics/queries",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "approvals",
+      "screen": "/approvals",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -551,6 +569,12 @@
     {
       "module": "citizen",
       "screen": "/citizen/intake",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "citizen",
+      "screen": "/citizen/notices",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1023,12 +1047,6 @@
       "reason": "ok"
     },
     {
-      "module": "domains",
-      "screen": "/domains",
-      "verdict": "PASS",
-      "reason": "ok"
-    },
-    {
       "module": "estab",
       "screen": "/estab/approval-matrix",
       "verdict": "PASS",
@@ -1108,6 +1126,36 @@
     },
     {
       "module": "estab",
+      "screen": "/estab/post-register",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "estab",
+      "screen": "/estab/post-register/posts/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "estab",
+      "screen": "/estab/post-register/proposals/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "estab",
+      "screen": "/estab/post-register/proposals/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "estab",
+      "screen": "/estab/post-register/rosters/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "estab",
       "screen": "/estab/quarters/[id]",
       "verdict": "PASS",
       "reason": "not-found (notFound() on empty record)"
@@ -1180,7 +1228,25 @@
     },
     {
       "module": "finance",
+      "screen": "/finance/accounting/journal-approvals",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "finance",
+      "screen": "/finance/accounting/statement-set",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "finance",
       "screen": "/finance/accounting/vouchers/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "finance",
+      "screen": "/finance/budget/allocation/new",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1199,6 +1265,12 @@
     {
       "module": "finance",
       "screen": "/finance/budget/fund-releases",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "finance",
+      "screen": "/finance/budget/lapse-statement",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1492,6 +1564,12 @@
     },
     {
       "module": "hr",
+      "screen": "/hr/deputation/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
       "screen": "/hr/deputation",
       "verdict": "PASS",
       "reason": "ok"
@@ -1565,6 +1643,12 @@
     {
       "module": "hr",
       "screen": "/hr/goals",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
+      "screen": "/hr/grade-bands",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1660,6 +1744,12 @@
     },
     {
       "module": "hr",
+      "screen": "/hr/leave-types",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
       "screen": "/hr/loans",
       "verdict": "PASS",
       "reason": "ok"
@@ -1685,12 +1775,6 @@
     {
       "module": "hr",
       "screen": "/hr/locations",
-      "verdict": "PASS",
-      "reason": "ok"
-    },
-    {
-      "module": "hr",
-      "screen": "/hr/medical",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1763,6 +1847,12 @@
     {
       "module": "hr",
       "screen": "/hr/payroll/ctc",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
+      "screen": "/hr/payroll/da-rates",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -1846,6 +1936,18 @@
     },
     {
       "module": "hr",
+      "screen": "/hr/payroll/project-costing",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
+      "screen": "/hr/payroll/reimbursements/receipt-policy",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
       "screen": "/hr/payroll/returns",
       "verdict": "PASS",
       "reason": "ok"
@@ -1913,6 +2015,12 @@
     {
       "module": "hr",
       "screen": "/hr/payroll/statutory/pt",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "hr",
+      "screen": "/hr/payroll/structures/[id]/components",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -2229,6 +2337,24 @@
       "reason": "ok"
     },
     {
+      "module": "inspection",
+      "screen": "/inspection/reports/[id]",
+      "verdict": "PASS",
+      "reason": "not-found (notFound() on empty record)"
+    },
+    {
+      "module": "inspection",
+      "screen": "/inspection/reports/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "inspection",
+      "screen": "/inspection/reports",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
       "module": "install",
       "screen": "/install/domain-packs",
       "verdict": "PASS",
@@ -2494,7 +2620,19 @@
     },
     {
       "module": "legal",
+      "screen": "/legal/advocates",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "legal",
       "screen": "/legal/cases/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "legal",
+      "screen": "/legal/notices/new",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -2557,6 +2695,12 @@
       "screen": "/locations",
       "verdict": "PASS",
       "reason": "ok"
+    },
+    {
+      "module": "locations",
+      "screen": "/locations/parcels/[id]",
+      "verdict": "PASS",
+      "reason": "not-found (notFound() on empty record)"
     },
     {
       "module": "loyalty",
@@ -2788,6 +2932,12 @@
     },
     {
       "module": "procurement",
+      "screen": "/procurement/approval-settings",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "procurement",
       "screen": "/procurement/approvals/escalation",
       "verdict": "PASS",
       "reason": "ok"
@@ -2806,25 +2956,19 @@
     },
     {
       "module": "procurement",
+      "screen": "/procurement/emd-bg",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "procurement",
       "screen": "/procurement/grn/new",
       "verdict": "PASS",
       "reason": "ok"
     },
     {
       "module": "procurement",
-      "screen": "/procurement/grn",
-      "verdict": "PASS",
-      "reason": "ok"
-    },
-    {
-      "module": "procurement",
       "screen": "/procurement/indents/new",
-      "verdict": "PASS",
-      "reason": "ok"
-    },
-    {
-      "module": "procurement",
-      "screen": "/procurement/indents",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -2872,7 +3016,19 @@
     },
     {
       "module": "procurement",
+      "screen": "/procurement/vendors/blacklist",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "procurement",
       "screen": "/procurement/vendors/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "projects",
+      "screen": "/projects/[id]/staff-cost",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -3063,6 +3219,120 @@
       "reason": "ok"
     },
     {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/appeals/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/appeals",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/cycles/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/cycles",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/joining",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/orders/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/orders",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/draws",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/preferences",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/relieving",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests/new",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/requests",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs/[id]",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "smarttransfer",
+      "screen": "/smarttransfer/runs/scenarios",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
       "module": "stock",
       "screen": "/stock/items/new",
       "verdict": "PASS",
@@ -3107,6 +3377,12 @@
     {
       "module": "telephony",
       "screen": "/telephony",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "tenant",
+      "screen": "/tenant/code-lists/[code]",
       "verdict": "PASS",
       "reason": "ok"
     },
@@ -3239,6 +3515,12 @@
     {
       "module": "visitor",
       "screen": "/visitor/guard",
+      "verdict": "PASS",
+      "reason": "ok"
+    },
+    {
+      "module": "visitor",
+      "screen": "/visitor/host/new",
       "verdict": "PASS",
       "reason": "ok"
     },
