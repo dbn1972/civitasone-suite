@@ -102,16 +102,22 @@ CREATE TABLE IF NOT EXISTS smarttransfer.order_sequences (
   PRIMARY KEY (tenant_id, scope)
 );
 
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['draws', 'order_sequences'] LOOP
-    EXECUTE format('ALTER TABLE smarttransfer.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE smarttransfer.%I FORCE ROW LEVEL SECURITY', t);
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='smarttransfer' AND tablename=t AND policyname='tenant_isolation') THEN
-      EXECUTE format($p$CREATE POLICY tenant_isolation ON smarttransfer.%I
-        USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-        WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$p$, t);
-    END IF;
-  END LOOP;
-END $$;
+-- RLS: literal per-table statements (not a DO/EXECUTE format loop) so the SEC-010 static guard
+-- (scripts/ci/tenant-table-rls-guard.mjs) can verify ENABLE + FORCE + CREATE POLICY in this file.
+-- The legacy policy name (tenant_isolation) is dropped so a re-run never leaves two equivalent policies.
+
+ALTER TABLE smarttransfer.draws ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smarttransfer.draws FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON smarttransfer.draws;
+DROP POLICY IF EXISTS tenant_isolation_policy ON smarttransfer.draws;
+CREATE POLICY tenant_isolation_policy ON smarttransfer.draws
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE smarttransfer.order_sequences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE smarttransfer.order_sequences FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON smarttransfer.order_sequences;
+DROP POLICY IF EXISTS tenant_isolation_policy ON smarttransfer.order_sequences;
+CREATE POLICY tenant_isolation_policy ON smarttransfer.order_sequences
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
