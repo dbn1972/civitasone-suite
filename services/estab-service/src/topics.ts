@@ -124,6 +124,17 @@ export const COMMANDS = {
   // consumables inventory (SVC-061)
   consumableCreate:        "estab.consumable.create",
   consumableTransaction:   "estab.consumable.transaction",
+  // establishment post-register (sanctioned-strength control)
+  postCadreCreate:         "estab.post.cadre.create",
+  postPropose:             "estab.post.propose",
+  postApprove:             "estab.post.approve",
+  postReject:              "estab.post.reject",
+  postFilledRecord:        "estab.post.filled.record",
+  postCostSet:             "estab.post.cost.set",
+  rosterCreate:            "estab.post_roster.create",
+  rosterPointFill:         "estab.post_roster.point.fill",
+  rosterPointBacklog:      "estab.post_roster.point.backlog",
+  rosterPointCarryForward: "estab.post_roster.point.carry_forward",
 } as const;
 
 /**
@@ -151,6 +162,11 @@ export const EVENTS = {
   libraryReturned:      "estab.library.returned",
   libraryRenewed:       "estab.library.renewed",
   consumableReorderRequired: "estab.consumable.reorder_required",
+  // post-register: producer-only until hrms/payroll/budget consumers are wired (docs/ORPHAN-EVENTS-FOLLOWUP.md)
+  postSanctioned:       "estab.post.sanctioned",
+  postAbolished:        "estab.post.abolished",
+  postRevised:          "estab.post.revised",
+  rosterPointChanged:   "estab.post_roster.point_changed",
 } as const;
 
 /** Topics consumed from other services */
