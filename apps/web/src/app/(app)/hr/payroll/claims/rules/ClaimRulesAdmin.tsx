@@ -136,7 +136,7 @@ export function ClaimRulesAdmin({ rules }: { rules: ClaimRuleRow[] }) {
           </div>
           {problems.length > 0 && (
             <Alert variant="warning" title="Check the bands">
-              <ul style={{ margin: 0, paddingLeft: 18 }}>{problems.map((p) => (<li key={p}>{p}</li>))}</ul>
+              <ul style={{ margin: 0, paddingInlineStart: 18 }}>{problems.map((p) => (<li key={p}>{p}</li>))}</ul>
             </Alert>
           )}
           <Field label="Reason for the change" required hint="Kept in the audit trail." error={reasonError ?? writeError.fieldError("changeReason")}>

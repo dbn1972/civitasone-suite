@@ -48,7 +48,7 @@ export function EntitlementPreview({ state }: { state: PreviewState }) {
             )}
             {state.data.issues.length > 0 && (
               <Alert variant="warning" title="This claim can't be accepted as entered">
-                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                <ul style={{ margin: 0, paddingInlineStart: 18 }}>
                   {state.data.issues.map((i) => (<li key={i.code}>{i.message}</li>))}
                 </ul>
               </Alert>
