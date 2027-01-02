@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { PageHeader } from "@/app/_components/ds";
 import { LoadErrorState } from "@/app/_components/ds/LoadErrorState";
@@ -10,18 +11,19 @@ import { NewDpcCaseForm } from "../NewDpcCaseForm";
 export const dynamic = "force-dynamic";
 
 export default async function NewDpcCasePage() {
-  if (!hasAnyRole(getSessionRoles(), DPC_MAKER_ROLES)) return <PermissionDenied module="screening a DPC case" requiredRoles={DPC_MAKER_ROLES} />;
+  const t = await getTranslations("dpc");
+  if (!hasAnyRole(getSessionRoles(), DPC_MAKER_ROLES)) return <PermissionDenied module={t("caseNew.permModule")} requiredRoles={DPC_MAKER_ROLES} />;
   const [desigs, depts] = await Promise.all([getDesignationOptions(), getDepartmentOptions()]);
   return (
     <>
       <PageHeader
-        title="Screen a vacancy year"
-        subtitle="Pick the feeder and target grades. The system ranks the feeder cadre by seniority and screens each officer on qualifying service and APAR grades."
+        title={t("caseNew.title")}
+        subtitle={t("caseNew.subtitle")}
         back="/hr/dpc/cases"
-        backLabel="DPC cases"
+        backLabel={t("caseNew.backLabel")}
       />
       {desigs.source === "error" ? (
-        <LoadErrorState result={desigs} area="grades" backHref="/hr/dpc/cases" backLabel="Back to DPC cases" />
+        <LoadErrorState result={desigs} area={t("caseNew.gradesArea")} backHref="/hr/dpc/cases" backLabel={t("caseNew.backToCases")} />
       ) : (
         <NewDpcCaseForm designations={desigs.data} departments={depts.source === "error" ? [] : depts.data} />
       )}

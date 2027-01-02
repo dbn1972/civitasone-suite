@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { Card, DataTable, DetailList, PageHeader, StatusPill } from "@/app/_components/ds";
@@ -13,14 +14,15 @@ export const dynamic = "force-dynamic";
 type Row = { rank: number; officer: string; dateInGrade: string; dob: string; rosterPoint: string; trace: string };
 
 export default async function SeniorityListDetailPage(props: { params: Promise<{ id: string }> }) {
-  if (!hasAnyRole(getSessionRoles(), DPC_READ_ROLES)) return <PermissionDenied module="seniority lists" requiredRoles={DPC_READ_ROLES} />;
+  const t = await getTranslations("dpcSeniorityActions");
+  if (!hasAnyRole(getSessionRoles(), DPC_READ_ROLES)) return <PermissionDenied module={t("detail.permModule")} requiredRoles={DPC_READ_ROLES} />;
   const { id } = await props.params;
   const res = await getSeniorityList(id);
   if (res.source === "error" || !res.data) {
     return (
       <>
-        <PageHeader title="Seniority list" back="/hr/dpc/seniority" backLabel="Seniority lists" />
-        <LoadErrorState result={res} area="this seniority list" backHref="/hr/dpc/seniority" backLabel="Back to seniority lists" />
+        <PageHeader title={t("detail.errorTitle")} back="/hr/dpc/seniority" backLabel={t("detail.backLabel")} />
+        <LoadErrorState result={res} area={t("detail.thisListArea")} backHref="/hr/dpc/seniority" backLabel={t("detail.backToLists")} />
       </>
     );
   }
@@ -36,31 +38,31 @@ export default async function SeniorityListDetailPage(props: { params: Promise<{
   return (
     <>
       <PageHeader
-        title={`Seniority list, version ${l.versionNo}`}
-        subtitle={`Ranked as on ${formatIndianDate(l.asOf)}. The tie-break column shows how equal dates were separated.`}
+        title={t("detail.heading", { version: l.versionNo })}
+        subtitle={t("detail.subtitle", { date: formatIndianDate(l.asOf) })}
         back="/hr/dpc/seniority"
-        backLabel="Seniority lists"
+        backLabel={t("detail.backLabel")}
       />
       <DataSourceBadge source={res.source} />
       <Card padding>
         <DetailList
           items={[
-            { label: "Version", value: String(l.versionNo) },
-            { label: "Status", value: <StatusPill status={l.status} /> },
-            { label: "As on", value: formatIndianDate(l.asOf) },
-            { label: "Tie-break rule", value: l.tieBreakRule ?? "Not recorded", wide: true },
+            { label: t("detail.lblVersion"), value: String(l.versionNo) },
+            { label: t("detail.lblStatus"), value: <StatusPill status={l.status} /> },
+            { label: t("detail.lblAsOn"), value: formatIndianDate(l.asOf) },
+            { label: t("detail.lblTieBreak"), value: l.tieBreakRule ?? t("detail.notRecorded"), wide: true },
           ]}
         />
       </Card>
-      <Card title={`Ranked officers (${rows.length})`} padding>
+      <Card title={t("detail.rankedTitle", { count: rows.length })} padding>
         <DataTable<Row>
           columns={[
-            { key: "rank", label: "Rank", align: "right" },
-            { key: "officer", label: "Officer" },
-            { key: "dateInGrade", label: "In grade since", cellType: "date" },
-            { key: "dob", label: "Date of birth", cellType: "date" },
-            { key: "rosterPoint", label: "Roster point" },
-            { key: "trace", label: "Tie-break trace" },
+            { key: "rank", label: t("detail.colRank"), align: "right" },
+            { key: "officer", label: t("detail.colOfficer") },
+            { key: "dateInGrade", label: t("detail.colInGrade"), cellType: "date" },
+            { key: "dob", label: t("detail.colDob"), cellType: "date" },
+            { key: "rosterPoint", label: t("detail.colRoster") },
+            { key: "trace", label: t("detail.colTrace") },
           ]}
           rows={rows}
           identifyingColumnKey="officer"
@@ -68,8 +70,8 @@ export default async function SeniorityListDetailPage(props: { params: Promise<{
           filterable
           pageSize={50}
           emptyIcon="📑"
-          emptyTitle="Empty list"
-          emptyMessage="No officers were ranked in this version."
+          emptyTitle={t("detail.emptyTitle")}
+          emptyMessage={t("detail.emptyMessage")}
         />
       </Card>
     </>

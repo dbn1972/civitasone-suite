@@ -9,6 +9,7 @@
  * the order or is the officer being promoted (when the API exposes that login); the service re-checks.
  */
 import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { AcceptedNotice, Alert, Button, Card, DataTable, DateInput, DetailList, EmptyState, Field, Input, Select, Stepper, StatusPill, Textarea } from "@/app/_components/ds";
 import { formatIndianDate, todayIST } from "@/lib/formatters";
 import { useAcceptedWrite } from "@/lib/useAcceptedWrite";
@@ -18,8 +19,6 @@ import { decideBlockReason } from "../../pension/_data/guard";
 import { decidePromotionOrder, proposePromotionOrder, recordMeeting, submitPanel } from "./_data/client";
 import type { DpcCaseDetail, DpcOrder } from "./_data/types";
 import { validateMeeting, validateOrder } from "./dpcSchema";
-
-const STEPS = ["Screened", "Panel prepared", "Meeting held", "Order proposed", "Decided"] as const;
 
 /** Where the case is in the flow. Derived from the case status and its orders so an unknown status still renders. */
 export function stepIndex(status: string, orders: Array<{ status: string }>): number {
@@ -46,10 +45,12 @@ export function DpcCaseConsole({
   canMake: boolean;
   canDecide: boolean;
 }) {
+  const t = useTranslations("dpc");
+  const STEPS = [t("console.stepScreened"), t("console.stepPanel"), t("console.stepMeeting"), t("console.stepOrder"), t("console.stepDecided")];
   const { case: c, candidates, orders } = detail;
   const accepted = useAcceptedWrite<AcceptedReceipt>();
   const step = stepIndex(c.status, orders);
-  const who = (id: string) => labels[id] ?? "Unknown employee";
+  const who = (id: string) => labels[id] ?? t("console.unknownEmployee");
 
   // ── panel ──
   const eligible = candidates.filter((x) => x.eligible);
@@ -67,7 +68,7 @@ export function DpcCaseConsole({
         ...(panel[x.employeeId]!.remarks.trim() ? { remarks: panel[x.employeeId]!.remarks.trim() } : {}),
       }));
     if (recs.length === 0) {
-      setPanelError("Give a recommendation (fit, unfit or deferred) to at least one eligible officer.");
+      setPanelError(t("console.panelNeedOne"));
       return;
     }
     setPanelError(null);
@@ -117,11 +118,11 @@ export function DpcCaseConsole({
         rank: x.seniorityRank,
         officer: who(x.employeeId),
         dateInGrade: x.dateInGrade,
-        qualifying: `${x.qualifyingYears.toFixed(1)} yrs`,
-        apar: x.aparCount === 0 ? "No APARs" : `${x.aparCount} on record, lowest ${x.aparMinGrade ?? "n/a"}, average ${x.aparAvgGrade ?? "n/a"}`,
-        screening: x.eligible ? "Eligible" : x.ineligibleReasons.join("; ") || "Not eligible",
+        qualifying: t("console.qualYears", { years: x.qualifyingYears.toFixed(1) }),
+        apar: x.aparCount === 0 ? t("console.noApars") : t("console.aparSummary", { count: x.aparCount, min: x.aparMinGrade ?? t("console.na"), avg: x.aparAvgGrade ?? t("console.na") }),
+        screening: x.eligible ? t("console.eligible") : x.ineligibleReasons.join("; ") || t("console.notEligible"),
         recommendation: x.recommendation,
-        position: x.panelPosition == null ? "" : `${x.panelPosition}${x.empanelled ? " (empanelled)" : ""}`,
+        position: x.panelPosition == null ? "" : `${x.panelPosition}${x.empanelled ? t("console.empanelledSuffix") : ""}`,
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [candidates, labels],
@@ -130,144 +131,144 @@ export function DpcCaseConsole({
   return (
     <>
       <Card padding>
-        <Stepper steps={STEPS} current={step} ariaLabel="DPC progress" />
+        <Stepper steps={STEPS} current={step} ariaLabel={t("console.progressLabel")} />
       </Card>
       <AcceptedNotice {...accepted.noticeProps} />
 
-      <Card title="Case" padding>
+      <Card title={t("console.caseTitle")} padding>
         <DetailList
           items={[
-            { label: "Vacancy year", value: c.vacancyYear },
-            { label: "Feeder grade", value: gradeNames[c.feederDesignationId] ?? "Unknown grade" },
-            { label: "Promotion to", value: gradeNames[c.targetDesignationId] ?? "Unknown grade" },
-            { label: "Department", value: c.departmentId ? (deptNames[c.departmentId] ?? "Unknown department") : "All departments" },
-            { label: "Screened as on", value: formatIndianDate(c.asOf) },
-            { label: "Vacancies", value: String(c.vacancies) },
-            { label: "Minimum qualifying service", value: `${c.minQualifyingYears} years` },
-            { label: "APAR benchmark", value: `Grade ${c.aparBenchmarkGrade} over ${c.aparYears} years` },
-            { label: "Status", value: <StatusPill status={c.status} /> },
-            c.remarks ? { label: "Remarks", value: c.remarks, wide: true } : null,
+            { label: t("console.lblVacancyYear"), value: c.vacancyYear },
+            { label: t("console.lblFeeder"), value: gradeNames[c.feederDesignationId] ?? t("console.unknownGrade") },
+            { label: t("console.lblTarget"), value: gradeNames[c.targetDesignationId] ?? t("console.unknownGrade") },
+            { label: t("console.lblDepartment"), value: c.departmentId ? (deptNames[c.departmentId] ?? t("console.unknownDepartment")) : t("console.allDepartments") },
+            { label: t("console.lblAsOf"), value: formatIndianDate(c.asOf) },
+            { label: t("console.lblVacancies"), value: String(c.vacancies) },
+            { label: t("console.lblMinService"), value: t("console.yearsValue", { years: c.minQualifyingYears }) },
+            { label: t("console.lblAparBenchmark"), value: t("console.benchmarkValue", { grade: c.aparBenchmarkGrade, years: c.aparYears }) },
+            { label: t("console.lblStatus"), value: <StatusPill status={c.status} /> },
+            c.remarks ? { label: t("console.lblRemarks"), value: c.remarks, wide: true } : null,
           ]}
         />
       </Card>
 
-      <Card title={`Candidates (${candidates.length})`} padding>
+      <Card title={t("console.candidatesTitle", { count: candidates.length })} padding>
         <DataTable<CandRow>
           columns={[
-            { key: "rank", label: "Seniority rank", align: "right" },
-            { key: "officer", label: "Officer" },
-            { key: "dateInGrade", label: "In grade since", cellType: "date" },
-            { key: "qualifying", label: "Qualifying service", align: "right" },
-            { key: "apar", label: "APAR" },
-            { key: "screening", label: "Screening" },
-            { key: "recommendation", label: "Recommendation", cellType: "status" },
-            { key: "position", label: "Panel position" },
+            { key: "rank", label: t("console.colRank"), align: "right" },
+            { key: "officer", label: t("console.colOfficer") },
+            { key: "dateInGrade", label: t("console.colInGrade"), cellType: "date" },
+            { key: "qualifying", label: t("console.colQualifying"), align: "right" },
+            { key: "apar", label: t("console.colApar") },
+            { key: "screening", label: t("console.colScreening") },
+            { key: "recommendation", label: t("console.colRecommendation"), cellType: "status" },
+            { key: "position", label: t("console.colPanelPosition") },
           ]}
           rows={candRows}
           identifyingColumnKey="officer"
           sortable
           pageSize={25}
           emptyIcon="👥"
-          emptyTitle="No candidates"
-          emptyMessage="Nobody in the feeder cadre was screened for this case."
+          emptyTitle={t("console.candEmptyTitle")}
+          emptyMessage={t("console.candEmptyMessage")}
         />
       </Card>
 
       {canMake && (step === 0 || step === 1) && (
-        <Card title="Step 1: prepare the panel" padding>
+        <Card title={t("console.step1Title")} padding>
           {eligible.length === 0 ? (
-            <EmptyState icon="🧾" title="No eligible officers" message="Nobody met the screening rules, so there is no panel to prepare." />
+            <EmptyState icon="🧾" title={t("console.noEligibleTitle")} message={t("console.noEligibleMessage")} />
           ) : (
             <form onSubmit={(e) => void savePanel(e)} noValidate>
               <p style={{ fontSize: 12.5, color: "var(--ink2)", marginTop: 0 }}>
-                Recommend each eligible officer fit, unfit or deferred. Officers you leave blank are not recommended. You can change the panel until the meeting is recorded.
+                {t("console.panelHelp")}
               </p>
               {panelError && <Alert variant="danger">{panelError}</Alert>}
               <div style={{ display: "grid", gap: 10 }}>
                 {eligible.map((x) => (
                   <div key={x.employeeId} style={{ display: "grid", gap: 10, gridTemplateColumns: "minmax(200px, 1fr) minmax(200px, 2fr)", alignItems: "end" }}>
-                    <Field label={`Rank ${x.seniorityRank}: ${who(x.employeeId)}`}>
+                    <Field label={t("console.rankLabel", { rank: x.seniorityRank, name: who(x.employeeId) })}>
                       <Select value={panel[x.employeeId]?.rec ?? ""} onChange={(e) => setPanel((p) => ({ ...p, [x.employeeId]: { rec: e.target.value, remarks: p[x.employeeId]?.remarks ?? "" } }))}>
-                        <option value="">No recommendation</option>
-                        <option value="fit">Fit</option>
-                        <option value="unfit">Unfit</option>
-                        <option value="deferred">Deferred</option>
+                        <option value="">{t("console.noRecommendation")}</option>
+                        <option value="fit">{t("console.fit")}</option>
+                        <option value="unfit">{t("console.unfit")}</option>
+                        <option value="deferred">{t("console.deferred")}</option>
                       </Select>
                     </Field>
-                    <Field label="Remarks (optional)">
+                    <Field label={t("console.remarksOptional")}>
                       <Input maxLength={1000} value={panel[x.employeeId]?.remarks ?? ""} onChange={(e) => setPanel((p) => ({ ...p, [x.employeeId]: { rec: p[x.employeeId]?.rec ?? "", remarks: e.target.value } }))} />
                     </Field>
                   </div>
                 ))}
               </div>
-              <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>Save panel</Button></div>
+              <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>{t("console.savePanel")}</Button></div>
             </form>
           )}
         </Card>
       )}
 
       {canMake && step === 1 && (
-        <Card title="Step 2: record the DPC meeting" padding>
+        <Card title={t("console.step2Title")} padding>
           <form onSubmit={(e) => void saveMeeting(e)} noValidate>
             <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-              <Field label="Meeting date" required {...(meetingErrors.meetingDate ? { error: meetingErrors.meetingDate } : {})}>
+              <Field label={t("console.meetingDate")} required {...(meetingErrors.meetingDate ? { error: meetingErrors.meetingDate } : {})}>
                 <DateInput value={meeting.meetingDate} onChange={(d) => setMeeting((m) => ({ ...m, meetingDate: d }))} max={todayIST()} />
               </Field>
-              <Field label="Venue (optional)" {...(meetingErrors.venue ? { error: meetingErrors.venue } : {})}>
+              <Field label={t("console.venueOptional")} {...(meetingErrors.venue ? { error: meetingErrors.venue } : {})}>
                 <Input value={meeting.venue} onChange={(e) => setMeeting((m) => ({ ...m, venue: e.target.value }))} />
               </Field>
-              <Field label="Chairperson" required {...(meetingErrors.chairperson ? { error: meetingErrors.chairperson } : {})}>
+              <Field label={t("console.chairperson")} required {...(meetingErrors.chairperson ? { error: meetingErrors.chairperson } : {})}>
                 <Input value={meeting.chairperson} onChange={(e) => setMeeting((m) => ({ ...m, chairperson: e.target.value }))} />
               </Field>
-              <Field label="Members (one per line)" required hint="1 to 20 members." {...(meetingErrors.members ? { error: meetingErrors.members } : {})}>
+              <Field label={t("console.membersLabel")} required hint={t("console.membersHint")} {...(meetingErrors.members ? { error: meetingErrors.members } : {})}>
                 <Textarea rows={4} value={meeting.members} onChange={(e) => setMeeting((m) => ({ ...m, members: e.target.value }))} />
               </Field>
             </div>
             <div style={{ marginTop: 12 }}>
-              <Field label="Minutes" required hint="At least 10 characters." {...(meetingErrors.minutes ? { error: meetingErrors.minutes } : {})}>
+              <Field label={t("console.minutes")} required hint={t("console.minutesHint")} {...(meetingErrors.minutes ? { error: meetingErrors.minutes } : {})}>
                 <Textarea rows={5} value={meeting.minutes} onChange={(e) => setMeeting((m) => ({ ...m, minutes: e.target.value }))} />
               </Field>
             </div>
-            <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>Record meeting</Button></div>
+            <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>{t("console.recordMeeting")}</Button></div>
           </form>
         </Card>
       )}
 
       {c.meetingDate && (
-        <Card title="Meeting record" padding>
+        <Card title={t("console.meetingRecordTitle")} padding>
           <DetailList
             items={[
-              { label: "Meeting date", value: formatIndianDate(c.meetingDate) },
-              c.venue ? { label: "Venue", value: c.venue } : null,
-              c.chairperson ? { label: "Chairperson", value: c.chairperson } : null,
-              { label: "Members", value: c.members.join(", ") || "None recorded", wide: true },
-              c.minutes ? { label: "Minutes", value: c.minutes, wide: true } : null,
+              { label: t("console.meetingDate"), value: formatIndianDate(c.meetingDate) },
+              c.venue ? { label: t("console.lblVenue"), value: c.venue } : null,
+              c.chairperson ? { label: t("console.chairperson"), value: c.chairperson } : null,
+              { label: t("console.lblMembers"), value: c.members.join(", ") || t("console.noneRecorded"), wide: true },
+              c.minutes ? { label: t("console.minutes"), value: c.minutes, wide: true } : null,
             ]}
           />
         </Card>
       )}
 
       {canMake && step === 2 && (
-        <Card title="Step 3: propose the promotion order" padding>
+        <Card title={t("console.step3Title")} padding>
           <p style={{ fontSize: 12.5, color: "var(--ink2)", marginTop: 0 }}>
-            One order is proposed for every empanelled officer. A different administrator then approves or rejects each order.
+            {t("console.orderHelp")}
           </p>
           <form onSubmit={(e) => void saveOrder(e)} noValidate>
             <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-              <Field label="Order reference" required {...(orderErrors.orderRef ? { error: orderErrors.orderRef } : {})}>
+              <Field label={t("console.orderRef")} required {...(orderErrors.orderRef ? { error: orderErrors.orderRef } : {})}>
                 <Input value={order.orderRef} onChange={(e) => setOrder((o) => ({ ...o, orderRef: e.target.value }))} />
               </Field>
-              <Field label="Effective date" required {...(orderErrors.effectiveDate ? { error: orderErrors.effectiveDate } : {})}>
+              <Field label={t("console.effectiveDate")} required {...(orderErrors.effectiveDate ? { error: orderErrors.effectiveDate } : {})}>
                 <DateInput value={order.effectiveDate} onChange={(d) => setOrder((o) => ({ ...o, effectiveDate: d }))} />
               </Field>
             </div>
-            <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>Propose promotion orders</Button></div>
+            <div style={{ marginTop: 16 }}><Button type="submit" loading={accepted.isBusy}>{t("console.proposeOrders")}</Button></div>
           </form>
         </Card>
       )}
 
       {orders.length > 0 && (
-        <Card title={`Promotion orders (${orders.length})`} padding>
+        <Card title={t("console.ordersTitle", { count: orders.length })} padding>
           <div style={{ display: "grid", gap: 10 }}>
             {orders.map((o) => {
               const block = o.status === "proposed"
@@ -279,13 +280,19 @@ export function DpcCaseConsole({
                     <strong>{who(o.employeeId)}</strong>{" "}
                     <StatusPill status={o.status} />
                     <div style={{ fontSize: 12.5, color: "var(--ink2)" }}>
-                      Panel position {o.panelPosition}. {gradeNames[o.fromDesigId] ?? "Unknown grade"} to {gradeNames[o.toDesigId] ?? "Unknown grade"}. Order {o.orderRef}, effective {formatIndianDate(o.effectiveDate)}.
-                      {o.decisionNote ? ` Note: ${o.decisionNote}` : ""}
+                      {t("console.orderSummary", {
+                        position: o.panelPosition,
+                        from: gradeNames[o.fromDesigId] ?? t("console.unknownGrade"),
+                        to: gradeNames[o.toDesigId] ?? t("console.unknownGrade"),
+                        ref: o.orderRef,
+                        date: formatIndianDate(o.effectiveDate),
+                      })}
+                      {o.decisionNote ? t("console.orderNote", { note: o.decisionNote }) : ""}
                     </div>
                   </div>
                   {o.status === "proposed" && (
                     <div style={{ textAlign: "right" }}>
-                      <Button size="sm" variant="secondary" type="button" disabled={block !== null} onClick={() => setTarget(o)}>Approve / reject</Button>
+                      <Button size="sm" variant="secondary" type="button" disabled={block !== null} onClick={() => setTarget(o)}>{t("console.approveReject")}</Button>
                       {block && <div style={{ fontSize: 11.5, color: "var(--ink2)", marginTop: 4 }}>{block}</div>}
                     </div>
                   )}
@@ -298,9 +305,9 @@ export function DpcCaseConsole({
 
       <DecideDialog
         open={target !== null}
-        title="Decide promotion order"
-        subject={target ? `${who(target.employeeId)}, order ${target.orderRef}. Approving promotes the officer from the effective date.` : ""}
-        approveLabel="Approve order"
+        title={t("console.decideTitle")}
+        subject={target ? t("console.decideSubject", { name: who(target.employeeId), ref: target.orderRef }) : ""}
+        approveLabel={t("console.approveOrder")}
         onClose={() => setTarget(null)}
         onSubmit={onDecide}
       />

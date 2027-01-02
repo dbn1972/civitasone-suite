@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { AcceptedNotice, Button, Card, DateInput, Field, Input, Select, Textarea } from "@/app/_components/ds";
 import { useAcceptedWrite } from "@/lib/useAcceptedWrite";
 import type { AcceptedReceipt } from "../../pension/_data/http";
@@ -15,6 +16,7 @@ import type { NamedOption } from "./_data/types";
 import { EMPTY_SCREEN, validateScreen, type ScreenFormValues } from "./dpcSchema";
 
 export function NewDpcCaseForm({ designations, departments }: { designations: NamedOption[]; departments: NamedOption[] }) {
+  const t = useTranslations("dpc");
   const accepted = useAcceptedWrite<AcceptedReceipt>();
   const [v, setV] = useState<ScreenFormValues>(EMPTY_SCREEN);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -39,61 +41,61 @@ export function NewDpcCaseForm({ designations, departments }: { designations: Na
 
   return (
     <form onSubmit={(e) => void submit(e)} noValidate>
-      <AcceptedNotice {...accepted.noticeProps} message="Screening started. The case will appear in the DPC case list shortly." />
-      {done && <p style={{ fontSize: 13 }}><Link href="/hr/dpc/cases">Go to DPC cases</Link></p>}
-      <Card title="Vacancy" padding>
+      <AcceptedNotice {...accepted.noticeProps} message={t("caseForm.accepted")} />
+      {done && <p style={{ fontSize: 13 }}><Link href="/hr/dpc/cases">{t("caseForm.goToCases")}</Link></p>}
+      <Card title={t("caseForm.vacancyTitle")} padding>
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-          <Field label="Vacancy year" required {...err("vacancyYear")} hint="For example 2026-27.">
+          <Field label={t("caseForm.vacancyYear")} required {...err("vacancyYear")} hint={t("caseForm.vacancyYearHint")}>
             <Input value={v.vacancyYear} onChange={(e) => set("vacancyYear", e.target.value)} placeholder="2026-27" />
           </Field>
-          <Field label="Number of vacancies" required {...err("vacancies")}>
+          <Field label={t("caseForm.vacancies")} required {...err("vacancies")}>
             <Input inputMode="numeric" value={v.vacancies} onChange={(e) => set("vacancies", e.target.value)} />
           </Field>
-          <Field label="Feeder grade" required {...err("feederDesignationId")}>
+          <Field label={t("caseForm.feederGrade")} required {...err("feederDesignationId")}>
             <Select value={v.feederDesignationId} onChange={(e) => set("feederDesignationId", e.target.value)}>
-              <option value="">Select the feeder grade</option>
+              <option value="">{t("caseForm.selectFeeder")}</option>
               {gradeOptions}
             </Select>
           </Field>
-          <Field label="Promotion to (target grade)" required {...err("targetDesignationId")}>
+          <Field label={t("caseForm.targetGrade")} required {...err("targetDesignationId")}>
             <Select value={v.targetDesignationId} onChange={(e) => set("targetDesignationId", e.target.value)}>
-              <option value="">Select the target grade</option>
+              <option value="">{t("caseForm.selectTarget")}</option>
               {gradeOptions}
             </Select>
           </Field>
-          <Field label="Department (optional)" hint="Leave blank for all departments.">
+          <Field label={t("caseForm.department")} hint={t("caseForm.departmentHint")}>
             <Select value={v.departmentId} onChange={(e) => set("departmentId", e.target.value)}>
-              <option value="">All departments</option>
+              <option value="">{t("caseForm.allDepartments")}</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </Select>
           </Field>
-          <Field label="Screen as on (optional)" hint="Defaults to today.">
+          <Field label={t("caseForm.asOf")} hint={t("caseForm.asOfHint")}>
             <DateInput value={v.asOf} onChange={(d) => set("asOf", d)} />
           </Field>
         </div>
       </Card>
-      <Card title="Eligibility rules" padding>
+      <Card title={t("caseForm.rulesTitle")} padding>
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-          <Field label="Minimum qualifying service (years)" {...err("minQualifyingYears")}>
+          <Field label={t("caseForm.minService")} {...err("minQualifyingYears")}>
             <Input inputMode="decimal" value={v.minQualifyingYears} onChange={(e) => set("minQualifyingYears", e.target.value)} />
           </Field>
-          <Field label="APAR benchmark grade (1 to 10)" {...err("aparBenchmarkGrade")}>
+          <Field label={t("caseForm.aparBenchmark")} {...err("aparBenchmarkGrade")}>
             <Input inputMode="decimal" value={v.aparBenchmarkGrade} onChange={(e) => set("aparBenchmarkGrade", e.target.value)} />
           </Field>
-          <Field label="APAR years considered" {...err("aparYears")}>
+          <Field label={t("caseForm.aparYears")} {...err("aparYears")}>
             <Input inputMode="numeric" value={v.aparYears} onChange={(e) => set("aparYears", e.target.value)} />
           </Field>
         </div>
         <div style={{ marginTop: 12 }}>
-          <Field label="Remarks (optional)" {...err("remarks")}>
+          <Field label={t("caseForm.remarks")} {...err("remarks")}>
             <Textarea rows={3} maxLength={1000} value={v.remarks} onChange={(e) => set("remarks", e.target.value)} />
           </Field>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-          <Button type="submit" loading={accepted.isBusy} disabled={done}>Screen eligibility</Button>
-          <Link className="btn ghost" href="/hr/dpc/cases">Cancel</Link>
+          <Button type="submit" loading={accepted.isBusy} disabled={done}>{t("caseForm.submit")}</Button>
+          <Link className="btn ghost" href="/hr/dpc/cases">{t("caseForm.cancel")}</Link>
         </div>
       </Card>
     </form>

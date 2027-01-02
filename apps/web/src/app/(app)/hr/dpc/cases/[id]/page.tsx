@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { DataSourceBadge } from "@/app/_components/DataSourceBadge";
 import { PermissionDenied } from "@/app/_components/PermissionDenied";
 import { PageHeader } from "@/app/_components/ds";
@@ -12,16 +13,17 @@ import { DpcCaseConsole } from "../DpcCaseConsole";
 export const dynamic = "force-dynamic";
 
 export default async function DpcCaseDetailPage(props: { params: Promise<{ id: string }> }) {
+  const t = await getTranslations("dpc");
   const roles = getSessionRoles();
-  if (!hasAnyRole(roles, DPC_READ_ROLES)) return <PermissionDenied module="DPC cases" requiredRoles={DPC_READ_ROLES} />;
+  if (!hasAnyRole(roles, DPC_READ_ROLES)) return <PermissionDenied module={t("caseDetail.permModule")} requiredRoles={DPC_READ_ROLES} />;
   const { id } = await props.params;
   const [detail, desigs, depts] = await Promise.all([getDpcCase(id), getDesignationOptions(), getDepartmentOptions()]);
 
   if (detail.source === "error" || !detail.data) {
     return (
       <>
-        <PageHeader title="DPC case" back="/hr/dpc/cases" backLabel="DPC cases" />
-        <LoadErrorState result={detail} area="this DPC case" backHref="/hr/dpc/cases" backLabel="Back to DPC cases" />
+        <PageHeader title={t("caseDetail.errorTitle")} back="/hr/dpc/cases" backLabel={t("caseDetail.backLabel")} />
+        <LoadErrorState result={detail} area={t("caseDetail.thisCaseArea")} backHref="/hr/dpc/cases" backLabel={t("caseDetail.backToCases")} />
       </>
     );
   }
@@ -35,10 +37,10 @@ export default async function DpcCaseDetailPage(props: { params: Promise<{ id: s
   return (
     <>
       <PageHeader
-        title={`DPC case ${d.case.vacancyYear}`}
-        subtitle="Follow the case from screening to the promotion order: panel, meeting, order, decision."
+        title={t("caseDetail.title", { year: d.case.vacancyYear })}
+        subtitle={t("caseDetail.subtitle")}
         back="/hr/dpc/cases"
-        backLabel="DPC cases"
+        backLabel={t("caseDetail.backLabel")}
       />
       <DataSourceBadge source={detail.source} />
       <DpcCaseConsole

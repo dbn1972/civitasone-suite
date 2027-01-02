@@ -2,6 +2,7 @@
 
 /** GenerateCadreListForm -- rank a cadre as of a date (POST /v1/hrms/seniority/cadre-lists, 202). Each run creates a new list VERSION. */
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { AcceptedNotice, Button, Card, DateInput, Field, Select } from "@/app/_components/ds";
 import { useAcceptedWrite } from "@/lib/useAcceptedWrite";
 import type { AcceptedReceipt } from "../../pension/_data/http";
@@ -9,6 +10,7 @@ import { generateCadreList } from "../cases/_data/client";
 import type { NamedOption } from "../cases/_data/types";
 
 export function GenerateCadreListForm({ designations, departments }: { designations: NamedOption[]; departments: NamedOption[] }) {
+  const t = useTranslations("dpcSeniorityActions");
   const accepted = useAcceptedWrite<AcceptedReceipt>();
   const [designationId, setDesignationId] = useState("");
   const [departmentId, setDepartmentId] = useState("");
@@ -18,7 +20,7 @@ export function GenerateCadreListForm({ designations, departments }: { designati
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!designationId) {
-      setError("Pick the grade to rank.");
+      setError(t("generate.pickGrade"));
       return;
     }
     setError(undefined);
@@ -28,36 +30,36 @@ export function GenerateCadreListForm({ designations, departments }: { designati
   }
 
   return (
-    <Card title="Generate a seniority list" padding>
+    <Card title={t("generate.title")} padding>
       <p style={{ fontSize: 12.5, color: "var(--ink2)", marginTop: 0 }}>
-        Ranks everyone in a grade by date in grade, with a recorded tie-break. Each run adds a new version; earlier versions are kept.
+        {t("generate.help")}
       </p>
       <form onSubmit={(e) => void submit(e)} noValidate>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <Field label="Grade" required {...(error ? { error } : {})}>
+          <Field label={t("generate.grade")} required {...(error ? { error } : {})}>
             <Select value={designationId} onChange={(e) => setDesignationId(e.target.value)}>
-              <option value="">Select a grade</option>
+              <option value="">{t("generate.selectGrade")}</option>
               {designations.map((d) => (
                 <option key={d.id} value={d.id}>{d.code ? `${d.name} (${d.code})` : d.name}</option>
               ))}
             </Select>
           </Field>
-          <Field label="Department (optional)">
+          <Field label={t("generate.department")}>
             <Select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-              <option value="">All departments</option>
+              <option value="">{t("generate.allDepartments")}</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </Select>
           </Field>
-          <Field label="As on (optional)" hint="Defaults to today.">
+          <Field label={t("generate.asOn")} hint={t("generate.asOnHint")}>
             <DateInput value={asOf} onChange={setAsOf} />
           </Field>
-          <Button type="submit" loading={accepted.isBusy}>Generate list</Button>
+          <Button type="submit" loading={accepted.isBusy}>{t("generate.submit")}</Button>
         </div>
       </form>
       <div style={{ marginTop: 12 }}>
-        <AcceptedNotice {...accepted.noticeProps} message="Seniority list requested. The new version will appear in the list shortly." />
+        <AcceptedNotice {...accepted.noticeProps} message={t("generate.accepted")} />
       </div>
     </Card>
   );
