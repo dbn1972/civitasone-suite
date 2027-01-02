@@ -33,6 +33,8 @@
  * calendar one.
  */
 
+import { BASELINE_ACCRUAL_CONFIG, type AccrualConfig } from "./policy-version.js";
+
 export type LeaveYearStartMonth = 1 | 4;
 export const EL_HALF_YEAR_CREDIT = 15;
 export const EL_PER_COMPLETED_MONTH = 2.5;
@@ -155,9 +157,11 @@ export function superannuationDate(dateOfBirth: string | null | undefined, age =
 }
 
 /** The advance credit of one half-year for EL or HPL (`exitDate`: retirement / resignation, if known). */
-export function halfYearCredit(kind: "EL" | "HPL", half: Pick<HalfYear, "start" | "end">, dateOfJoining: string | null, eolDaysPrevHalf: number, exitDate: string | null = null): HalfYearCredit {
-  const full = kind === "EL" ? EL_HALF_YEAR_CREDIT : HPL_HALF_YEAR_CREDIT;
-  const perMonth = kind === "EL" ? EL_PER_COMPLETED_MONTH : HPL_PER_COMPLETED_MONTH;
+export function halfYearCredit(kind: "EL" | "HPL", half: Pick<HalfYear, "start" | "end">, dateOfJoining: string | null, eolDaysPrevHalf: number, exitDate: string | null = null, accrual: AccrualConfig = BASELINE_ACCRUAL_CONFIG): HalfYearCredit {
+  // The accrual parameters come from the effective-dated leave policy in force on the credit date; the default
+  // (BASELINE_ACCRUAL_CONFIG) is the statutory 15 / 2.5 (EL) and 10 / 5-thirds (HPL) these constants always held.
+  const full = kind === "EL" ? accrual.el.halfYearCredit : accrual.hpl.halfYearCredit;
+  const perMonth = kind === "EL" ? accrual.el.perCompletedMonth : accrual.hpl.perCompletedMonth;
   if (dateOfJoining && dateOfJoining.slice(0, 10) > half.end) return { days: 0, basis: "none", eolReductionDays: 0 };
   if (exitDate && exitDate.slice(0, 10) < half.start) return { days: 0, basis: "none", eolReductionDays: 0 };
   let base = full;
@@ -238,7 +242,10 @@ export function planEmployeeYearEnd(input: {
   half: HalfYear; employee: YearEndEmployee;
   types: { EL?: YearEndLeaveType; HPL?: YearEndLeaveType; CL?: YearEndLeaveType };
   allocs: YearEndAlloc[]; eolDaysPrevHalf: number; done?: ReadonlySet<string>;
+  /** Accrual parameters resolved for the credit date (effective-dated policy); absent = the statutory defaults. */
+  accrual?: AccrualConfig;
 }): YearEndOp[] {
+  const accrual = input.accrual ?? BASELINE_ACCRUAL_CONFIG;
   const { half, employee, types, allocs } = input;
   const done = input.done ?? new Set<string>();
   const ops: YearEndOp[] = [];
@@ -262,7 +269,7 @@ export function planEmployeeYearEnd(input: {
 
   const credited = (code: "EL" | "HPL", t: YearEndLeaveType, cap: number | null): void => {
     if (done.has(t.id)) return;
-    const credit = halfYearCredit(code, half, employee.dateOfJoining, input.eolDaysPrevHalf, exitDate);
+    const credit = halfYearCredit(code, half, employee.dateOfJoining, input.eolDaysPrevHalf, exitDate, accrual);
     const target = allocs.find((a) => a.leaveTypeId === t.id && a.label.trim() === label) ?? null;
     const entries: YearEndEntry[] = [];
     const warnings: string[] = [...futureWarnings(t.id)];
@@ -307,7 +314,7 @@ export function planEmployeeYearEnd(input: {
     });
   };
 
-  if (ccs && types.EL) credited("EL", types.EL, EL_MAX_ACCUMULATION);
+  if (ccs && types.EL) credited("EL", types.EL, accrual.el.maxAccumulation);
   if (ccs && types.HPL) credited("HPL", types.HPL, null);
 
   // CL: lapses at the end of the leave year; the new year entitlement on its first day.
@@ -318,7 +325,7 @@ export function planEmployeeYearEnd(input: {
     const entries: YearEndEntry[] = [];
     const warnings: string[] = [...futureWarnings(t.id)];
     if (source && source.balanceDays > 0) entries.push({ action: "lapse", days: source.balanceDays, allocId: source.id, note: "casual leave lapses at the end of the leave year (no carry-forward)" });
-    const entitlement = t.maxDays > 0 ? t.maxDays : DEFAULT_CL_PER_YEAR;
+    const entitlement = accrual.clConfigured ? accrual.clPerYear : t.maxDays > 0 ? t.maxDays : accrual.clPerYear;
     if (!target) entries.push({ action: "credit", days: entitlement, allocId: null });
     else warnings.push(`a ${label} casual leave allocation already exists; not credited again`);
     if (entries.length > 0) {

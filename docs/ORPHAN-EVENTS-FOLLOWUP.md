@@ -80,3 +80,9 @@ Kept in the court-service PRODUCER_ONLY_ALLOWLIST so the contract gate stays gre
 - `court.allocation.transferred` (court-service): same three — notify the new officer and parties, re-list on the cause list, update the registry's assigned bench.
 - `court.allocation.recused` (court-service): notification of the recusal, cause-list re-listing, registry update.
 - `court.allocation.conflict_declared` is an honest audit/status fact (conflict-rule history); no consumer expected.
+
+## Added 2027-01-02 (payroll-service: government loans & advances, employee claims)
+Kept in the PRODUCER_ONLY_ALLOWLIST so the contract gate stays green. `payroll.advance.sanctioned` and `payroll.claim.sanctioned` are honest audit/status facts (sanction history; the `audit.event.record` is emitted in the same transaction). The other three are DEFERRED hand-offs, not "no consumer by design":
+- `payroll.advance.disbursed` (payroll-service): needs a finance-service consumer that books the disbursement of the advance as an employee advance receivable (HBA / vehicle / computer / festival / generic). Payload: `advanceId`, `employeeId`, `typeCode`, `principalMinor` (paise string), `recoveryStartPeriod`.
+- `payroll.advance.recovered` (payroll-service): one per advance per payroll run; needs a finance-service consumer that clears the receivable against the salary recovery. Payload: `advanceId`, `employeeId`, `runId`, `period`, `principalMinor`, `interestMinor` (paise strings), `closed`.
+- `payroll.claim.payment_recorded` (payroll-service): needs an employee notification consumer and a finance-service reimbursement booking. The cash effect already reaches the employee through the approved `payroll.payroll_reimbursements` row the payroll run pays. Payload: `claimId`, `employeeId`, `claimType`, `amountMinor` (paise string), `period`, `reimbursementId`.

@@ -25,6 +25,7 @@ import { registerDisciplinaryEOfficeConsumers } from "./modules/disciplinary/eof
 import { registerLeaveSpecialEOfficeConsumers } from "./modules/leave/eoffice-consumer.js";
 import { registerRecruitmentEOfficeConsumers } from "./modules/recruitment/eoffice-consumer.js";
 import { registerLeaveConsumers }      from "./modules/leave/consumer.js";
+import { registerLeavePolicyVersionConsumers } from "./modules/leave/policy-version-consumer.js";
 import { registerPolicySettingsConsumers } from "./modules/policy-settings/consumer.js";
 import { registerAttendanceConsumers } from "./modules/attendance/consumer.js";
 import { registerRecruitmentConsumers } from "./modules/recruitment/consumer.js";
@@ -53,6 +54,7 @@ import { registerPayMatrixConsumers }  from "./modules/pay-matrix/consumer.js";
 import { registerPensionConsumers }    from "./modules/pension/consumer.js";
 import { registerReservationConsumers } from "./modules/reservation/consumer.js";
 import { registerSeniorityConsumers }  from "./modules/seniority/consumer.js";
+import { registerDpcConsumers }        from "./modules/seniority/dpc-consumer.js";
 import { registerServiceBookConsumers } from "./modules/service-book/consumer.js";
 import { registerWorkforcePlanningConsumers } from "./modules/workforce-planning/consumer.js";
 import { registerAiFraudConsumers }    from "./modules/ai-fraud/consumer.js";
@@ -106,6 +108,7 @@ export function registerConsumers(queue: Queue, profile: ModuleProfile): void {
   registerGradeBandConsumers(queue); // S8-G4: private grade bands
   registerReservationConsumers(queue);
   registerSeniorityConsumers(queue);
+  registerDpcConsumers(queue);
   registerServiceBookConsumers(queue);
   registerBulkImportConsumers(queue);
   registerDashboardConsumers(queue);
@@ -121,6 +124,7 @@ export function registerConsumers(queue: Queue, profile: ModuleProfile): void {
   // ── NON-CORE consumers (gated by HRMS_MODULES) ───────────────────────────
   if (nonCore("leave")) {
     registerLeaveConsumers(queue);
+    registerLeavePolicyVersionConsumers(queue);
     registerPolicySettingsConsumers(queue);
     registerLeaveSpecialEOfficeConsumers(queue);
   }

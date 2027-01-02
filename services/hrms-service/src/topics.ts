@@ -30,6 +30,9 @@ export const COMMANDS = {
   leaveTypeChangeDecide:  "hrms.leave_type.change_decide",
   leaveTypeReactivate:    "hrms.leave_type.reactivate",
   leaveCustomRulesSet:    "hrms.leave.custom_rules.set",
+  // Effective-dated leave policy versions (modules/leave/policy-version-*.ts): maker proposes, a different admin decides.
+  leavePolicyVersionPropose: "hrms.leave_policy_version.propose",
+  leavePolicyVersionDecide:  "hrms.leave_policy_version.decide",
   leaveAllocate:        "hrms.leave.allocate",
   leaveApply:           "hrms.leave.apply",
   leaveApprove:         "hrms.leave.approve",
@@ -152,6 +155,12 @@ export const COMMANDS = {
   pensionInitiate:      "hrms.pension.initiate",
   pensionApprove:       "hrms.pension.approve",
   pensionCalculate:     "hrms.pension.calculate",
+  // Pension case workflow (modules/pension/case-*.ts, consumer.ts): maker proposes, a different officer decides.
+  pensionCaseProposeSanction:  "hrms.pension_case.propose_sanction",
+  pensionCaseRevisionPropose:  "hrms.pension_case.revision_propose",
+  pensionCaseRevisionDecide:   "hrms.pension_case.revision_decide",
+  pensionCaseFamilyPropose:    "hrms.pension_case.family_propose",
+  pensionCaseFamilyDecide:     "hrms.pension_case.family_decide",
 
   // gpf
   gpfAdvance:           "hrms.gpf.advance",
@@ -161,6 +170,13 @@ export const COMMANDS = {
   // seniority
   seniorityGenerate:    "hrms.seniority.generate",
   seniorityApprove:     "hrms.seniority.approve",
+  seniorityGenerateCadre: "hrms.seniority.generate_cadre",
+  // DPC workflow (modules/seniority/dpc-*.ts)
+  dpcScreen:            "hrms.dpc.screen",
+  dpcPreparePanel:      "hrms.dpc.prepare_panel",
+  dpcRecordMeeting:     "hrms.dpc.record_meeting",
+  dpcProposeOrder:      "hrms.dpc.propose_order",
+  dpcDecideOrder:       "hrms.dpc.decide_order",
 
   // service-book
   serviceBookAddEntry:  "hrms.service_book.add_entry",
