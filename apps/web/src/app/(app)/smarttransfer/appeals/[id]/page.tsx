@@ -7,7 +7,7 @@ import { AppealDecide } from "../../_components/AppealDecide";
 import { StDetailError } from "../../_components/StDetailError";
 import { fmtDateTime, humanize } from "../../_data/format";
 import { stOne } from "../../_data/loaders";
-import type { Appeal, TransferOrder, TransferRequest } from "../../_data/types";
+import type { Appeal, TransferOrder } from "../../_data/types";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +21,8 @@ export default async function AppealDetailPage(props: { params: Promise<{ id: st
   const a = res.data;
   const order = await stOne<TransferOrder>("orders", a.orderId);
   const o = order.data;
-  const req = o?.requestId ? await stOne<TransferRequest>("requests", o.requestId) : null;
   const userId = getSessionUserId();
-  const isSelf = !!userId && (userId === o?.makerId || userId === req?.data?.createdBy || userId === a.employeeId);
+  const isSelf = !!userId && (userId === o?.makerId || userId === o?.approvedBy || userId === a.employeeId);
 
   return (
     <>

@@ -163,6 +163,16 @@ describe("SmartTransfer screens render", () => {
     expect(screen.getByRole("button", { name: "Decide appeal" })).toBeEnabled();
   });
 
+  it("appeal decide is disabled for the order approver, not for the request creator", async () => {
+    wire({}, { appeals: appeal, orders: { ...order, approvedBy: "user-1" }, requests: request });
+    const { unmount } = render(await AppealDetail(params(U(8))));
+    expect(screen.getByRole("button", { name: "Decide appeal" })).toBeDisabled();
+    unmount();
+    wire({}, { appeals: appeal, orders: order, requests: { ...request, createdBy: "user-1" } });
+    render(await AppealDetail(params(U(8))));
+    expect(screen.getByRole("button", { name: "Decide appeal" })).toBeEnabled();
+  });
+
   it("a detail page whose load failed shows the error state, not an empty record", async () => {
     stOne.mockImplementation(async () => ({ data: null, source: "error", status: 500 }));
     render(await CycleDetail(params(U(1))));

@@ -190,6 +190,19 @@ describe("preferences and draws", () => {
     });
   });
 
+  it("caps the ranking at 10 posts, matching the service", () => {
+    render(<PreferenceForm requests={[]} />);
+    for (let i = 1; i <= 10; i++) {
+      const id = `aaaaaaaa-1111-4111-8111-${String(i).padStart(12, "0")}`;
+      fireEvent.change(screen.getByPlaceholderText("Post id (UUID)"), { target: { value: id } });
+      fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
+    }
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    fireEvent.change(screen.getByPlaceholderText("Post id (UUID)"), { target: { value: "aaaaaaaa-1111-4111-8111-000000000011" } });
+    expect(screen.getByRole("button", { name: "Add to list" })).toBeDisabled();
+    expect(screen.getByText(/at most 10 posts/i)).toBeInTheDocument();
+  });
+
   it("refuses an empty list", () => {
     render(<PreferenceForm requests={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Submit preferences" }));

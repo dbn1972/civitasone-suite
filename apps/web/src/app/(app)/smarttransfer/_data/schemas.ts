@@ -4,6 +4,9 @@
  */
 import { z } from "zod";
 
+/** Mirrors MAX_PREFERENCES in smarttransfer-service preference/domain.ts. */
+export const MAX_PREFERENCES = 10;
+
 const uuid = (what: string) => z.string().uuid(`Enter a valid ${what} id.`);
 const instant = (what: string) => z.string().datetime({ message: `Enter a valid ${what}.` });
 const isoDate = (what: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, `Choose a ${what}.`);
@@ -57,9 +60,9 @@ export const requestSchema = z.object({
 });
 
 export const preferenceItemsSchema = z
-  .array(z.object({ postId: uuid("post"), rank: z.number().int().min(1).max(50) }))
+  .array(z.object({ postId: uuid("post"), rank: z.number().int().min(1).max(MAX_PREFERENCES) }))
   .min(1, "Add at least one post.")
-  .max(50, "At most 50 posts.")
+  .max(MAX_PREFERENCES, `At most ${MAX_PREFERENCES} posts.`)
   .refine((items) => new Set(items.map((i) => i.postId)).size === items.length, { message: "Each post can appear only once." })
   .refine((items) => [...items].map((i) => i.rank).sort((a, b) => a - b).every((r, i) => r === i + 1), {
     message: "Ranks must run 1, 2, 3… with no gaps.",
