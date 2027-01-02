@@ -7,6 +7,7 @@
  */
 import { type Queue } from "@civitasone/queue";
 import { and, eq, sql } from "drizzle-orm";
+import { istToday } from "@civitasone/schemas/validators";
 import { db } from "../../shared/db.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
@@ -63,6 +64,11 @@ export function registerLeavePolicyVersionConsumers(rawQueue: Queue): void {
       const meta = { leaveTypeCode: row.leaveTypeCode, effectiveFrom: String(row.effectiveFrom), requestedBy: row.requestedBy };
       if (row.requestedBy === msg.actorId) {
         await audit(tx, msg, `decide_${p.decision}`, row.id, "denied", { ...meta, why: "maker-checker: the proposer cannot decide their own policy version" });
+        return;
+      }
+      if (p.decision === "approve" && String(row.effectiveFrom) < istToday()) {
+        // Approving now would apply the version retroactively to dates already decided under the older policy: propose a fresh version.
+        await audit(tx, msg, "decide_approve", row.id, "denied", { ...meta, why: "the effective date has already passed; applications decided under the older policy must not change" });
         return;
       }
       const status = p.decision === "approve" ? "approved" : "rejected";

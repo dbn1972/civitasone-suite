@@ -19,6 +19,7 @@ import { sendAccepted } from "@civitasone/schemas/validate";
 import { istToday } from "@civitasone/schemas/validators";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { scopedRead } from "../../shared/db.js";
+import { actorIsSubject } from "../../shared/subject-guard.js";
 import { queue } from "../../shared/infra.js";
 import { COMMANDS } from "../../topics.js";
 import { hrmsSeniorityLists, hrmsSeniorityListEntries } from "./schema.js";
@@ -145,6 +146,7 @@ export async function dpcRoutes(app: FastifyInstance): Promise<void> {
     if (!o) throw new HttpError(404, "NOT_FOUND", "promotion order not found");
     if (o.status !== "proposed") throw new HttpError(409, "ALREADY_DECIDED", `this promotion order is already ${o.status}`);
     if (o.proposedBy === ctx.actorId) throw new HttpError(403, "MAKER_CHECKER", "the officer who proposed a promotion order cannot approve it");
+    if (await scopedRead((tx) => actorIsSubject(tx, ctx.tenantId, o.employeeId, ctx.actorId))) throw new HttpError(403, "SELF_INTEREST", "the officer being promoted cannot decide their own promotion order");
     return sendAccepted(reply, acceptedResponseSchema, await publish(ctx, COMMANDS.dpcDecideOrder, id, { id, decision: b.decision, note: b.note ?? null }));
   });
 }

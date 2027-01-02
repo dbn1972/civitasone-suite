@@ -22,6 +22,7 @@ import type { Queue } from "@civitasone/queue";
 import { istToday } from "@civitasone/schemas/validators";
 import { SAFE_LOG_SERIALIZERS } from "../../shared/safe-error-log.js";
 import { db } from "../../shared/db.js";
+import { actorIsSubject } from "../../shared/subject-guard.js";
 import { cache } from "../../shared/infra.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
@@ -140,6 +141,10 @@ export function registerPensionConsumers(rawQueue: Queue): void {
         await audit(tx, msg, `sanction_${p.decision}`, "pension_case", row.id, "denied", { ...meta, why: "maker-checker: the officer who opened or proposed the case cannot sanction it" });
         return;
       }
+      if (await actorIsSubject(tx, msg.tenantId, row.employeeId, msg.actorId)) {
+        await audit(tx, msg, `sanction_${p.decision}`, "pension_case", row.id, "denied", { ...meta, why: "self-interest: the officer the pension is for cannot sanction it" });
+        return;
+      }
       const now = new Date();
       if (p.decision === "reject") {
         await tx.update(hrmsPensionCases).set({ status: "returned", decisionNote: p.note, updatedBy: msg.actorId, updatedAt: now, version: sql`${hrmsPensionCases.version} + 1` })
@@ -166,7 +171,8 @@ export function registerPensionConsumers(rawQueue: Queue): void {
       });
       await audit(tx, msg, "sanction_approve", "pension_case", row.id, "success", { ...meta, ppoNumber, monthlyPensionMinor: row.monthlyPensionMinor.toString(), dcrgMinor: row.dcrgMinor.toString() });
     });
-    await cache.invalidate(cache.makeKey(msg.tenantId, "pension", p.id));
+    const decided = await db.transaction(async (tx) => repo.findCase(tx, msg.tenantId, p.id));
+    if (decided) await cache.invalidate(cache.makeKey(msg.tenantId, "pension", decided.employeeId));
   });
 
   queue.subscribe(COMMANDS.pensionCaseRevisionPropose, async (msg) => {
@@ -195,6 +201,11 @@ export function registerPensionConsumers(rawQueue: Queue): void {
       if (!rev || rev.status !== "pending") return;
       if (rev.proposedBy === msg.actorId) {
         await audit(tx, msg, `revision_${p.decision}`, "pension_case", rev.caseId, "denied", { revisionId: rev.id, why: "maker-checker: the proposer cannot decide their own revision" });
+        return;
+      }
+      const revCase = await repo.findCase(tx, msg.tenantId, rev.caseId);
+      if (revCase && (await actorIsSubject(tx, msg.tenantId, revCase.employeeId, msg.actorId))) {
+        await audit(tx, msg, `revision_${p.decision}`, "pension_case", rev.caseId, "denied", { revisionId: rev.id, why: "self-interest: the pensioner cannot decide a revision of their own pension" });
         return;
       }
       const now = new Date();
@@ -249,6 +260,10 @@ export function registerPensionConsumers(rawQueue: Queue): void {
       if (!row || row.status !== "pending") return;
       if (row.proposedBy === msg.actorId) {
         await audit(tx, msg, `family_${p.decision}`, "family_pension_award", row.id, "denied", { why: "maker-checker: the proposer cannot sanction their own family pension award" });
+        return;
+      }
+      if (await actorIsSubject(tx, msg.tenantId, row.employeeId, msg.actorId)) {
+        await audit(tx, msg, `family_${p.decision}`, "family_pension_award", row.id, "denied", { why: "self-interest: the deceased officer's own login cannot sanction the family pension" });
         return;
       }
       const now = new Date();

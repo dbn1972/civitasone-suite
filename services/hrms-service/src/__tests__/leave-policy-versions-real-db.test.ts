@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, beforeAll } from "vitest";
 import { randomUUID } from "node:crypto";
+import { istToday } from "@civitasone/schemas/validators";
 import { eq, and } from "drizzle-orm";
 import { signToken } from "@civitasone/auth";
 import { runWithTenant } from "@civitasone/db";
@@ -56,10 +57,16 @@ const preview = async (fromDate: string, toDate: string) => {
   return res.json() as { valid: boolean; violations: Array<{ code: string; message: string }>; computedDays: number };
 };
 
+// Every date is relative to today (IST): the propose route refuses past effective dates, so literals would rot.
+const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const TODAY = istToday();
+const d = (n: number): string => addDays(TODAY, n);
+const E = d(60); // the day the new policy versions take effect
+
 const versionRows = () => runWithTenant(TENANT, () => db.transaction((tx) => tx.select().from(hrmsLeavePolicies).where(eq(hrmsLeavePolicies.tenantId, TENANT))));
 
 const clBody = {
-  leaveTypeCode: "CL", effectiveFrom: "2027-07-01", accrualFrequency: "yearly", accrualPerPeriod: 8, accrualPerCompletedMonth: 0,
+  leaveTypeCode: "CL", effectiveFrom: E, accrualFrequency: "yearly", accrualPerPeriod: 8, accrualPerCompletedMonth: 0,
   maxDaysPerYear: 8, maxAccumulation: 8, carryForward: false, carryForwardCap: null, encashmentRule: "none", encashmentMaxDays: 0,
   minServiceMonths: 0, countMethod: "calendar", maxContinuousDays: 3, sandwichRule: true, prefixSuffixRule: true,
   halfPayConversionRatio: null, reason: "Office order 14/2027: casual leave cannot exceed three continuous days",
@@ -81,16 +88,16 @@ beforeAll(async () => {
 
 describe("effective-dated leave policy versions", () => {
   it("before any version exists the built-in baseline applies on every date (back-compat)", async () => {
-    expect((await preview("2027-03-01", "2027-03-05")).valid).toBe(true);
-    expect((await preview("2027-08-02", "2027-08-06")).valid).toBe(true);
-    const res = await app.inject({ method: "GET", url: "/v1/hrms/leave/policy/resolve?leaveTypeCode=EL&asOf=2027-08-01", headers: as(MAKER) });
+    expect((await preview(d(10), d(14))).valid).toBe(true);
+    expect((await preview(d(70), d(74))).valid).toBe(true);
+    const res = await app.inject({ method: "GET", url: `/v1/hrms/leave/policy/resolve?leaveTypeCode=EL&asOf=${d(69)}`, headers: as(MAKER) });
     expect(res.statusCode).toBe(200);
     const v = res.json().version;
     expect(v).toMatchObject({ source: "system_default", accrualPerPeriod: 15, maxAccumulation: 300, minServiceMonths: 12, encashmentMaxDays: 300 });
   });
 
   it("refuses a version that is not later than the latest one, or that is dated in the past", async () => {
-    const past = await app.inject({ method: "POST", url: "/v1/hrms/admin/leave-policy-versions", headers: as(MAKER), payload: { ...clBody, effectiveFrom: "2026-11-01" } });
+    const past = await app.inject({ method: "POST", url: "/v1/hrms/admin/leave-policy-versions", headers: as(MAKER), payload: { ...clBody, effectiveFrom: d(-60) } });
     expect(past.statusCode).toBe(422);
     expect(past.json().code).toBe("EFFECTIVE_DATE_IN_PAST");
     const bad = await app.inject({ method: "POST", url: "/v1/hrms/admin/leave-policy-versions", headers: as(MAKER), payload: { ...clBody, carryForwardCap: 3 } });
@@ -104,7 +111,7 @@ describe("effective-dated leave policy versions", () => {
     await drain();
     const [row] = (await versionRows()).filter((r) => r.id === versionId);
     expect(row).toMatchObject({ status: "pending", source: "configured", leaveTypeCode: "CL", requestedBy: MAKER, maxContinuousDays: 3 });
-    expect((await preview("2027-08-02", "2027-08-06")).valid).toBe(true); // pending == no effect
+    expect((await preview(d(70), d(74))).valid).toBe(true); // pending == no effect
 
     // route-level maker-checker
     const self = await app.inject({ method: "POST", url: `/v1/hrms/admin/leave-policy-versions/${versionId}/decide`, headers: as(MAKER), payload: { decision: "approve" } });
@@ -130,31 +137,31 @@ describe("effective-dated leave policy versions", () => {
   });
 
   it("the same request is judged under the version in force on its own start date", async () => {
-    const march = await preview("2027-03-01", "2027-03-05");
+    const march = await preview(d(10), d(14));
     expect(march.valid).toBe(true); // old date: baseline (max 8 continuous), unchanged by the new version
-    const aug = await preview("2027-08-02", "2027-08-06");
+    const aug = await preview(d(70), d(74));
     expect(aug.valid).toBe(false); // later date: the new version (max 3 continuous)
     expect(aug.violations.map((v) => v.message).join(" ")).toMatch(/maximum continuous/i);
     // the boundary itself: the day before the version takes effect is still baseline, the effective day is the new rule
-    expect((await preview("2027-06-28", "2027-07-02")).valid).toBe(true);
-    expect((await preview("2027-07-01", "2027-07-05")).valid).toBe(false);
+    expect((await preview(d(57), d(61))).valid).toBe(true);
+    expect((await preview(E, d(64))).valid).toBe(false);
 
     const resolve = async (d: string) => (await app.inject({ method: "GET", url: `/v1/hrms/leave/policy/resolve?leaveTypeCode=CL&asOf=${d}`, headers: as(CHECKER) })).json().version;
-    expect(await resolve("2027-06-30")).toMatchObject({ maxContinuousDays: 8, source: "system_default" });
-    expect(await resolve("2027-07-01")).toMatchObject({ maxContinuousDays: 3, source: "configured" });
+    expect(await resolve(d(59))).toMatchObject({ maxContinuousDays: 8, source: "system_default" });
+    expect(await resolve(E)).toMatchObject({ maxContinuousDays: 3, source: "configured" });
 
     const hist = (await app.inject({ method: "GET", url: "/v1/hrms/admin/leave-policy-versions?leaveTypeCode=CL", headers: as(CHECKER) })).json().data as Array<{ effectiveFrom: string; status: string; source: string }>;
-    expect(hist.map((h) => `${h.effectiveFrom}:${h.source}:${h.status}`)).toEqual(["2000-01-01:system_default:approved", "2027-07-01:configured:approved"]);
+    expect(hist.map((h) => `${h.effectiveFrom}:${h.source}:${h.status}`)).toEqual(["2000-01-01:system_default:approved", `${E}:configured:approved`]);
 
     // a version cannot be slotted in before the latest one (it would rewrite history)
-    const earlier = await app.inject({ method: "POST", url: "/v1/hrms/admin/leave-policy-versions", headers: as(MAKER), payload: { ...clBody, effectiveFrom: "2027-05-01" } });
+    const earlier = await app.inject({ method: "POST", url: "/v1/hrms/admin/leave-policy-versions", headers: as(MAKER), payload: { ...clBody, effectiveFrom: d(30) } });
     expect(earlier.statusCode).toBe(409);
     expect(earlier.json().code).toBe("EFFECTIVE_DATE_NOT_LATER");
   });
 
   it("the credit job's accrual parameters resolve as of the credit date", async () => {
     const elBody = {
-      leaveTypeCode: "EL", effectiveFrom: "2027-07-01", accrualFrequency: "half_yearly", accrualPerPeriod: 12, accrualPerCompletedMonth: 2,
+      leaveTypeCode: "EL", effectiveFrom: E, accrualFrequency: "half_yearly", accrualPerPeriod: 12, accrualPerCompletedMonth: 2,
       maxDaysPerYear: 24, maxAccumulation: 250, carryForward: true, carryForwardCap: null, encashmentRule: "on_retirement", encashmentMaxDays: 250,
       minServiceMonths: 12, countMethod: "working_days", maxContinuousDays: 180, sandwichRule: false, prefixSuffixRule: false,
       halfPayConversionRatio: null, reason: "Revised earned leave scheme: 12 days per half-year, ceiling 250",
@@ -165,8 +172,8 @@ describe("effective-dated leave policy versions", () => {
     await app.inject({ method: "POST", url: `/v1/hrms/admin/leave-policy-versions/${p.json().id}/decide`, headers: as(CHECKER), payload: { decision: "approve" } });
     await drain();
 
-    const before = await runWithTenant(TENANT, () => db.transaction((tx) => resolveAccrualConfigTx(tx, TENANT, "2027-01-01")));
-    const after = await runWithTenant(TENANT, () => db.transaction((tx) => resolveAccrualConfigTx(tx, TENANT, "2027-07-01")));
+    const before = await runWithTenant(TENANT, () => db.transaction((tx) => resolveAccrualConfigTx(tx, TENANT, d(0))));
+    const after = await runWithTenant(TENANT, () => db.transaction((tx) => resolveAccrualConfigTx(tx, TENANT, E)));
     expect(before.el).toEqual({ halfYearCredit: 15, perCompletedMonth: 2.5, maxAccumulation: 300 });
     expect(after.el).toEqual({ halfYearCredit: 12, perCompletedMonth: 2, maxAccumulation: 250 });
     expect(after.hpl.perCompletedMonth).toBeCloseTo(5 / 3, 9); // HPL untouched: baseline
@@ -176,14 +183,38 @@ describe("effective-dated leave policy versions", () => {
     const credit = (runDate: string, accrual: typeof before) => planEmployeeYearEnd({
       half: halfYearOf(runDate, 1), employee, types: { EL: elType }, allocs: [], eolDaysPrevHalf: 0, accrual,
     })[0]?.credit?.days;
-    expect(credit("2027-01-01", before)).toBe(15);
-    expect(credit("2027-07-01", after)).toBe(12);
-    expect(credit("2027-07-01", before)).toBe(15); // the parameters, not the date alone, decide: same date, old policy
+    expect(credit(d(0), before)).toBe(15);
+    expect(credit(E, after)).toBe(12);
+    expect(credit(E, before)).toBe(15); // the parameters, not the date alone, decide: same date, old policy
 
-    const v = await runWithTenant(TENANT, () => db.transaction((tx) => resolveVersionAsOfTx(tx, TENANT, "EL", "2027-12-31")));
+    const v = await runWithTenant(TENANT, () => db.transaction((tx) => resolveVersionAsOfTx(tx, TENANT, "EL", d(200))));
     expect(v.encashmentMaxDays).toBe(250);
     const rows = await runWithTenant(TENANT, () => db.transaction((tx) => tx.select({ id: hrmsLeavePolicies.id }).from(hrmsLeavePolicies)
       .where(and(eq(hrmsLeavePolicies.tenantId, TENANT), eq(hrmsLeavePolicies.status, "approved")))));
     expect(rows.length).toBeGreaterThanOrEqual(2);
+  });
+  it("a pending version whose effective date has passed can no longer be approved (no retroactive history rewrite)", async () => {
+    const id = randomUUID();
+    await runWithTenant(TENANT, () => db.transaction(async (tx) => {
+      await tx.insert(hrmsLeavePolicies).values({
+        id, tenantId: TENANT, leaveTypeCode: "SL", effectiveFrom: d(-3), status: "pending", source: "configured",
+        accrualFrequency: "yearly", accrualPerPeriod: 20, accrualPerCompletedMonth: "0", maxDaysPerYear: 20, maxAccumulation: 20,
+        carryForward: false, encashmentRule: "none", encashmentMaxDays: 0, minServiceMonths: 0, countMethod: "calendar",
+        maxContinuousDays: 10, sandwichRule: false, prefixSuffixRule: false, reason: "Sick leave revision proposed before the effective date",
+        requestedBy: MAKER, createdBy: MAKER, updatedBy: MAKER,
+      } as never);
+    }));
+    const viaRoute = await app.inject({ method: "POST", url: `/v1/hrms/admin/leave-policy-versions/${id}/decide`, headers: as(CHECKER), payload: { decision: "approve" } });
+    expect(viaRoute.statusCode).toBe(422);
+    expect(viaRoute.json().code).toBe("EFFECTIVE_DATE_PASSED");
+    // forced past the route, the consumer refuses as well: the row stays pending
+    await queue.publish(COMMANDS.leavePolicyVersionDecide, { messageId: randomUUID(), type: COMMANDS.leavePolicyVersionDecide, tenantId: TENANT, actorId: CHECKER, correlationId: randomUUID(), schemaVersion: "1.0", payload: { id, decision: "approve", note: null } });
+    await drain();
+    expect((await versionRows()).find((r) => r.id === id)!.status).toBe("pending");
+    // rejecting it is still allowed
+    const rej = await app.inject({ method: "POST", url: `/v1/hrms/admin/leave-policy-versions/${id}/decide`, headers: as(CHECKER), payload: { decision: "reject", note: "Lapsed" } });
+    expect(rej.statusCode).toBe(202);
+    await drain();
+    expect((await versionRows()).find((r) => r.id === id)!.status).toBe("rejected");
   });
 });

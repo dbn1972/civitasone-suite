@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { elEncashment } from "./engine.js";
 import { addYears, enhancedUntilDate, familyPensionOn, pensionPayableOn, revisePension, formatPpoNumber, superannuationDateOf, mulDivHalfUp, computeCaseBenefits } from "./case-engine.js";
 
 describe("pension case engine (pure)", () => {
@@ -36,5 +37,14 @@ describe("pension case engine (pure)", () => {
     const b = computeCaseBenefits({ retirementType: "superannuation", pensionScheme: "NPS", dateOfJoining: "2008-01-01", retirementDate: "2030-01-31", lastBasicMinor: 5_000_000n, daRatePct: 50, dateOfBirth: "1970-01-05" });
     expect(b.eligible).toBe(false);
     expect(b.monthlyPensionMinor).toBe(0n);
+  });
+  it("EL encashment is exact integer paise (no float drift), capped by the policy ceiling", () => {
+    // basic Rs 1,23,456.78, DA 53.25%, 240 days: the exact half-up result, computed independently in bigint
+    expect(elEncashment(12_345_678n, 53.25, 240)).toBe((12_345_678n * 15_325n * 24_000n * 2n + 10_000n * 30n * 100n) / (10_000n * 30n * 100n * 2n));
+    expect(elEncashment(9_200_000n, 50, 240)).toBe(110_400_000n);
+    expect(elEncashment(9_200_000n, 50, 400, 250)).toBe(9_200_000n * 3n / 2n * 250n / 30n);
+    expect(elEncashment(1n, 0, 15)).toBe(1n); // 15/30 = 0.5 paise rounds half-up to 1
+    expect(elEncashment(9_200_000n, 50, 0)).toBe(0n);
+    expect(elEncashment(9_200_000n, 50, 10.5)).toBe(4_830_000n);
   });
 });

@@ -130,17 +130,41 @@ CREATE TABLE IF NOT EXISTS seniority.hrms_dpc_promotion_orders (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS hrms_dpc_orders_case_emp_uq ON seniority.hrms_dpc_promotion_orders (tenant_id, dpc_case_id, employee_id);
 
+ALTER TABLE seniority.hrms_grade_seniority ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seniority.hrms_grade_seniority FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON seniority.hrms_grade_seniority;
+CREATE POLICY tenant_isolation_policy ON seniority.hrms_grade_seniority
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE seniority.hrms_dpc_cases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seniority.hrms_dpc_cases FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON seniority.hrms_dpc_cases;
+CREATE POLICY tenant_isolation_policy ON seniority.hrms_dpc_cases
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE seniority.hrms_dpc_candidates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seniority.hrms_dpc_candidates FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON seniority.hrms_dpc_candidates;
+CREATE POLICY tenant_isolation_policy ON seniority.hrms_dpc_candidates
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE seniority.hrms_dpc_promotion_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE seniority.hrms_dpc_promotion_orders FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON seniority.hrms_dpc_promotion_orders;
+CREATE POLICY tenant_isolation_policy ON seniority.hrms_dpc_promotion_orders
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
 DO $$
 DECLARE
   t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['hrms_grade_seniority', 'hrms_dpc_cases', 'hrms_dpc_candidates', 'hrms_dpc_promotion_orders'] LOOP
-    EXECUTE format('ALTER TABLE seniority.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE seniority.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON seniority.%I', t);
-    EXECUTE format('CREATE POLICY tenant_isolation_policy ON seniority.%I USING (tenant_id = employee.current_tenant_id()) WITH CHECK (tenant_id = employee.current_tenant_id())', t);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hrms_svc') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hrms_svc') THEN
+    FOREACH t IN ARRAY ARRAY['hrms_grade_seniority', 'hrms_dpc_cases', 'hrms_dpc_candidates', 'hrms_dpc_promotion_orders'] LOOP
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON seniority.%I TO hrms_svc', t);
-    END IF;
-  END LOOP;
+    END LOOP;
+  END IF;
 END $$;

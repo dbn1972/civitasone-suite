@@ -159,6 +159,17 @@ describe("DPC: screening, panel, meeting, promotion order", () => {
     expect(still.status).toBe("proposed");
     expect(await desigOf("meena")).toBe(asoId);
 
+    // self-interest: Suresh's own login (an HR admin) cannot decide Suresh's promotion order
+    const SUBJECT = randomUUID();
+    await runWithTenant(TENANT, () => db.transaction(async (tx) => { await tx.update(hrmsEmployees).set({ userRef: SUBJECT }).where(and(eq(hrmsEmployees.tenantId, TENANT), eq(hrmsEmployees.id, ids.suresh!))); }));
+    const ownOrder = d.orders[1] as { id: string };
+    const subj = await app.inject({ method: "POST", url: `/v1/hrms/dpc/promotion-orders/${ownOrder.id}/decide`, headers: hdr(SUBJECT), payload: { decision: "approve" } });
+    expect(subj.statusCode).toBe(403);
+    expect(subj.json().code).toBe("SELF_INTEREST");
+    await queue.publish(COMMANDS.dpcDecideOrder, { messageId: randomUUID(), type: COMMANDS.dpcDecideOrder, tenantId: TENANT, actorId: SUBJECT, correlationId: randomUUID(), schemaVersion: "1.0", payload: { id: ownOrder.id, decision: "approve", note: null } });
+    await drain();
+    expect(await desigOf("suresh")).toBe(asoId);
+
     const ok = await app.inject({ method: "POST", url: `/v1/hrms/dpc/promotion-orders/${order.id}/decide`, headers: hdr(CHECKER), payload: { decision: "approve", note: "Approved by the Appointing Authority" } });
     expect(ok.statusCode).toBe(202); await drain();
     expect(await desigOf("meena")).toBe(soId);

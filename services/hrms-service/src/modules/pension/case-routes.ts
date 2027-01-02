@@ -24,6 +24,7 @@ import { sendAccepted } from "@civitasone/schemas/validate";
 import { istToday } from "@civitasone/schemas/validators";
 import { resolveContext, requireRole, HttpError } from "../../shared/context.js";
 import { scopedRead } from "../../shared/db.js";
+import { actorIsSubject } from "../../shared/subject-guard.js";
 import { hrmsEmployees } from "../employee/schema.js";
 import * as serviceBookRepo from "../service-book/repo.js";
 import { resolveVersionAsOf } from "../leave/policy-version-repo.js";
@@ -107,6 +108,7 @@ export async function pensionCaseRoutes(app: FastifyInstance): Promise<void> {
     if (row.proposedBy === ctx.actorId || row.createdBy === ctx.actorId) {
       throw new HttpError(403, "MAKER_CHECKER", "the officer who opened or proposed a pension case cannot sanction it");
     }
+    if (await scopedRead((tx) => actorIsSubject(tx, ctx.tenantId, row.employeeId, ctx.actorId))) throw new HttpError(403, "SELF_INTEREST", "the officer the pension is for cannot sanction it");
     return sendAccepted(reply, acceptedResponseSchema, await cmd.decidePensionSanction(ctx, { id, ...body }));
   });
 
@@ -158,6 +160,8 @@ export async function pensionCaseRoutes(app: FastifyInstance): Promise<void> {
     if (!rev) throw new HttpError(404, "NOT_FOUND", "pension revision not found");
     if (rev.status !== "pending") throw new HttpError(409, "ALREADY_DECIDED", `this revision is already ${rev.status}`);
     if (rev.proposedBy === ctx.actorId) throw new HttpError(403, "MAKER_CHECKER", "the officer who proposed a revision cannot decide it");
+    const revCase = await scopedRead((tx) => repo.findCase(tx, ctx.tenantId, rev.caseId));
+    if (revCase && (await scopedRead((tx) => actorIsSubject(tx, ctx.tenantId, revCase.employeeId, ctx.actorId)))) throw new HttpError(403, "SELF_INTEREST", "the pensioner cannot decide a revision of their own pension");
     return sendAccepted(reply, acceptedResponseSchema, await cmd.decidePensionRevision(ctx, { id, ...body }));
   });
 
@@ -190,6 +194,7 @@ export async function pensionCaseRoutes(app: FastifyInstance): Promise<void> {
     if (!row) throw new HttpError(404, "NOT_FOUND", "family pension award not found");
     if (row.status !== "pending") throw new HttpError(409, "ALREADY_DECIDED", `this award is already ${row.status}`);
     if (row.proposedBy === ctx.actorId) throw new HttpError(403, "MAKER_CHECKER", "the officer who proposed a family pension award cannot sanction it");
+    if (await scopedRead((tx) => actorIsSubject(tx, ctx.tenantId, row.employeeId, ctx.actorId))) throw new HttpError(403, "SELF_INTEREST", "the deceased officer's own login cannot sanction the family pension");
     return sendAccepted(reply, acceptedResponseSchema, await cmd.decideFamilyAward(ctx, { id, ...body }));
   });
 

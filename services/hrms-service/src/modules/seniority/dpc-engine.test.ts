@@ -25,6 +25,11 @@ describe("seniority ranking", () => {
       expect(rankSeniority(shuffled).map((r) => r.employeeId)).toEqual(base);
     }
   });
+  it("orders unpadded employee numbers naturally (E9 before E10)", () => {
+    const r = rankSeniority([mk({ employeeId: "1", employeeNo: "E10" }), mk({ employeeId: "2", employeeNo: "E9" }), mk({ employeeId: "3", employeeNo: "E100" })]);
+    expect(r.map((x) => x.employeeNo)).toEqual(["E9", "E10", "E100"]);
+    expect(r[1]!.tieBreakTrace).toBe("after #1 on employee_no");
+  });
   it("records which key separated an officer from the one above", () => {
     const r = rankSeniority(people);
     expect(r[0]!.tieBreakTrace).toBe("first in list");

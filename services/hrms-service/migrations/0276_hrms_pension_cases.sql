@@ -149,17 +149,48 @@ CREATE TABLE IF NOT EXISTS pension.hrms_family_pension_awards (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS hrms_family_pension_awards_open_uq ON pension.hrms_family_pension_awards (tenant_id, employee_id) WHERE status <> 'rejected';
 
+ALTER TABLE pension.hrms_pension_cases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pension.hrms_pension_cases FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON pension.hrms_pension_cases;
+CREATE POLICY tenant_isolation_policy ON pension.hrms_pension_cases
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE pension.hrms_pension_ppo_counters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pension.hrms_pension_ppo_counters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON pension.hrms_pension_ppo_counters;
+CREATE POLICY tenant_isolation_policy ON pension.hrms_pension_ppo_counters
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE pension.hrms_pension_ppo ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pension.hrms_pension_ppo FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON pension.hrms_pension_ppo;
+CREATE POLICY tenant_isolation_policy ON pension.hrms_pension_ppo
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE pension.hrms_pension_revisions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pension.hrms_pension_revisions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON pension.hrms_pension_revisions;
+CREATE POLICY tenant_isolation_policy ON pension.hrms_pension_revisions
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
+ALTER TABLE pension.hrms_family_pension_awards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pension.hrms_family_pension_awards FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON pension.hrms_family_pension_awards;
+CREATE POLICY tenant_isolation_policy ON pension.hrms_family_pension_awards
+  USING (tenant_id = employee.current_tenant_id())
+  WITH CHECK (tenant_id = employee.current_tenant_id());
+
 DO $$
 DECLARE
   t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['hrms_pension_cases', 'hrms_pension_ppo_counters', 'hrms_pension_ppo', 'hrms_pension_revisions', 'hrms_family_pension_awards'] LOOP
-    EXECUTE format('ALTER TABLE pension.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE pension.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON pension.%I', t);
-    EXECUTE format('CREATE POLICY tenant_isolation_policy ON pension.%I USING (tenant_id = employee.current_tenant_id()) WITH CHECK (tenant_id = employee.current_tenant_id())', t);
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hrms_svc') THEN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hrms_svc') THEN
+    FOREACH t IN ARRAY ARRAY['hrms_pension_cases', 'hrms_pension_ppo_counters', 'hrms_pension_ppo', 'hrms_pension_revisions', 'hrms_family_pension_awards'] LOOP
       EXECUTE format('GRANT SELECT, INSERT, UPDATE ON pension.%I TO hrms_svc', t);
-    END IF;
-  END LOOP;
+    END LOOP;
+  END IF;
 END $$;

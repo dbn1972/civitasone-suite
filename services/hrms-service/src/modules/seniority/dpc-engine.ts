@@ -23,8 +23,11 @@ export interface RankedCandidate extends SeniorityCandidate { rank: number; tieB
 
 const FAR_DATE = "9999-12-31";
 
+/** Natural order for employee numbers: digit runs are zero-padded so "E9" sorts before "E10". */
+export function naturalKey(no: string): string { return no.replace(/\d+/g, (d) => d.padStart(12, "0")); }
+
 function keyValues(c: SeniorityCandidate): [string, string, number, string] {
-  return [c.dateInGrade, c.dateOfBirth ?? FAR_DATE, c.rosterPoint ?? Number.MAX_SAFE_INTEGER, c.employeeNo];
+  return [c.dateInGrade, c.dateOfBirth ?? FAR_DATE, c.rosterPoint ?? Number.MAX_SAFE_INTEGER, naturalKey(c.employeeNo)];
 }
 
 /** Index of the first key on which a and b differ (-1 when identical on every key). */

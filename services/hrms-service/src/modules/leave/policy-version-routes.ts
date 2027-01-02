@@ -72,6 +72,9 @@ export async function leavePolicyVersionRoutes(app: FastifyInstance): Promise<vo
     if (!row) throw new HttpError(404, "NOT_FOUND", "policy version not found");
     if (row.status !== "pending") throw new HttpError(409, "ALREADY_DECIDED", `this version is already ${row.status}`);
     if (row.requestedBy === ctx.actorId) throw new HttpError(403, "MAKER_CHECKER", "the admin who proposed a policy version cannot approve or reject it");
+    if (body.decision === "approve" && String(row.effectiveFrom) < istToday()) {
+      throw new HttpError(422, "EFFECTIVE_DATE_PASSED", "this version's effective date has passed; it can no longer be approved (propose a new version) because it would change applications already decided");
+    }
     return sendAccepted(reply, acceptedResponseSchema, await cmd.decideLeavePolicyVersion(ctx, id, body.decision, body.note));
   });
 

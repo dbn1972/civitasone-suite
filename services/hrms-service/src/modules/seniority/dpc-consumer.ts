@@ -16,6 +16,7 @@ import type { Queue } from "@civitasone/queue";
 import { istToday } from "@civitasone/schemas/validators";
 import { SAFE_LOG_SERIALIZERS } from "../../shared/safe-error-log.js";
 import { db } from "../../shared/db.js";
+import { actorIsSubject } from "../../shared/subject-guard.js";
 import { enqueue, markProcessed } from "../../shared/outbox.js";
 import { tenantScoped } from "../../shared/tenant-queue.js";
 import { COMMANDS } from "../../topics.js";
@@ -211,6 +212,10 @@ export function registerDpcConsumers(rawQueue: Queue): void {
       if (!o || o.status !== "proposed") return; // unknown or already decided (replay / double click)
       if (o.proposedBy === msg.actorId) {
         await audit(tx, msg, `dpc_order_${p.decision}`, "dpc_promotion_order", o.id, "denied", { employeeId: o.employeeId, proposedBy: o.proposedBy, why: "maker-checker: the officer who proposed the promotion order cannot decide it" });
+        return;
+      }
+      if (await actorIsSubject(tx, msg.tenantId, o.employeeId, msg.actorId)) {
+        await audit(tx, msg, `dpc_order_${p.decision}`, "dpc_promotion_order", o.id, "denied", { employeeId: o.employeeId, why: "self-interest: the officer being promoted cannot decide their own promotion order" });
         return;
       }
       const now = new Date();

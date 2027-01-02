@@ -200,3 +200,27 @@ describe("pension case: voluntary, premature and family pension", () => {
     expect(list[0].current).toMatchObject({ phase: "enhanced", monthlyMinor: "3900000" });
   });
 });
+
+describe("pension case: self-interest", () => {
+  it("the pensioner's own login cannot sanction their pension, even with a checker role", async () => {
+    const SELF = randomUUID();
+    const emp = await seedEmployee("MOF-0420", "Harpreet Kaur Gill", { dateOfJoining: "1996-04-01", dateOfBirth: "1966-11-20", basicMinor: 8_100_000n, userRef: SELF });
+    const id = await openCase({ employeeId: emp, retirementType: "superannuation", retirementDate: "2026-11-30", daRatePct: 50 });
+    const prop = await app.inject({ method: "POST", url: `/v1/hrms/pension-cases/${id}/propose-sanction`, headers: maker(), payload: {} });
+    expect(prop.statusCode).toBe(202);
+    await drain();
+    const own = await app.inject({ method: "POST", url: `/v1/hrms/pension-cases/${id}/sanction`, headers: hdr(SELF, "finance_officer"), payload: { decision: "approve" } });
+    expect(own.statusCode).toBe(403);
+    expect(own.json().code).toBe("SELF_INTEREST");
+    await queue.publish(COMMANDS.pensionApprove, {
+      messageId: randomUUID(), type: COMMANDS.pensionApprove, tenantId: TENANT, actorId: SELF, correlationId: randomUUID(), schemaVersion: "1.0",
+      payload: { id, decision: "approve", note: null },
+    });
+    await drain();
+    expect((await caseRow(id))!.status).toBe("pending_sanction");
+    const ok = await app.inject({ method: "POST", url: `/v1/hrms/pension-cases/${id}/sanction`, headers: checker(), payload: { decision: "approve" } });
+    expect(ok.statusCode).toBe(202);
+    await drain();
+    expect((await caseRow(id))!.status).toBe("sanctioned");
+  });
+});
