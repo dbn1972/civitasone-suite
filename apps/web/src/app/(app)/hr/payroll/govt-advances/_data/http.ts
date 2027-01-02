@@ -17,7 +17,7 @@ export class PayrollApiError extends Error {
   readonly response: Response;
 
   constructor(status: number, code: string | undefined, response: Response) {
-    super("payroll request failed");
+    super("payroll request failed"); // status-leak-ok: internal only; UI shows useWriteError-mapped copy, never err.message
     this.name = "PayrollApiError";
     this.status = status;
     this.code = code;
