@@ -137,18 +137,51 @@ CREATE TABLE IF NOT EXISTS posts.roster_points (
   CONSTRAINT uq_rp_point UNIQUE (roster_id, point_no)
 );
 
-DO $$
-DECLARE t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['cadres','sanctioned_posts','post_proposals','post_filled_counts','rosters','roster_points'] LOOP
-    EXECUTE format('ALTER TABLE posts.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE posts.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS rls_%I_tenant ON posts.%I', t, t);
-    EXECUTE format($p$CREATE POLICY rls_%I_tenant ON posts.%I
-      USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-      WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$p$, t, t);
-  END LOOP;
-END $$;
+ALTER TABLE posts.cadres ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.cadres FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.cadres;
+CREATE POLICY tenant_isolation_policy ON posts.cadres
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE posts.sanctioned_posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.sanctioned_posts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.sanctioned_posts;
+CREATE POLICY tenant_isolation_policy ON posts.sanctioned_posts
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE posts.post_proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.post_proposals FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.post_proposals;
+CREATE POLICY tenant_isolation_policy ON posts.post_proposals
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE posts.post_filled_counts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.post_filled_counts FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.post_filled_counts;
+CREATE POLICY tenant_isolation_policy ON posts.post_filled_counts
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE posts.rosters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.rosters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.rosters;
+CREATE POLICY tenant_isolation_policy ON posts.rosters
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+ALTER TABLE posts.roster_points ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts.roster_points FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON posts.roster_points;
+CREATE POLICY tenant_isolation_policy ON posts.roster_points
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+-- PERF-002: every RLS tenant table needs an index led by tenant_id.
+CREATE INDEX IF NOT EXISTS idx_post_filled_counts_tenant ON posts.post_filled_counts (tenant_id, post_id, as_of_date);
+CREATE INDEX IF NOT EXISTS idx_post_roster_points_tenant ON posts.roster_points (tenant_id, roster_id, point_no);
 
 -- ─── Grants (runtime role; same pattern as 0050_booking) ─────────────────────
 GRANT USAGE ON SCHEMA posts TO estab_svc;
