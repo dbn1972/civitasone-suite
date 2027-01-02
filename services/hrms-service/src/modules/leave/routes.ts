@@ -12,6 +12,7 @@ import { hrmsEmployees } from "../employee/schema.js";
 import { resolveEmployeeForActor } from "../employee/actor-link.js";
 import { resolveLeaveReadScope } from "../../shared/self-scope.js";
 import { createLeaveTypeBody, allocateLeaveBody, applyLeaveBody, leaveReasonRefusal, idParam, rejectLeaveBody, leaveTenantConfigBody } from "./validators.js";
+import { resolveVersionAsOf } from "./policy-version-repo.js";
 import { validateLeaveRequest, getHolidaysInRange, countWorkingDaysExcludingHolidays, countCalendarDays, LEAVE_POLICIES, type EmployeeType, type LeaveCategory } from "./rules-engine.js";
 import { loadTypeResolver, leaveEligible } from "../employee/engagement-policy.js";
 import * as repo from "./repo.js";
@@ -232,7 +233,11 @@ async function evaluateLeaveRules(ctx: RequestContext, body: ReturnType<typeof a
   const genderPart: { gender?: "male" | "female" | "other" } = {};
   const g = customRules ? leaveGender(emp.gender) : undefined;
   if (g) genderPart.gender = g;
+  // The policy version is chosen by the leave PERIOD (start date), not by today: an application for a date
+  // before a new version takes effect is judged under the older one, one after it under the new one.
+  const datedPolicy = await resolveVersionAsOf(tenantId, (customRules ? (lt.systemCode ?? code) : code).toUpperCase(), body.fromDate);
   const result = await validateLeaveRequest({
+    datedPolicy,
     employeeType: empType,
     leaveCode: code as LeaveCategory,
     fromDate: body.fromDate,

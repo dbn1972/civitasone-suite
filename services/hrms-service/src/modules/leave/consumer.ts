@@ -76,7 +76,7 @@ export function registerLeaveConsumers(rawQueue: Queue): void {
       // cap) and, if this allocation would exceed it, actually cap the
       // credited amount and record the excess as a lapse.
       const capInputs = await repo.findAccumulationCapInputsTx(tx, p.tenantId, p.employeeId, p.leaveTypeId);
-      const cap = resolveAccumulationCap(capInputs.policyRow, capInputs.leaveCode);
+      const cap = resolveAccumulationCap(capInputs.policyRow, capInputs.leaveCode, capInputs.datedPolicy);
       let totalDays = p.totalDays;
       let balanceDays = p.balanceDays;
       let lapsedDays = 0;

@@ -659,10 +659,11 @@ describe("Pension consumers — coverage", () => {
     await q.publish(COMMANDS.pensionInitiate, {
       messageId: MSG_PEN_INIT, type: COMMANDS.pensionInitiate,
       tenantId: TENANT, actorId: ACTOR, correlationId: "corr-pen-1", schemaVersion: "1.0",
+      // Pension-case shape (modules/pension/case-commands.ts CaseInputPayload): the consumer computes and persists a real case.
       payload: {
-        id: "pen-001", tenantId: TENANT, employeeId: EMP_1,
-        retirementDate: "2025-06-30", pensionScheme: "CCS",
-        remarks: "Regular superannuation",
+        id: "bbbbbbbb-0001-4000-8000-000000000088", employeeId: EMP_1, retirementType: "superannuation", pensionScheme: "GPF",
+        retirementDate: "2025-06-30", dateOfJoining: "1990-07-01", dateOfBirth: "1965-06-10", lastBasicMinor: "8100000",
+        daRatePct: 50, commutePct: 0, nonQualifyingDays: 0, elBalanceDays: 0, elEncashmentCapDays: 300,
       },
     });
 
@@ -683,9 +684,8 @@ describe("Pension consumers — coverage", () => {
       messageId: MSG_PEN_APPROVE, type: COMMANDS.pensionApprove,
       tenantId: TENANT, actorId: ACTOR, correlationId: "corr-pen-2", schemaVersion: "1.0",
       payload: {
-        id: "pen-appr-001", tenantId: TENANT, pensionId: "pen-001",
-        employeeId: EMP_1, approvedBy: ACTOR,
-        remarks: "All documents verified",
+        // decision on a case that does not exist: recorded as processed, changes nothing (the real flow is covered by pension-case-real-db.test.ts)
+        id: "bbbbbbbb-0002-4000-8000-000000000088", decision: "approve", note: "All documents verified",
       },
     });
 
@@ -706,9 +706,9 @@ describe("Pension consumers — coverage", () => {
       messageId: MSG_PEN_CALC, type: COMMANDS.pensionCalculate,
       tenantId: TENANT, actorId: ACTOR, correlationId: "corr-pen-3", schemaVersion: "1.0",
       payload: {
-        id: "pen-calc-001", tenantId: TENANT, employeeId: EMP_1,
-        retirementDate: "2025-06-30", daRatePct: 50,
-        commutePct: 40, elBalanceDays: 300,
+        id: "bbbbbbbb-0003-4000-8000-000000000088", employeeId: EMP_1, retirementType: "superannuation", pensionScheme: "GPF",
+        retirementDate: "2025-06-30", dateOfJoining: "1990-07-01", dateOfBirth: "1965-06-10", lastBasicMinor: "8100000",
+        daRatePct: 50, commutePct: 40, nonQualifyingDays: 0, elBalanceDays: 300, elEncashmentCapDays: 300,
       },
     });
 

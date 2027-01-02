@@ -38,6 +38,7 @@ import { bulkImportRoutes } from "./modules/bulk-import/routes.js";
 import { selfServiceRoutes } from "./modules/self-service/routes.js";
 import { policyAdminRoutes } from "./modules/leave/policy-admin-routes.js";
 import { leaveTypeAdminRoutes } from "./modules/leave/type-admin-routes.js";
+import { leavePolicyVersionRoutes } from "./modules/leave/policy-version-routes.js";
 import { policySettingsRoutes } from "./modules/policy-settings/routes.js";
 import { geoAttendanceRoutes } from "./modules/geo-attendance/routes.js";
 import { faceVerificationRoutes } from "./modules/face-verification/routes.js";
@@ -87,8 +88,10 @@ import { onboardingRoutes } from "./modules/lifecycle/onboarding-routes.js";
 import { bgvPropertyPolicyRoutes } from "./modules/lifecycle/bgv-property-policy-routes.js";
 import { serviceBookRoutes } from "./modules/service-book/routes.js";
 import { pensionRoutes } from "./modules/pension/routes.js";
+import { pensionCaseRoutes } from "./modules/pension/case-routes.js";
 import { aparRoutes } from "./modules/apar/routes.js";
 import { seniorityRoutes } from "./modules/seniority/routes.js";
+import { dpcRoutes } from "./modules/seniority/dpc-routes.js";
 import { gpfRoutes } from "./modules/gpf/routes.js";
 import { npsRoutes } from "./modules/nps/routes.js";
 import { cpfRoutes } from "./modules/cpf/routes.js";
@@ -249,6 +252,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
   await app.register(bgvPropertyPolicyRoutes);
   await app.register(serviceBookRoutes);
   await app.register(seniorityRoutes);
+  await app.register(dpcRoutes);
   await app.register(holdRoutes);
   await app.register(m7ListRoutes);
   await app.register(reservationRoutes);
@@ -276,6 +280,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
     await app.register(leaveTypesReadRoutes);
     await app.register(policyAdminRoutes);
     await app.register(leaveTypeAdminRoutes);
+    await app.register(leavePolicyVersionRoutes);
     await app.register(policySettingsRoutes);
     await app.register(leaveCancelRoutes);
     // UAT T-PERIOD D-14: leave year-end dry run.
@@ -340,6 +345,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
   if (nonCore("payroll_facing")) {
     await app.register(fnfRoutes);
     await app.register(pensionRoutes);
+    await app.register(pensionCaseRoutes);
     await app.register(retirementAccountsRoutes);
     await app.register(gpfRoutes);
     await app.register(npsRoutes);

@@ -7,6 +7,10 @@ import {
 import { DEFAULT_LEAVE_TENANT_CONFIG, type LeaveTenantConfig } from "./domain.js";
 import { hrmsLeavePolicyRules, type LeavePolicyRuleRow } from "./policy-schema.js";
 import { hrmsEmployees } from "../employee/schema.js";
+import { istToday } from "@civitasone/schemas/validators";
+import { resolveVersionAsOfTx } from "./policy-version-repo.js";
+import type { LeavePolicyVersion } from "./policy-version.js";
+
 
 export type Writer = Pick<typeof db, "insert" | "update" | "select">;
 
@@ -417,12 +421,15 @@ export async function findTenantLeavePolicyTx(
  */
 export async function findAccumulationCapInputsTx(
   tx: Writer, tenantId: string, employeeId: string, leaveTypeId: string,
-): Promise<{ policyRow: LeavePolicyRuleRow | null; leaveCode: string; employeeType: string }> {
+): Promise<{ policyRow: LeavePolicyRuleRow | null; leaveCode: string; employeeType: string; datedPolicy?: LeavePolicyVersion | null }> {
   const [emp] = await (tx as typeof db).select({ employeeType: hrmsEmployees.employeeType })
     .from(hrmsEmployees).where(eq(hrmsEmployees.id, employeeId)).limit(1);
   const employeeType = emp?.employeeType ?? "permanent";
   const [lt] = await (tx as typeof db).select({ code: hrmsLeaveTypes.code })
     .from(hrmsLeaveTypes).where(eq(hrmsLeaveTypes.id, leaveTypeId)).limit(1);
   const policyRow = await findTenantLeavePolicyTx(tx, tenantId, leaveTypeId, employeeType);
-  return { policyRow, leaveCode: lt?.code ?? "", employeeType };
+  // Effective-dated version as of the credit date (today, IST): the alloc is being credited now.
+  const leaveCode = lt?.code ?? "";
+  const datedPolicy = leaveCode ? await resolveVersionAsOfTx(tx, tenantId, leaveCode.toUpperCase(), istToday()) : null;
+  return { policyRow, leaveCode, employeeType, datedPolicy };
 }
