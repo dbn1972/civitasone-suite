@@ -24,7 +24,9 @@ const medical = z.object({
 const cea = z.object({
   claimType: z.literal("cea"),
   details: z.object({
-    childRef: z.string().trim().min(1).max(80), academicYear: z.string().regex(/^\d{4}-\d{2}$/, "must be YYYY-YY"),
+    childRef: z.string().trim().min(1).max(80).transform((s) => s.toLowerCase().replace(/\s+/g, " ")),
+    academicYear: z.string().regex(/^\d{4}-\d{2}$/, "must be YYYY-YY")
+      .refine((y) => (Number(y.slice(0, 4)) + 1) % 100 === Number(y.slice(5)), { message: "academic year must be two consecutive years, e.g. 2025-26" }),
     tuitionFeesMinor: money0, hostelExpenseMinor: money0.default(0),
   }).strict().refine((d) => d.tuitionFeesMinor + d.hostelExpenseMinor > 0, { message: "claim at least one of tuition fees or hostel expense" }),
 });
@@ -75,5 +77,11 @@ export const setRuleBody = z.object({
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i]!.payLevelFrom <= sorted[i - 1]!.payLevelTo) ctx.addIssue({ code: "custom", message: "pay-level bands overlap", path: ["rows"] });
   }
+  // A rule override REPLACES the defaults wholesale, so it must cover every pay level 1-18 or entitlement cannot be computed.
+  const covered = new Set<number>();
+  for (const r of b.rows) for (let l = r.payLevelFrom; l <= r.payLevelTo; l++) covered.add(l);
+  const missing: number[] = [];
+  for (let l = 1; l <= 18; l++) if (!covered.has(l)) missing.push(l);
+  if (missing.length > 0) ctx.addIssue({ code: "custom", message: `bands must cover pay levels 1-18; missing: ${missing.join(", ")}`, path: ["rows"] });
 });
 export type SetRuleBody = z.infer<typeof setRuleBody>;

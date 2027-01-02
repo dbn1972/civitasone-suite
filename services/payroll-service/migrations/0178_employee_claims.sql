@@ -74,13 +74,30 @@ CREATE TABLE IF NOT EXISTS claims.entitlement_overrides (
   CONSTRAINT entitlement_overrides_value_chk CHECK (value IS NOT NULL OR text_value IS NOT NULL)
 );
 
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['claims','claim_number_counters','entitlement_overrides'] LOOP
-    EXECUTE format('ALTER TABLE claims.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE claims.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON claims.%I', t);
-    EXECUTE format('CREATE POLICY tenant_isolation_policy ON claims.%I USING (tenant_id = payroll.current_tenant_id()) WITH CHECK (tenant_id = payroll.current_tenant_id())', t);
-  END LOOP;
+ALTER TABLE claims.claims ENABLE ROW LEVEL SECURITY;
+ALTER TABLE claims.claims FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON claims.claims;
+CREATE POLICY tenant_isolation_policy ON claims.claims
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE claims.claim_number_counters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE claims.claim_number_counters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON claims.claim_number_counters;
+CREATE POLICY tenant_isolation_policy ON claims.claim_number_counters
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE claims.entitlement_overrides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE claims.entitlement_overrides FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON claims.entitlement_overrides;
+CREATE POLICY tenant_isolation_policy ON claims.entitlement_overrides
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'payroll_svc') THEN
+    GRANT USAGE ON SCHEMA claims TO payroll_svc;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA claims TO payroll_svc;
+  END IF;
 END $$;

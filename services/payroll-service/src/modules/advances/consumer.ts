@@ -13,7 +13,7 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import { audit } from "../payroll/consumer.js";
 import * as repo from "./repo.js";
 import {
-  addMonths, buildSchedule, checkAdvanceEligibility, currentPeriodIst, decideSanction, foreclosureQuote, maxEligibleMinor,
+  addMonths, buildSchedule, checkAdvanceEligibility, currentPeriodIst, decideDisburse, decideSanction, foreclosureQuote, maxEligibleMinor,
 } from "./policy.js";
 import type { DisburseAdvanceBody, ForecloseAdvanceBody, RejectAdvanceBody, SanctionAdvanceBody, SetAdvanceTypeBody } from "./validators.js";
 
@@ -74,6 +74,11 @@ export function registerAdvanceConsumers(queue: Queue): void {
         return;
       }
       const interestInstalments = rule.interestRateBps > 0 ? Math.min(p.interestInstalments ?? rule.maxInterestInstalments, rule.maxInterestInstalments) : 0;
+      if (rule.interestRateBps > 0 && interestInstalments < 1) {
+        // Zero interest rows would forgive the interest that recomputeAdvance still accrues.
+        await audit(tx, msg, "sanction_refused", "advance", p.id, { code: "INTEREST_INSTALMENTS_REQUIRED" });
+        return;
+      }
       await tx.execute(sql`
         UPDATE loans.advances SET status = 'sanctioned', sanctioned_minor = ${sanctioned.toString()}::bigint,
                principal_instalments = ${instalments}, interest_instalments = ${interestInstalments},
@@ -103,13 +108,14 @@ export function registerAdvanceConsumers(queue: Queue): void {
   });
 
   queue.subscribe(COMMANDS.advanceDisburse, async (msg) => {
-    const p = msg.payload as { id: string; tenantId: string } & DisburseAdvanceBody;
+    const p = msg.payload as { id: string; tenantId: string; actorEmployeeId?: string | null } & DisburseAdvanceBody;
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
       const adv = await repo.getAdvance(ex(tx), msg.tenantId, p.id, true);
       if (!adv) throw new NonRetryableError(`advance ${p.id} not found`);
-      if (adv.status !== "sanctioned" || adv.appliedBy === msg.actorId || adv.sanctionedMinor === null) {
-        await audit(tx, msg, "disburse_refused", "advance", p.id, { status: adv.status });
+      const sod = decideDisburse(adv, msg.actorId, p.actorEmployeeId ?? null);
+      if (adv.status !== "sanctioned" || !sod.allowed || adv.sanctionedMinor === null) {
+        await audit(tx, msg, "disburse_refused", "advance", p.id, { status: adv.status, ...(sod.allowed ? {} : { code: sod.code }) });
         return;
       }
       const firstPeriod = p.recoveryStartPeriod ?? addMonths(currentPeriodIst(), 1);
@@ -145,6 +151,9 @@ export function registerAdvanceConsumers(queue: Queue): void {
     const p = msg.payload as { id: string; tenantId: string } & ForecloseAdvanceBody;
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
+      // Same lock order as a payroll run (schedule rows, then the advance row): wait out any in-flight run BEFORE
+      // reading the balances, so the quote can never be computed from a stale, about-to-change outstanding.
+      await tx.execute(sql`SELECT id FROM loans.advance_schedule WHERE advance_id = ${p.id}::uuid AND tenant_id = ${msg.tenantId}::uuid ORDER BY seq FOR UPDATE`);
       const adv = await repo.getAdvance(ex(tx), msg.tenantId, p.id, true);
       if (!adv) throw new NonRetryableError(`advance ${p.id} not found`);
       if (adv.status !== "disbursed") { await audit(tx, msg, "foreclose_refused", "advance", p.id, { status: adv.status }); return; }

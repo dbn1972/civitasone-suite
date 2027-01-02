@@ -134,7 +134,8 @@ export async function claimRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, PAYROLL_ROLES);
     const { id } = idParam.parse(req.params);
-    return sendAccepted(reply, acceptedResponseSchema, await commands.verifyClaim(ctx, id, verifyClaimBody.parse(req.body ?? {})));
+    const own = await actorEmployeeIdOrNull(ctx.tenantId, ctx.actorId);
+    return sendAccepted(reply, acceptedResponseSchema, await commands.verifyClaim(ctx, id, verifyClaimBody.parse(req.body ?? {}), own));
   });
 
   app.post("/v1/payroll/claims/:id/sanction", async (req, reply) => {

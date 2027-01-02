@@ -22,6 +22,7 @@ const OFFICER_A = randomUUID();   // files applications / submits claims (payrol
 const CHECKER_B = randomUUID();   // sanctions / disburses (payroll_admin)
 const SELF_ACTOR = randomUUID();  // the login of the beneficiary employee
 const OTHER_ACTOR = randomUUID(); // some other employee's login
+const DISBURSER_C = randomUUID(); // third officer: releases the money (neither filer nor sanctioner)
 
 const H = vi.hoisted(() => ({
   feed: new Map<string, Array<Record<string, unknown>>>(),
@@ -42,7 +43,8 @@ const { queue } = await import("../src/shared/infra.js");
 const { registerPayrollConsumers } = await import("../src/modules/payroll/consumer.js");
 const { registerAdvanceConsumers } = await import("../src/modules/advances/consumer.js");
 const { registerClaimConsumers } = await import("../src/modules/claims/consumer.js");
-const { unwindRunRecoveries } = await import("../src/modules/advances/recovery.js");
+const { unwindRunRecoveries, collectDueRecoveries } = await import("../src/modules/advances/recovery.js");
+const { recomputeAdvance } = await import("../src/modules/advances/repo.js");
 const { COMMANDS } = await import("../src/topics.js");
 
 {
@@ -171,7 +173,13 @@ describe("government advances: HBA through payroll recovery", () => {
     const byFiler = await call("POST", `/v1/payroll/advances/${hbaId}/disburse`, OFFICER_A, tenant, OFFICER, { recoveryStartPeriod: "2026-09" });
     expect(byFiler.status).toBe(403);
     expect(byFiler.body.code).toBe("SELF_DISBURSE_FORBIDDEN");
-    const ok = await call("POST", `/v1/payroll/advances/${hbaId}/disburse`, CHECKER_B, tenant, ADMIN, { recoveryStartPeriod: "2026-09" });
+    const bySanctioner = await call("POST", `/v1/payroll/advances/${hbaId}/disburse`, CHECKER_B, tenant, ADMIN, { recoveryStartPeriod: "2026-09" });
+    expect(bySanctioner.status).toBe(403);
+    expect(bySanctioner.body.code).toBe("SELF_DISBURSE_FORBIDDEN");
+    const byBeneficiary = await call("POST", `/v1/payroll/advances/${hbaId}/disburse`, SELF_ACTOR, tenant, ADMIN, { recoveryStartPeriod: "2026-09" });
+    expect(byBeneficiary.status).toBe(403);
+    expect((await call("GET", `/v1/payroll/advances/${hbaId}`, CHECKER_B, tenant, ADMIN)).body.status).toBe("sanctioned");
+    const ok = await call("POST", `/v1/payroll/advances/${hbaId}/disburse`, DISBURSER_C, tenant, ADMIN, { recoveryStartPeriod: "2026-09" });
     expect(ok.status).toBe(202);
     const got = await call("GET", `/v1/payroll/advances/${hbaId}`, CHECKER_B, tenant, ADMIN);
     expect(got.body).toMatchObject({ status: "disbursed", principalOutstandingMinor: 18_000_000, recoveryStartPeriod: "2026-09" });
@@ -193,7 +201,7 @@ describe("government advances: HBA through payroll recovery", () => {
     expect(a.status).toBe(202);
     pcId = a.body.id;
     expect((await call("POST", `/v1/payroll/advances/${pcId}/sanction`, CHECKER_B, tenant, ADMIN, { remarks: "Approved against quotation" })).status).toBe(202);
-    expect((await call("POST", `/v1/payroll/advances/${pcId}/disburse`, CHECKER_B, tenant, ADMIN, { recoveryStartPeriod: "2026-09" })).status).toBe(202);
+    expect((await call("POST", `/v1/payroll/advances/${pcId}/disburse`, DISBURSER_C, tenant, ADMIN, { recoveryStartPeriod: "2026-09" })).status).toBe(202);
     expect((await call("GET", `/v1/payroll/advances/${pcId}`, CHECKER_B, tenant, ADMIN)).body.status).toBe("disbursed");
   });
 
@@ -300,9 +308,15 @@ describe("employee claims: LTC and CEA by pay level", () => {
     expect(got).toMatchObject({ status: "submitted", claimType: "ltc", payLevel: 10, claimedMinor: 4_000_000, entitlementMinor: 3_300_000, blockYear: "2026-29" });
     expect(got.claimNo).toMatch(/^CLM-\d{4}-000001$/);
 
+    // verification is independent too: neither the submitting officer nor the claimant may verify
+    const selfVerify = await call("POST", `/v1/payroll/claims/${ltcId}/verify`, OFFICER_A, tenant, OFFICER, { note: "I filed it" });
+    expect(selfVerify.status).toBe(403);
+    expect(selfVerify.body.code).toBe("SELF_VERIFY_FORBIDDEN");
+    expect((await call("POST", `/v1/payroll/claims/${ltcId}/verify`, SELF_ACTOR, tenant, OFFICER, { note: "my own claim" })).status).toBe(403);
+    expect((await call("GET", `/v1/payroll/claims/${ltcId}`, OFFICER_A, tenant, OFFICER)).body.status).toBe("submitted");
     // sanction before verification is a conflict, not a silent no-op
     expect((await call("POST", `/v1/payroll/claims/${ltcId}/sanction`, CHECKER_B, tenant, ADMIN, { remarks: "early" })).status).toBe(409);
-    expect((await call("POST", `/v1/payroll/claims/${ltcId}/verify`, OFFICER_A, tenant, OFFICER, { note: "Tickets and boarding passes checked" })).status).toBe(202);
+    expect((await call("POST", `/v1/payroll/claims/${ltcId}/verify`, CHECKER_B, tenant, ADMIN, { note: "Tickets and boarding passes checked" })).status).toBe(202);
     expect((await call("GET", `/v1/payroll/claims/${ltcId}`, OFFICER_A, tenant, OFFICER)).body.status).toBe("verified");
 
     const byFiler = await call("POST", `/v1/payroll/claims/${ltcId}/sanction`, OFFICER_A, tenant, OFFICER, { remarks: "self" });
@@ -349,8 +363,8 @@ describe("employee claims: LTC and CEA by pay level", () => {
     expect(sub.status).toBe(202);
     ceaId = sub.body.id;
     const got = (await call("GET", `/v1/payroll/claims/${ceaId}`, OFFICER_A, tenant, OFFICER)).body;
-    expect(got).toMatchObject({ claimType: "cea", claimedMinor: 3_200_000, entitlementMinor: 2_700_000, academicYear: "2026-27", childRef: "Ananya Verma", payLevel: 10 });
-    expect((await call("POST", `/v1/payroll/claims/${ceaId}/verify`, OFFICER_A, tenant, OFFICER, { note: "Fee receipts from Kendriya Vidyalaya verified" })).status).toBe(202);
+    expect(got).toMatchObject({ claimType: "cea", claimedMinor: 3_200_000, entitlementMinor: 2_700_000, academicYear: "2026-27", childRef: "ananya verma", payLevel: 10 });
+    expect((await call("POST", `/v1/payroll/claims/${ceaId}/verify`, CHECKER_B, tenant, ADMIN, { note: "Fee receipts from Kendriya Vidyalaya verified" })).status).toBe(202);
     expect((await call("POST", `/v1/payroll/claims/${ceaId}/sanction`, OFFICER_A, tenant, OFFICER, { remarks: "self" })).status).toBe(403);
     expect((await call("POST", `/v1/payroll/claims/${ceaId}/sanction`, CHECKER_B, tenant, ADMIN, { remarks: "CEA 2026-27 sanctioned at the annual cap" })).status).toBe(202);
     expect((await call("POST", `/v1/payroll/claims/${ceaId}/record-payment`, CHECKER_B, tenant, ADMIN, { period: "2026-12" })).status).toBe(202);
@@ -362,6 +376,11 @@ describe("employee claims: LTC and CEA by pay level", () => {
     const dup = await call("POST", "/v1/payroll/claims", OFFICER_A, tenant, OFFICER, body("Ananya Verma"));
     expect(dup.status).toBe(422);
     expect(dup.body.message).toContain("CEA_DUPLICATE");
+    // the same child typed differently is still the same child (case / spacing must not dodge the guard)
+    const dup2 = await call("POST", "/v1/payroll/claims", OFFICER_A, tenant, OFFICER, body("  ANANYA    verma "));
+    expect(dup2.status).toBe(422);
+    expect(dup2.body.message).toContain("CEA_DUPLICATE");
+    expect((await call("POST", "/v1/payroll/claims", OFFICER_A, tenant, OFFICER, { ...body("Kabir Verma"), details: { childRef: "Kabir Verma", academicYear: "2026-28", tuitionFeesMinor: 100_000, hostelExpenseMinor: 0 } })).status).toBe(400);
     expect((await call("POST", "/v1/payroll/claims", OFFICER_A, tenant, OFFICER, body("Kabir Verma"))).status).toBe(202);
     const third = await call("POST", "/v1/payroll/claims", OFFICER_A, tenant, OFFICER, body("Third Child"));
     expect(third.status).toBe(422);
@@ -376,10 +395,20 @@ describe("employee claims: LTC and CEA by pay level", () => {
     expect((await call("PUT", "/v1/payroll/claim-rules/CEA_PER_CHILD_ANNUAL", OFFICER_A, tenant, OFFICER, { rows: [{ payLevelFrom: 1, payLevelTo: 18, value: 1, textValue: null }], changeReason: "not allowed for an officer" })).status).toBe(403);
     const r = await call("POST", "/v1/payroll/claims/entitlement-preview", OFFICER_A, tenant, OFFICER,
       { employeeId: emp, claimType: "cea", details: { childRef: "Diya Verma", academicYear: "2027-28", tuitionFeesMinor: 3_200_000, hostelExpenseMinor: 0 } });
-    expect(r.body).toMatchObject({ entitlementMinor: 3_000_000, provisional: false });
+    // CEA also consults CEA_HOSTEL_PER_CHILD_ANNUAL and CEA_MAX_CHILDREN, still unratified defaults, so the claim stays provisional
+    expect(r.body).toMatchObject({ entitlementMinor: 3_000_000, provisional: true });
     const rules = (await call("GET", "/v1/payroll/claim-rules", OFFICER_A, tenant, OFFICER)).body.rules as Array<Record<string, any>>;
     expect(rules.find((x) => x.ruleCode === "CEA_PER_CHILD_ANNUAL")).toMatchObject({ value: 3_000_000, provisional: false });
     expect(rules.find((x) => x.ruleCode === "TADA_DAILY_ALLOWANCE")!.provisional).toBe(true);
+    // provisional follows the rules a claim actually used: an LTC claim does not touch the CEA override, so it is still provisional
+    const ltc = await call("POST", "/v1/payroll/claims/entitlement-preview", OFFICER_A, tenant, OFFICER, ltcBody({ journeyDate: "2030-01-05" }));
+    expect(ltc.body.provisional).toBe(true);
+    // a partial override (levels 1-5 only) would leave levels 6-18 uncomputable: it is refused at the route
+    const partial = await call("PUT", "/v1/payroll/claim-rules/CEA_PER_CHILD_ANNUAL", CHECKER_B, tenant, ADMIN, {
+      rows: [{ payLevelFrom: 1, payLevelTo: 5, value: 3_000_000, textValue: null }], changeReason: "Partial override must be rejected",
+    });
+    expect(partial.status).toBe(400);
+    expect(JSON.stringify(partial.body)).toContain("pay levels 1-18");
   });
 
   it("the payroll run for the payment period pays both sanctioned claims as reimbursement earnings, exactly once", async () => {
@@ -402,4 +431,61 @@ describe("employee claims: LTC and CEA by pay level", () => {
       SELECT status FROM payroll.payroll_reimbursements WHERE tenant_id = ${tenant}::uuid AND paid_in_run_id = ${runId}::uuid`)));
     expect(consumed).toEqual([{ status: "paid" }, { status: "paid" }]);
   }, 60_000);
+});
+
+describe("foreclosure vs a payroll run, and unwinding a run after foreclosure", () => {
+  const tenant = randomUUID();
+  const emp = randomUUID();
+  let advId = "";
+  const runId = randomUUID();
+
+  beforeAll(async () => {
+    H.feed.set(tenant, [employee(emp, "MP-EST-0210", "Suresh Kulkarni", "5200000", 9)]);
+    const a = await call("POST", "/v1/payroll/advances", OFFICER_A, tenant, OFFICER, { employeeId: emp, typeCode: "computer", requestedMinor: 1_000_000, principalInstalments: 4, purpose: "Desktop for the estate section" });
+    advId = a.body.id;
+    await call("POST", `/v1/payroll/advances/${advId}/sanction`, CHECKER_B, tenant, ADMIN, { remarks: "Approved against GeM quotation" });
+    await call("POST", `/v1/payroll/advances/${advId}/disburse`, DISBURSER_C, tenant, ADMIN, { recoveryStartPeriod: "2026-09" });
+  });
+
+  it("foreclose waits for an in-flight run and quotes AFTER it: principal is never over-recovered", async () => {
+    let locked!: () => void;
+    const lockedP = new Promise<void>((r) => { locked = r; });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    // A payroll run that has locked the schedule rows and posted a PARTIAL instalment (Rs 1,000 of Rs 2,500) but not committed.
+    const run = read(tenant, async (tx) => {
+      const due = await collectDueRecoveries(tx as never, tenant, emp, "2026-09");
+      expect(due).toHaveLength(1);
+      await tx.execute(sql`
+        INSERT INTO loans.advance_recovery_postings (id, tenant_id, advance_id, schedule_id, run_id, kind, amount_minor, period, source, created_by)
+        VALUES (${randomUUID()}::uuid, ${tenant}::uuid, ${advId}::uuid, ${due[0]!.scheduleId}::uuid, ${runId}::uuid, 'principal', 100000, '2026-09', 'payroll', ${OFFICER_A}::uuid)`);
+      locked();
+      await gate;
+      await recomputeAdvance(tx as never, tenant, advId);
+    });
+    await lockedP;
+    const res = await app.inject({ method: "POST", url: `/v1/payroll/advances/${advId}/foreclose`, headers: auth(CHECKER_B, tenant, ADMIN),
+      payload: { mode: "lump_sum", receiptRef: "CHLN/BPL/2026/0144", period: "2026-09", reason: "Employee repaying the balance by challan" } });
+    expect(res.statusCode).toBe(202);
+    const foreclosing = drain();
+    await new Promise((r) => setTimeout(r, 700)); // the foreclose handler is parked on the run's schedule lock
+    release();
+    await run;
+    await foreclosing;
+    const sums = (await read(tenant, async (tx) => rowsOf(await tx.execute(sql`
+      SELECT COALESCE(SUM(amount_minor) FILTER (WHERE kind = 'principal'), 0)::text AS principal FROM loans.advance_recovery_postings WHERE advance_id = ${advId}::uuid`))))[0]!;
+    expect(sums.principal).toBe("1000000"); // exactly the sanctioned amount, never more
+    expect((await call("GET", `/v1/payroll/advances/${advId}`, CHECKER_B, tenant, ADMIN)).body).toMatchObject({ status: "closed", closureReason: "foreclosed", principalOutstandingMinor: 0 });
+  }, 60_000);
+
+  it("unwinding the run after the foreclosure re-queues the restored amount instead of stranding the advance", async () => {
+    await read(tenant, (tx) => unwindRunRecoveries(tx as never, tenant, runId) as Promise<unknown>);
+    const adv = (await call("GET", `/v1/payroll/advances/${advId}`, CHECKER_B, tenant, ADMIN)).body;
+    expect(adv).toMatchObject({ status: "disbursed", principalOutstandingMinor: 100_000 });
+    const due = (await call("GET", "/v1/payroll/advances/recoveries?period=2026-09", OFFICER_A, tenant, OFFICER)).body.recoveries as Array<Record<string, any>>;
+    expect(due.filter((d) => d.advanceId === advId).map((d) => d.remainingMinor)).toEqual([100_000]);
+    // idempotent: a second unwind changes nothing
+    await read(tenant, (tx) => unwindRunRecoveries(tx as never, tenant, runId) as Promise<unknown>);
+    expect(((await call("GET", "/v1/payroll/advances/recoveries?period=2026-09", OFFICER_A, tenant, OFFICER)).body.recoveries as unknown[])).toHaveLength(1);
+  });
 });

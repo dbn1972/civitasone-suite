@@ -127,13 +127,45 @@ CREATE TABLE IF NOT EXISTS loans.advance_type_overrides (
     AND (max_basic_multiple IS NULL OR max_basic_multiple > 0))
 );
 
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['advances','advance_schedule','advance_recovery_postings','advance_number_counters','advance_type_overrides'] LOOP
-    EXECUTE format('ALTER TABLE loans.%I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE loans.%I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('DROP POLICY IF EXISTS tenant_isolation_policy ON loans.%I', t);
-    EXECUTE format('CREATE POLICY tenant_isolation_policy ON loans.%I USING (tenant_id = payroll.current_tenant_id()) WITH CHECK (tenant_id = payroll.current_tenant_id())', t);
-  END LOOP;
+ALTER TABLE loans.advances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loans.advances FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON loans.advances;
+CREATE POLICY tenant_isolation_policy ON loans.advances
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE loans.advance_schedule ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loans.advance_schedule FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON loans.advance_schedule;
+CREATE POLICY tenant_isolation_policy ON loans.advance_schedule
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE loans.advance_recovery_postings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loans.advance_recovery_postings FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON loans.advance_recovery_postings;
+CREATE POLICY tenant_isolation_policy ON loans.advance_recovery_postings
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE loans.advance_number_counters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loans.advance_number_counters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON loans.advance_number_counters;
+CREATE POLICY tenant_isolation_policy ON loans.advance_number_counters
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+ALTER TABLE loans.advance_type_overrides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE loans.advance_type_overrides FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_policy ON loans.advance_type_overrides;
+CREATE POLICY tenant_isolation_policy ON loans.advance_type_overrides
+  USING (tenant_id = payroll.current_tenant_id())
+  WITH CHECK (tenant_id = payroll.current_tenant_id());
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'payroll_svc') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON
+      loans.advances, loans.advance_schedule, loans.advance_recovery_postings,
+      loans.advance_number_counters, loans.advance_type_overrides TO payroll_svc;
+  END IF;
 END $$;

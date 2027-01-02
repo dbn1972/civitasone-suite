@@ -108,6 +108,7 @@ export interface ScheduleRow {
 export function buildSchedule(p: {
   principalMinor: bigint; rateBps: number; principalInstalments: number; interestInstalments: number; firstPeriod: string;
 }): ScheduleRow[] {
+  if (p.rateBps > 0 && p.interestInstalments < 1) throw new RangeError("an interest-bearing advance needs at least one interest instalment");
   const n = BigInt(p.principalInstalments);
   if (p.principalInstalments < 1 || p.principalMinor < n) {
     throw new RangeError("principal must be at least one paisa per instalment");
@@ -153,6 +154,21 @@ export function foreclosureQuote(a: {
  * sanction it. `actorEmployeeId` is the caller's own hrms employee id (null when the caller is not an
  * employee, e.g. a payroll officer with no employee record).
  */
+/**
+ * Segregation of duties on disbursal: neither the officer who filed the advance, nor the officer who sanctioned it,
+ * nor the employee it is for, may release the money.
+ */
+export function decideDisburse(
+  adv: { appliedBy: string; sanctionedBy: string | null; employeeId: string },
+  actorId: string,
+  actorEmployeeId: string | null,
+): { allowed: true } | { allowed: false; code: "SELF_DISBURSE_FORBIDDEN"; message: string } {
+  if (adv.appliedBy === actorId || adv.sanctionedBy === actorId || (actorEmployeeId !== null && actorEmployeeId === adv.employeeId)) {
+    return { allowed: false, code: "SELF_DISBURSE_FORBIDDEN", message: "an advance must be disbursed by an officer other than the filer, the sanctioner and the beneficiary" };
+  }
+  return { allowed: true };
+}
+
 export function decideSanction(
   adv: { status: string; appliedBy: string; employeeId: string },
   actorId: string,

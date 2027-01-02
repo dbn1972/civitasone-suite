@@ -73,12 +73,29 @@ export async function applyRecoveries(
 
 export interface UnwoundAdvanceRecovery { advanceId: string; amountMinor: string }
 
-/** Delete the run's postings and re-derive the touched advances (a closed one re-opens). Idempotent. */
+/**
+ * Delete the run's postings and re-derive the touched advances (a closed one re-opens). Idempotent.
+ * If the advance was foreclosed after this run, the run's schedule row no longer collects (it is 'foreclosed'),
+ * so the restored amount is re-queued as an immediate row; otherwise the advance would re-open with an
+ * outstanding balance and nothing left to recover it.
+ */
 export async function unwindRunRecoveries(ex: Ex, tenantId: string, runId: string): Promise<UnwoundAdvanceRecovery[]> {
+  const stranded = rowsOf<{ advanceId: string; kind: string; amount: string; period: string }>(await ex.execute(sql`
+    SELECT p.advance_id::text AS "advanceId", p.kind, SUM(p.amount_minor)::text AS amount, MIN(p.period) AS period
+      FROM loans.advance_recovery_postings p
+      JOIN loans.advance_schedule s ON s.id = p.schedule_id
+     WHERE p.tenant_id = ${tenantId}::uuid AND p.run_id = ${runId}::uuid AND s.status = 'foreclosed'
+     GROUP BY p.advance_id, p.kind`));
   const deleted = rowsOf<{ advanceId: string; amount: string }>(await ex.execute(sql`
     DELETE FROM loans.advance_recovery_postings
      WHERE tenant_id = ${tenantId}::uuid AND run_id = ${runId}::uuid
     RETURNING advance_id::text AS "advanceId", amount_minor::text AS amount`));
+  for (const s of stranded) {
+    const seq = rowsOf<{ m: number }>(await ex.execute(sql`SELECT COALESCE(MAX(seq), 0)::int AS m FROM loans.advance_schedule WHERE advance_id = ${s.advanceId}::uuid`))[0]!.m;
+    await ex.execute(sql`
+      INSERT INTO loans.advance_schedule (tenant_id, advance_id, seq, kind, due_period, amount_minor, immediate)
+      VALUES (${tenantId}::uuid, ${s.advanceId}::uuid, ${seq + 1}, ${s.kind}, ${s.period}, ${s.amount}::bigint, true)`);
+  }
   const totals = new Map<string, bigint>();
   for (const d of deleted) totals.set(d.advanceId, (totals.get(d.advanceId) ?? 0n) + BigInt(d.amount));
   for (const id of totals.keys()) await recomputeAdvance(ex, tenantId, id);

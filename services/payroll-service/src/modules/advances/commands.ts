@@ -6,7 +6,7 @@ import { scopedRead } from "../../shared/db.js";
 import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
 import * as repo from "./repo.js";
-import { checkAdvanceEligibility, decideSanction, maxEligibleMinor } from "./policy.js";
+import { checkAdvanceEligibility, decideDisburse, decideSanction, maxEligibleMinor } from "./policy.js";
 import type { ApplyAdvanceBody, DisburseAdvanceBody, ForecloseAdvanceBody, RejectAdvanceBody, SanctionAdvanceBody, SetAdvanceTypeBody } from "./validators.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -78,6 +78,9 @@ export async function sanctionAdvance(
   if ((body.principalInstalments ?? adv.principalInstalments) > rule.maxPrincipalInstalments) {
     throw new HttpError(422, "TOO_MANY_INSTALMENTS", `at most ${rule.maxPrincipalInstalments} principal instalments for ${rule.name}`);
   }
+  if (rule.interestRateBps > 0 && Math.min(body.interestInstalments ?? rule.maxInterestInstalments, rule.maxInterestInstalments) < 1) {
+    throw new HttpError(422, "INTEREST_INSTALMENTS_REQUIRED", `${rule.name} bears interest, so at least one interest instalment is required`);
+  }
   await publish(ctx, COMMANDS.advanceSanction, randomUUID(), { tenantId: ctx.tenantId, id, ...body, actorEmployeeId });
   return accepted(ctx, id);
 }
@@ -90,15 +93,16 @@ export async function rejectAdvance(ctx: RequestContext, id: string, body: Rejec
   return accepted(ctx, id);
 }
 
-export async function disburseAdvance(ctx: RequestContext, id: string, body: DisburseAdvanceBody): Promise<Accepted> {
+export async function disburseAdvance(ctx: RequestContext, id: string, body: DisburseAdvanceBody, actorEmployeeId: string | null): Promise<Accepted> {
   const adv = await scopedRead((tx) => repo.getAdvance(tx, ctx.tenantId, id));
   if (!adv) throw new HttpError(404, "NOT_FOUND", "advance not found");
   if (adv.status !== "sanctioned") throw new HttpError(409, "ADVANCE_NOT_DISBURSABLE", `advance in status '${adv.status}' cannot be disbursed`);
-  if (adv.appliedBy === ctx.actorId) {
-    await deniedAudit(ctx, "disburse", id, adv.employeeId, "SELF_DISBURSE_FORBIDDEN");
-    throw new HttpError(403, "SELF_DISBURSE_FORBIDDEN", "an advance must be disbursed by a different officer than the one who filed it");
+  const decision = decideDisburse(adv, ctx.actorId, actorEmployeeId);
+  if (!decision.allowed) {
+    await deniedAudit(ctx, "disburse", id, adv.employeeId, decision.code);
+    throw new HttpError(403, decision.code, decision.message);
   }
-  await publish(ctx, COMMANDS.advanceDisburse, randomUUID(), { tenantId: ctx.tenantId, id, ...body });
+  await publish(ctx, COMMANDS.advanceDisburse, randomUUID(), { tenantId: ctx.tenantId, id, ...body, actorEmployeeId });
   return accepted(ctx, id);
 }
 

@@ -17,7 +17,7 @@ import { currentPeriodIst } from "../advances/policy.js";
 import * as repo from "./repo.js";
 import { effectiveRules } from "./entitlement-rules.js";
 import {
-  computeEntitlement, decideClaimSanction, ltcBlockYear, ltcTaxExemption, REIMBURSEMENT_CATEGORY, type ClaimDetails, type ClaimType, type LtcDetails,
+  claimProvisional, computeEntitlement, decideClaimSanction, decideClaimVerify, ltcBlockYear, normChildRef, ltcTaxExemption, REIMBURSEMENT_CATEGORY, type ClaimDetails, type ClaimType, type LtcDetails,
 } from "./entitlement.js";
 import type { RecordPaymentBody, RejectClaimBody, SanctionClaimBody, SetRuleBody, VerifyClaimBody } from "./validators.js";
 
@@ -47,12 +47,12 @@ export function registerClaimConsumers(queue: Queue): void {
       const blockYear = p.claimType === "ltc" ? ltcBlockYear((p.details as LtcDetails).journeyDate) : null;
       const cea = p.claimType === "cea" ? (p.details as { academicYear: string; childRef: string }) : null;
       const prior = await repo.priorUsage(ex(tx), p.tenantId, p.employeeId, {
-        blockYear, academicYear: cea?.academicYear ?? null, childRef: cea?.childRef ?? null, excludeId: null,
+        blockYear, academicYear: cea?.academicYear ?? null, childRef: cea ? normChildRef(cea.childRef) : null, excludeId: null,
       });
       const r = computeEntitlement(p.claimType, p.payLevel, p.details, effectiveRules(overrides), prior);
       if (r.issues.length > 0) throw new NonRetryableError(`CLAIM_NOT_ADMISSIBLE: ${r.issues.map((i) => i.code).join(",")} (claim ${p.id})`);
       const claimNo = await repo.allocateClaimNo(ex(tx), p.tenantId);
-      const breakdown = JSON.stringify({ lines: r.lines, entitledClass: r.entitledClass, provisional: overrides.length === 0 });
+      const breakdown = JSON.stringify({ lines: r.lines, entitledClass: r.entitledClass, provisional: claimProvisional(p.claimType, p.details, overrides) });
       try {
         await tx.execute(sql`
           INSERT INTO claims.claims (id, tenant_id, claim_no, employee_id, claim_type, status, pay_level, details, claimed_minor,
@@ -73,14 +73,18 @@ export function registerClaimConsumers(queue: Queue): void {
   });
 
   queue.subscribe(COMMANDS.claimVerify, async (msg) => {
-    const p = msg.payload as { id: string } & VerifyClaimBody;
+    const p = msg.payload as { id: string; actorEmployeeId?: string | null } & VerifyClaimBody;
     await db.transaction(async (tx) => {
       if (!(await markProcessed(tx, msg.messageId))) return;
-      const done = Array.from(await tx.execute(sql`
+      const claim = await repo.getClaim(ex(tx), msg.tenantId, p.id, true);
+      if (!claim) throw new NonRetryableError(`claim ${p.id} not found`);
+      const decision = decideClaimVerify(claim, msg.actorId, p.actorEmployeeId ?? null);
+      if (!decision.allowed) { await audit(tx, msg, "verify_refused", "claim", p.id, { code: decision.code }); return; }
+      await tx.execute(sql`
         UPDATE claims.claims SET status = 'verified', verified_by = ${msg.actorId}::uuid, verified_at = now(), verification_note = ${p.note ?? null},
                updated_at = now(), version = version + 1
-         WHERE id = ${p.id}::uuid AND tenant_id = ${msg.tenantId}::uuid AND status = 'submitted' RETURNING id`) as Iterable<unknown>);
-      await audit(tx, msg, done.length === 0 ? "verify_refused" : "verify", "claim", p.id, p.note ? { note: p.note } : undefined);
+         WHERE id = ${p.id}::uuid AND tenant_id = ${msg.tenantId}::uuid AND status = 'submitted'`);
+      await audit(tx, msg, "verify", "claim", p.id, p.note ? { note: p.note } : undefined);
     });
   });
 

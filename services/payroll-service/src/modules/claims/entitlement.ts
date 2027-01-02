@@ -4,7 +4,7 @@
  * re-check run the same arithmetic. Money is bigint paise; nothing is ever rounded (all rules are integer paise).
  */
 import { computeLtcExemption } from "../tax/ltc-exemption.js";
-import { findRule, type EntitlementRule, type RuleCode } from "./entitlement-rules.js";
+import { findRule, rulesProvisional, type EntitlementRule, type RuleCode } from "./entitlement-rules.js";
 
 export type ClaimType = "ltc" | "medical" | "cea" | "tada";
 
@@ -37,6 +37,23 @@ export interface EntitlementResult {
   /** Informational: the medical ward entitlement / LTC class of travel for the pay level. */
   entitledClass: string | null;
 }
+
+/** Case/whitespace-insensitive identity of a child, so "Aarav" and " aarav " are the same CEA beneficiary. */
+export const normChildRef = (s: string): string => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+/** The entitlement rules a claim actually consulted: its provisional flag depends on these alone, not on unrelated overrides. */
+export function claimRuleCodes(type: ClaimType, details: unknown): RuleCode[] {
+  if (type === "ltc") {
+    const hometown = (details as { journeyType?: string }).journeyType === "hometown";
+    return [hometown ? "LTC_FARE_CAP_HOMETOWN" : "LTC_FARE_CAP_ALL_INDIA", "LTC_MAX_TRAVELLERS", "LTC_CLASS",
+      hometown ? "LTC_BLOCK_LIMIT_HOMETOWN" : "LTC_BLOCK_LIMIT_ALL_INDIA"];
+  }
+  if (type === "medical") return ["MEDICAL_WARD", "MEDICAL_PER_CLAIM_CAP"];
+  if (type === "cea") return ["CEA_PER_CHILD_ANNUAL", "CEA_HOSTEL_PER_CHILD_ANNUAL", "CEA_MAX_CHILDREN"];
+  return ["TADA_DAILY_ALLOWANCE", "TADA_LODGING_CAP_PER_NIGHT"];
+}
+export const claimProvisional = (type: ClaimType, details: unknown, overrides: readonly EntitlementRule[]): boolean =>
+  rulesProvisional(overrides, claimRuleCodes(type, details));
 
 /** 4-year LTC blocks: 2022-25, 2026-29, ... from the journey date's calendar year. */
 export function ltcBlockYear(journeyDate: string): string {
@@ -102,7 +119,7 @@ export function computeEntitlement(
   if (type === "cea") {
     const d = details as CeaDetails;
     academicYear = d.academicYear;
-    childRef = d.childRef;
+    childRef = normChildRef(d.childRef);
     const perChild = val(need(rules, "CEA_PER_CHILD_ANNUAL", payLevel));
     const hostelCap = val(need(rules, "CEA_HOSTEL_PER_CHILD_ANNUAL", payLevel));
     const maxChildren = Number(val(need(rules, "CEA_MAX_CHILDREN", payLevel)));
@@ -119,6 +136,7 @@ export function computeEntitlement(
   const d = details as TadaDetails;
   const days = inclusiveDays(d.tourFrom, d.tourTo);
   if (days < 1) issues.push({ code: "TOUR_DATES_INVALID", message: "the tour end date is before its start date" });
+  if (days >= 1 && d.nights > days) issues.push({ code: "NIGHTS_EXCEED_DAYS", message: `${d.nights} nights cannot exceed the ${days} days of the tour` });
   const safeDays = BigInt(Math.max(days, 0));
   const da = val(need(rules, "TADA_DAILY_ALLOWANCE", payLevel));
   const lodgeCap = val(need(rules, "TADA_LODGING_CAP_PER_NIGHT", payLevel));
@@ -138,6 +156,23 @@ function finish(
   childRef: string | null, issues: EntitlementResult["issues"], entitledClass: string | null,
 ): EntitlementResult {
   return { claimedMinor: claimed, entitlementMinor: entitlement, lines, blockYear, academicYear, childRef, issues, entitledClass };
+}
+
+/**
+ * Independent verification: the officer who SUBMITTED the claim, and the employee it is FOR, may not verify it.
+ */
+export function decideClaimVerify(
+  claim: { status: string; submittedBy: string; employeeId: string },
+  actorId: string,
+  actorEmployeeId: string | null,
+): { allowed: true } | { allowed: false; status: 403 | 409; code: "SELF_VERIFY_FORBIDDEN" | "CLAIM_NOT_SUBMITTED"; message: string } {
+  if (claim.submittedBy === actorId || (actorEmployeeId !== null && actorEmployeeId === claim.employeeId)) {
+    return { allowed: false, status: 403, code: "SELF_VERIFY_FORBIDDEN", message: "a claim must be verified by someone other than the officer who submitted it or the claimant" };
+  }
+  if (claim.status !== "submitted") {
+    return { allowed: false, status: 409, code: "CLAIM_NOT_SUBMITTED", message: `claim in status '${claim.status}' cannot be verified` };
+  }
+  return { allowed: true };
 }
 
 /**

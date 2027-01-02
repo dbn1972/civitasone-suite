@@ -18,7 +18,7 @@ export const sanctionAdvanceBody = z.object({
   /** Defaults to the requested amount; may be lower, never higher. */
   sanctionedMinor: z.number().int().positive().max(MAX_MONEY_MINOR).optional(),
   principalInstalments: z.number().int().positive().max(360).optional(),
-  interestInstalments: z.number().int().min(0).max(120).optional(),
+  interestInstalments: z.number().int().min(1).max(120).optional(),
   remarks: z.string().trim().min(1).max(500),
 }).strict();
 export type SanctionAdvanceBody = z.infer<typeof sanctionAdvanceBody>;
@@ -61,5 +61,8 @@ export const setAdvanceTypeBody = z.object({
   changeReason: z.string().trim().min(10).max(500),
 }).strict().refine((b) => b.interestRateBps > 0 || b.maxInterestInstalments === 0, {
   message: "an interest-free type cannot have interest instalments", path: ["maxInterestInstalments"],
+}).refine((b) => b.interestRateBps === 0 || b.maxInterestInstalments >= 1, {
+  // Otherwise the schedule would carry no interest rows and the interest would be silently forgiven.
+  message: "an interest-bearing type needs at least one interest instalment", path: ["maxInterestInstalments"],
 });
 export type SetAdvanceTypeBody = z.infer<typeof setAdvanceTypeBody>;

@@ -7,7 +7,7 @@ import { HttpError } from "../../shared/context.js";
 import { COMMANDS } from "../../topics.js";
 import * as repo from "./repo.js";
 import { effectiveRules } from "./entitlement-rules.js";
-import { computeEntitlement, decideClaimSanction, type ClaimDetails, type EntitlementResult } from "./entitlement.js";
+import { claimProvisional, computeEntitlement, decideClaimSanction, decideClaimVerify, normChildRef, type ClaimDetails, type EntitlementResult } from "./entitlement.js";
 import type { RecordPaymentBody, RejectClaimBody, SanctionClaimBody, SetRuleBody, SubmitClaimBody, VerifyClaimBody } from "./validators.js";
 
 const AUDIT_TOPIC = "audit.event.record";
@@ -27,10 +27,10 @@ export async function previewClaim(ctx: RequestContext, body: SubmitClaimBody, p
     const partial = body.claimType === "ltc" ? (await import("./entitlement.js")).ltcBlockYear(body.details.journeyDate) : null;
     const prior = await repo.priorUsage(tx, ctx.tenantId, body.employeeId, {
       blockYear: partial, academicYear: body.claimType === "cea" ? body.details.academicYear : null,
-      childRef: body.claimType === "cea" ? body.details.childRef : null, excludeId: null,
+      childRef: body.claimType === "cea" ? normChildRef(body.details.childRef) : null, excludeId: null,
     });
     const result = computeEntitlement(body.claimType, payLevel, body.details as ClaimDetails, effectiveRules(overrides), prior);
-    return { result, provisional: overrides.length === 0 };
+    return { result, provisional: claimProvisional(body.claimType, body.details, overrides) };
   });
 }
 
@@ -42,11 +42,19 @@ export async function submitClaim(ctx: RequestContext, body: SubmitClaimBody, pa
   return accepted(ctx, id);
 }
 
-export async function verifyClaim(ctx: RequestContext, id: string, body: VerifyClaimBody): Promise<Accepted> {
+export async function verifyClaim(ctx: RequestContext, id: string, body: VerifyClaimBody, actorEmployeeId: string | null): Promise<Accepted> {
   const claim = await scopedRead((tx) => repo.getClaim(tx, ctx.tenantId, id));
   if (!claim) throw new HttpError(404, "NOT_FOUND", "claim not found");
-  if (claim.status !== "submitted") throw new HttpError(409, "CLAIM_NOT_SUBMITTED", `claim in status '${claim.status}' cannot be verified`);
-  await publish(ctx, COMMANDS.claimVerify, randomUUID(), { tenantId: ctx.tenantId, id, ...body });
+  const decision = decideClaimVerify(claim, ctx.actorId, actorEmployeeId);
+  if (!decision.allowed) {
+    if (decision.code === "SELF_VERIFY_FORBIDDEN") {
+      await publish(ctx, AUDIT_TOPIC, randomUUID(), {
+        service: "payroll", action: "verify", resourceType: "claim", resourceId: id, outcome: "denied", denialCode: decision.code, employeeId: claim.employeeId,
+      });
+    }
+    throw new HttpError(decision.status, decision.code, decision.message);
+  }
+  await publish(ctx, COMMANDS.claimVerify, randomUUID(), { tenantId: ctx.tenantId, id, ...body, actorEmployeeId });
   return accepted(ctx, id);
 }
 

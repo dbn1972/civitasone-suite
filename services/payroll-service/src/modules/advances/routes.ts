@@ -187,7 +187,8 @@ export async function advanceRoutes(app: FastifyInstance): Promise<void> {
     const ctx = resolveContext(req);
     requireRole(ctx, PAYROLL_ROLES);
     const { id } = idParam.parse(req.params);
-    return sendAccepted(reply, acceptedResponseSchema, await commands.disburseAdvance(ctx, id, disburseAdvanceBody.parse(req.body ?? {})));
+    const own = await actorEmployeeIdOrNull(ctx.tenantId, ctx.actorId);
+    return sendAccepted(reply, acceptedResponseSchema, await commands.disburseAdvance(ctx, id, disburseAdvanceBody.parse(req.body ?? {}), own));
   });
 
   app.post("/v1/payroll/advances/:id/foreclose", async (req, reply) => {
