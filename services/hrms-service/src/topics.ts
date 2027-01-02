@@ -155,6 +155,12 @@ export const COMMANDS = {
   pensionInitiate:      "hrms.pension.initiate",
   pensionApprove:       "hrms.pension.approve",
   pensionCalculate:     "hrms.pension.calculate",
+  // Pension case workflow (modules/pension/case-*.ts, consumer.ts): maker proposes, a different officer decides.
+  pensionCaseProposeSanction:  "hrms.pension_case.propose_sanction",
+  pensionCaseRevisionPropose:  "hrms.pension_case.revision_propose",
+  pensionCaseRevisionDecide:   "hrms.pension_case.revision_decide",
+  pensionCaseFamilyPropose:    "hrms.pension_case.family_propose",
+  pensionCaseFamilyDecide:     "hrms.pension_case.family_decide",
 
   // gpf
   gpfAdvance:           "hrms.gpf.advance",

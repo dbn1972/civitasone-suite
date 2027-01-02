@@ -88,6 +88,7 @@ import { onboardingRoutes } from "./modules/lifecycle/onboarding-routes.js";
 import { bgvPropertyPolicyRoutes } from "./modules/lifecycle/bgv-property-policy-routes.js";
 import { serviceBookRoutes } from "./modules/service-book/routes.js";
 import { pensionRoutes } from "./modules/pension/routes.js";
+import { pensionCaseRoutes } from "./modules/pension/case-routes.js";
 import { aparRoutes } from "./modules/apar/routes.js";
 import { seniorityRoutes } from "./modules/seniority/routes.js";
 import { gpfRoutes } from "./modules/gpf/routes.js";
@@ -342,6 +343,7 @@ export async function buildApp(opts: { logStream?: NodeJS.WritableStream } = {})
   if (nonCore("payroll_facing")) {
     await app.register(fnfRoutes);
     await app.register(pensionRoutes);
+    await app.register(pensionCaseRoutes);
     await app.register(retirementAccountsRoutes);
     await app.register(gpfRoutes);
     await app.register(npsRoutes);

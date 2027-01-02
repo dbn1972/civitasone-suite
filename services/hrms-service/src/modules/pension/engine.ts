@@ -409,8 +409,9 @@ export function computePension(input: PensionInput): PensionResult {
  * Earned-Leave (EL) encashment = (Basic+DA)/30 * min(EL_balance, 300) days.
  * Returns paise. Used by separation settlement.
  */
-export function elEncashment(lastBasicMinor: bigint, daRatePct: number, elBalanceDays: number): bigint {
+export function elEncashment(lastBasicMinor: bigint, daRatePct: number, elBalanceDays: number, capDays = 300): bigint {
   const dailyEmolument = minorToSafeNumber(lastBasicMinor) * (1 + daRatePct / 100) / 30;
-  const days = Math.min(Math.max(elBalanceDays, 0), 300);
+  // capDays: the ceiling from the tenant's effective-dated EL policy on the retirement date (default = the statutory 300).
+  const days = Math.min(Math.max(elBalanceDays, 0), Math.max(capDays, 0));
   return toPaise(dailyEmolument * days);
 }
