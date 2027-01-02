@@ -80,7 +80,7 @@ export function VersionsConsole({
             </Select>
           </Field>
           {canPropose && (
-            <Link className="btn primary" href={`/hr/leave-policies/versions/new${code ? `?leaveTypeCode=${encodeURIComponent(code)}` : ""}`}>
+            <Link className="btn primary" href={{ pathname: "/hr/leave-policies/versions/new", query: code ? { leaveTypeCode: code } : undefined }}>
               Propose a new version
             </Link>
           )}
