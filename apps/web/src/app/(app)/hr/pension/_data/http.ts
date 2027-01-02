@@ -44,7 +44,11 @@ function statusMessage(status: number | undefined): string {
   return "We could not complete that. Please try again in a moment.";
 }
 
-export function messageForFailure(status: number | undefined, code: string | undefined, verb: "load" | "save"): string {
+/** Per-call wording for a code whose meaning depends on the route (e.g. NOT_ELIGIBLE in pension vs DPC). */
+export type MessageOverrides = Record<string, string>;
+
+export function messageForFailure(status: number | undefined, code: string | undefined, verb: "load" | "save", overrides?: MessageOverrides): string {
+  if (code && overrides?.[code]) return overrides[code];
   if (code && CODE_MESSAGES[code]) return CODE_MESSAGES[code];
   if (status === undefined) {
     return verb === "load"
@@ -63,7 +67,7 @@ async function readCode(res: Response): Promise<string | undefined> {
   }
 }
 
-async function request(method: "GET" | "POST", path: string, body?: unknown, verb: "load" | "save" = "save"): Promise<unknown> {
+async function request(method: "GET" | "POST", path: string, body?: unknown, verb: "load" | "save" = "save", overrides?: MessageOverrides): Promise<unknown> {
   let res: Response;
   try {
     res = await browserFetch(path, {
@@ -73,7 +77,7 @@ async function request(method: "GET" | "POST", path: string, body?: unknown, ver
   } catch {
     throw new UserFacingError(messageForFailure(undefined, undefined, verb));
   }
-  if (!res.ok) throw new UserFacingError(messageForFailure(res.status, await readCode(res), verb));
+  if (!res.ok) throw new UserFacingError(messageForFailure(res.status, await readCode(res), verb, overrides));
   try {
     return await res.json();
   } catch {
@@ -85,8 +89,8 @@ export function hrmsGet(path: string): Promise<unknown> {
   return request("GET", path, undefined, "load");
 }
 
-export function hrmsPost(path: string, body?: unknown): Promise<unknown> {
-  return request("POST", path, body ?? {}, "save");
+export function hrmsPost(path: string, body?: unknown, overrides?: MessageOverrides): Promise<unknown> {
+  return request("POST", path, body ?? {}, "save", overrides);
 }
 
 /** The 202 receipt of a queued command. */

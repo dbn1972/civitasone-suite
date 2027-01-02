@@ -23,6 +23,20 @@ describe("messageForFailure", () => {
   });
 });
 
+describe("route-specific overrides", () => {
+  it("lets DPC reword NOT_ELIGIBLE without changing the pension wording", () => {
+    const dpc = "This officer was not screened as eligible for promotion.";
+    expect(messageForFailure(422, "NOT_ELIGIBLE", "save")).toMatch(/no pension is payable/i);
+    expect(messageForFailure(422, "NOT_ELIGIBLE", "save", { NOT_ELIGIBLE: dpc })).toBe(dpc);
+    expect(messageForFailure(422, "NOT_ELIGIBLE", "save", { NOT_ELIGIBLE: dpc })).not.toBe(messageForFailure(422, "NOT_ELIGIBLE", "save"));
+  });
+  it("hrmsPost applies the override to the thrown error", async () => {
+    browserFetchMock.mockResolvedValueOnce(res(422, { code: "NOT_ELIGIBLE" }));
+    const err = (await hrmsPost("v1/hrms/dpc/cases/x/panel", {}, { NOT_ELIGIBLE: "This officer was not screened as eligible for promotion." }).catch((e: unknown) => e)) as Error;
+    expect(err.message).toMatch(/not screened as eligible/i);
+  });
+});
+
 describe("hrmsPost / hrmsGet", () => {
   beforeEach(() => browserFetchMock.mockReset());
   it("returns the parsed 202 receipt", async () => {
