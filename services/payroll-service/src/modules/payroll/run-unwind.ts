@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { db } from "../../shared/db.js";
 import { clearRunRegister } from "./register.js";
+import { unwindRunRecoveries, type UnwoundAdvanceRecovery } from "../advances/recovery.js";
 import { deleteLedgerRowsForRunTx, type RemovedLedgerRow } from "../statutory/repo.js";
 
 type Tx = Pick<typeof db, "execute">;
@@ -17,7 +18,10 @@ export interface RunUnwind {
   counts: {
     statutoryRows: number; loanRepayments: number; loansRestored: number;
     arrearsDeleted: number; arrearsReleased: number; bonusesReleased: number; reimbursementsReleased: number;
+    advanceRecoveries: number;
   };
+  /** Government-advance recoveries the run posted: deleted, and each advance re-derived (a closed one re-opens). */
+  advanceRecoveries: UnwoundAdvanceRecovery[];
   statutoryRows: RemovedLedgerRow[];
   loanRepayments: UnwoundLoanRepayment[];
   loans: RestoredLoan[];
@@ -117,6 +121,8 @@ export async function unwindRunComputationTx(tx: Tx, run: { id: string; tenantId
     RETURNING id::text AS id, employee_id::text AS "employeeId", amount_minor::text AS "amountMinor"
   `));
 
+  const advanceRecoveries = await unwindRunRecoveries(tx as unknown as Parameters<typeof unwindRunRecoveries>[0], tenantId, runId);
+
   await clearRunRegister(tx as unknown as typeof db, tenantId, runId);
 
   return {
@@ -124,7 +130,9 @@ export async function unwindRunComputationTx(tx: Tx, run: { id: string; tenantId
       statutoryRows: statutory.rows.length, loanRepayments: loanRepayments.length, loansRestored: loans.length,
       arrearsDeleted: arrearsDeleted.length, arrearsReleased: arrearsReleased.length,
       bonusesReleased: bonusesReleased.length, reimbursementsReleased: reimbursementsReleased.length,
+      advanceRecoveries: advanceRecoveries.length,
     },
+    advanceRecoveries,
     statutoryRows: statutory.rows,
     loanRepayments, loans, arrearsDeleted, arrearsReleased, bonusesReleased, reimbursementsReleased,
   };

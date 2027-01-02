@@ -1,0 +1,60 @@
+---
+description: Kiro operating contract for CivitasOne — steering, specs, DoD, agent map
+alwaysApply: true
+---
+
+# Kiro operating contract (Cursor)
+
+Prefer workspace `.kiro/` at repo root. Fallback: parent `../.kiro/` (EC2 CivitasOne layout). `.kiro/` is **gitignored** — sync from EC2 `/home/ec2-user/CivitasOne/.kiro` (do not commit it). If `.kiro/` is missing, still follow `CLAUDE.md` + `AGENTS.md` + `.cursor/rules/*` — **do not no-op**.
+
+When docs conflict, the **strictest** of `.kiro` + `CLAUDE.md` + `AGENTS.md` + these rules wins.
+
+## Before coding (mandatory)
+
+1. Read `.kiro/steering/product.md`, `structure.md`, `quick-reference.md`, `tech.md`, and `git-workflow.md`. Then follow **`.cursor/rules/kiro-git.mdc`** for Cursor/Claude worktrees (do not copy Kiro `kiro/<topic>` paths).
+2. Consult matching `.kiro/specs/<feature>/` (`requirements.md`, `design.md`, `tasks.md`) before implementing. Spec flow: understand requirements → design against existing modules → implement tasks with tests.
+3. Honor `.kiro/hooks/` and the Cursor glob rules / `.cursor/hooks.json` equivalents.
+4. Confirm assumptions before writing code. Smallest correct change.
+
+## Definition of done
+
+- Typecheck + lint on the touched package; no new lint in changed files
+- ≥80% **line** coverage on the touched service: `pnpm --filter @civitasone/<service> exec vitest run --coverage`
+- CQRS: routes validate (zod) + enqueue + **202**; only consumers write Postgres; cache-first reads (`getOrLoad`)
+- Tenant from verified JWT (`tid`), never client `x-tenant-id`; RLS + `FORCE RLS` on new tenant tables
+- Money as `bigint` minor units (paise) + ISO 4217; audit event on every mutation
+- No `console.log` in production code; no mock data on production screens; web uses `@civitasone/ui-kit` only
+
+## Agent delegation (Kiro → Cursor `Task` `subagent_type`)
+
+| Kiro | Cursor |
+|------|--------|
+| ui-orchestrator | `planner` (then the 5-phase UI flow) |
+| frontend-builder | `generalPurpose` (implement) + `react-reviewer` |
+| ux-auditor | `generalPurpose` (UX; do not code unless asked) |
+| visual-qa | `e2e-runner` (rendered UI, not source-only) |
+| accessibility-auditor | `a11y-architect` |
+| api-designer | `typescript-reviewer` (Fastify, not FastAPI) |
+| data-architect | `database-reviewer` |
+| security-tester | `security-reviewer` |
+| performance-engineer | `performance-optimizer` |
+| devops-engineer | `generalPurpose` |
+| mobile-engineer | `flutter-reviewer` |
+| i18n-reviewer | `generalPurpose` |
+| documentation-writer | `generalPurpose` |
+| domain-business-tester | `generalPurpose` |
+| integration-tester | `e2e-runner` |
+| functional-tester | `tdd-guide` |
+| uat-coordinator | `planner` (orchestrate; do not modify code) |
+
+Also use `code-explorer` / `code-architect` / `code-reviewer` as usual. Sub-agents must **not** run `git add/commit/push/reset`.
+
+## UI orchestrator (substantial UI only)
+
+1. **Understand** — screens and journeys  
+2. **UX audit** — delegate ux-auditor; wait before coding  
+3. **Implement** — frontend-builder with audit + constraints  
+4. **Visual QA** — inspect the **rendered** app  
+5. **Iterate** — FAIL → fix → QA again (Audit → Build → QA → Fix → QA)
+
+Then verify build/tests, unrelated files unchanged, no secrets. Never push unless the user asked.

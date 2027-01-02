@@ -1,0 +1,21 @@
+---
+description: CQRS consumer/worker wiring — every COMMAND has subscribe + register
+globs: "**/consumer.ts,**/worker.ts,**/topics.ts,**/commands.ts"
+alwaysApply: false
+---
+
+# CQRS consumers (Kiro verify-consumer-wiring)
+
+Read `.kiro/hooks/verify-consumer-wiring.kiro.hook`. Writes belong **only** in the consumer/outbox layer.
+
+## Wiring checklist
+
+1. `topics.ts` — every `COMMANDS` entry.
+2. Each command has `queue.subscribe()` in a `consumer.ts`.
+3. That consumer is imported and `registerXxxConsumers` is called from `worker.ts`.
+4. If a route returns 202 for a command, a subscriber **persists** the result. Route-without-subscriber = dead path (UI success, nothing stored).
+5. First op in the DB transaction: `markProcessed(tx, msg.messageId)` — skip if already processed.
+6. Then: write → outbox (domain + **audit**) → cache invalidate. One handler = one transaction. No HTTP to other services inside the transaction.
+7. DLQ after retries. Never log PII.
+
+Consumer tests: idempotency + happy path + failure/DLQ.

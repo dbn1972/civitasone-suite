@@ -1,0 +1,32 @@
+---
+description: Cursor git/worktree discipline — never copy Kiro EC2 paths blindly
+alwaysApply: true
+---
+
+# Git discipline (Cursor)
+
+Kiro git-workflow.md is the incident history. **Cursor paths and branch names differ.** Read `.kiro/steering/git-workflow.md` for why, then apply **this** file.
+
+## Worktrees (isolated checkout per task)
+
+| Where | Worktree | Branch |
+|-------|----------|--------|
+| Shared EC2 | `/home/ec2-user/wt/<short-name>` from `origin/main` | `ai/quality-*` `ai/fix-*` `ai/feature-*` `ai/security-*` `docs/*` `fix/*` |
+| Local Mac | current workspace **or** `/Users/debabratanayak_1/Projects/wt/<name>` | same prefixes |
+| Kiro (do not use) | `/home/ec2-user/CivitasOne/wt/kiro-<topic>` | `kiro/<topic>` |
+
+Never edit uncommitted work on shared EC2 `main` (`/home/ec2-user/CivitasOne/civitasone-suite`). Treat `main` as read-only.
+
+## Hard rules
+
+- **Never commit to `main`/`master`.** Never push to them.
+- **Never `git reset --hard`** a worktree you do not exclusively own (including shared `main`). Sync with `git fetch && git merge --ff-only origin/main` (must fail, not discard, if dirty).
+- **Never `git add .` or `git add -A`.** Stage **explicit paths** only.
+- **Never guess PR numbers.** If unknown, omit from the commit message.
+- **Sub-agents must not** run `git add`, `commit`, `branch`, `checkout`, `push`, `stash`, or `reset`. Supervisor owns git.
+- **Commit only when the user explicitly asks** (user rule overrides AGENTS.md auto-commit for Cursor).
+- Do not force-push. Do not skip hooks. Do not amend pushed commits unless the user asked.
+
+## After the user asks to commit
+
+Verify typecheck/tests yourself (do not trust a sub-agent report). Conventional message: `type(scope): why`. Push only if the user asked; open PRs with `gh` only if asked.

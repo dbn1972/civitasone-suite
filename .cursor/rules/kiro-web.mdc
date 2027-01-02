@@ -1,0 +1,24 @@
+---
+description: Next.js screens — ui-kit, offline tables, no mock data, GIGW a11y
+globs: "apps/web/**/*.tsx,apps/web/**/*.ts"
+alwaysApply: false
+---
+
+# Web UI
+
+Read `.kiro/steering/structure.md` (page layout), `design-system.md`, and `accessibility.md`. Substantial UI: follow the 5-phase flow in `kiro-erp.mdc`.
+
+## Page pattern
+
+- Server Component loads via `getXxx()` in `apps/web/src/app/_data/loaders.ts` (`fetchJson` + `telemetryKey`) — **no direct DB**
+- List: `PageHeader` → StatGrid (4) → Card + client `DataTable` with `useSeededResource` (offline)
+- DataTable: sortable, filterable, `pageSize: 15`, exportable
+- `@civitasone/ui-kit` + `apps/web/src/app/_components/ds/` only — no one-off component kits
+- **No mock data** (`const rows = [...]` on production screens is a UAT blocker)
+- Every control has a handler or `Link` — no dead `<button>`
+- Maker-checker: `ActionButton` + ConfirmDialog + reason where required
+- User identity from JWT claims, never hardcoded names
+
+## A11y (WCAG 2.2 AA / GIGW)
+
+Keyboard + visible labels + 4.5:1 contrast + `aria-live` for async status. Icon-only buttons need `aria-label`. See `.kiro/steering/accessibility.md`.
