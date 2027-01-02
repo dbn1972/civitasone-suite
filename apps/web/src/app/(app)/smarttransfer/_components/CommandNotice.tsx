@@ -9,7 +9,7 @@ export function CommandNotice({ cmd }: { cmd: StCommand }) {
     return (
       <div role="alert" data-accepted-phase="rejected" style={{ fontSize: 13, margin: "8px 0" }}>
         <span>{cmd.failure}</span>
-        <Button size="sm" variant="ghost" onClick={cmd.dismiss} style={{ marginLeft: 8 }}>
+        <Button size="sm" variant="ghost" onClick={cmd.dismiss} style={{ marginInlineStart: 8 }}>
           Dismiss
         </Button>
       </div>

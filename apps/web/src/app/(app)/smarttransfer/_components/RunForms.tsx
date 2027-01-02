@@ -81,7 +81,7 @@ export function NewScenarioButton({ cycles }: { cycles: Opt[] }) {
           </Button>
         </div>
         {lines.length > 0 && (
-          <ul aria-label="Vacancies in this scenario" style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+          <ul aria-label="Vacancies in this scenario" style={{ margin: 0, paddingInlineStart: 20, fontSize: 13 }}>
             {lines.map((l) => (
               <li key={l.postId}>
                 Post {formatShortId(l.postId)}: {l.vacancies} vacanc{l.vacancies === 1 ? "y" : "ies"}{" "}

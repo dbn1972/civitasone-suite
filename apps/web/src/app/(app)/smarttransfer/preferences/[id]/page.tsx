@@ -39,7 +39,7 @@ export default async function PreferenceDetailPage(props: { params: Promise<{ id
         {items.length === 0 ? (
           <p style={{ margin: 0, fontSize: 13, color: "var(--ink2)" }}>No posts are recorded on this list.</p>
         ) : (
-          <ol aria-label="Posts in order of preference" style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+          <ol aria-label="Posts in order of preference" style={{ margin: 0, paddingInlineStart: 20, fontSize: 13 }}>
             {items.map((i) => (
               <li key={`${i.rank}-${i.postId}`}>Post {formatShortId(i.postId)}</li>
             ))}

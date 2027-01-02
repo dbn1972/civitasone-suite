@@ -52,7 +52,7 @@ export function RankEditor({ postIds, onChange, error }: { postIds: string[]; on
       {postIds.length === 0 ? (
         <p style={{ fontSize: 13, color: "var(--ink2)", margin: 0 }}>No posts yet. Add the posts in order of preference.</p>
       ) : (
-        <ol aria-label="Posts in order of preference" style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <ol aria-label="Posts in order of preference" style={{ margin: 0, paddingInlineStart: 20, display: "grid", gap: 6 }}>
           {postIds.map((id, i) => (
             <li key={id} style={{ fontSize: 13 }}>
               <span>Choice {i + 1}: post {formatShortId(id)}</span>{" "}

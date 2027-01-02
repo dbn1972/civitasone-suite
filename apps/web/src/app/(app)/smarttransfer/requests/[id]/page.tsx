@@ -60,7 +60,7 @@ export default async function RequestDetailPage(props: { params: Promise<{ id: s
               <StatusPill status={el.eligible ? "eligible" : "ineligible"} /> as of {fmtDateTime(el.asOf)}
             </p>
             {el.reasons.length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+              <ul style={{ margin: 0, paddingInlineStart: 20, fontSize: 13 }}>
                 {el.reasons.map((code) => (
                   <li key={code}>{humanize(code)}</li>
                 ))}
