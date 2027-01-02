@@ -144,13 +144,24 @@ function envelope(payload: unknown, overrides: Partial<CommandEnvelope<unknown>>
   };
 }
 
+/**
+ * A future effective date derived from the clock. The consumer rejects
+ * EFFECTIVE_DATE_IN_PAST against real UTC "today", so a hard-coded calendar date
+ * is a time bomb (the previous literal "2027-01-01" expired on 2027-01-02).
+ */
+const FUTURE_EFFECTIVE_FROM = (() => {
+  const d = new Date();
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.toISOString().slice(0, 10);
+})();
+
 function validPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     requestId: "billing-req-001",
     productId: PRODUCT_ID,
     requestedRateMinor: "125000",
     currency: "INR",
-    effectiveFrom: "2027-01-01",
+    effectiveFrom: FUTURE_EFFECTIVE_FROM,
     reason: "annual repricing",
     ...overrides,
   };
