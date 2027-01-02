@@ -12,6 +12,9 @@ import { cache } from "../../shared/infra.js";
 import { writeAudit } from "../../shared/audit.js";
 import { COMMANDS } from "../../topics.js";
 import * as repo from "./repo.js";
+import { registerCommand } from "../../shared/handler.js";
+import { transition } from "../../shared/rows.js";
+import { cycles, type CycleRow } from "./schema.js";
 import { cycleCalendar } from "./validators.js";
 
 const log = pino({ name: "smarttransfer.movement.consumer" });
@@ -123,4 +126,16 @@ export function registerMovementConsumers(queue: Queue): void {
     }),
     { onOutcome: recordOutcome },
   );
+
+  // smarttransfer.cycle.open — draft -> open (guarded transition; audit in the same tx).
+  registerCommand(queue, COMMANDS.openCycle, {
+    schema: z.object({ id: z.string().uuid() }),
+    resourceType: "cycle",
+    resourceId: (p) => p.id,
+    handle: async (h, p) => {
+      await transition<CycleRow>(h.tx, cycles, p.id, h.tenantId, h.actorId, ["draft"], { status: "open" });
+      await h.audit({ action: "cycle.open", resourceType: "cycle", resourceId: p.id });
+      await cache.invalidate(cache.makeKey(h.tenantId, "cycle", p.id));
+    },
+  });
 }

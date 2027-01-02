@@ -54,6 +54,8 @@ const RLS_TABLES: Array<{ schema: string; table: string }> = [
   { schema: "smarttransfer", table: "joining_records" },
   { schema: "smarttransfer", table: "appeals" },
   { schema: "smarttransfer", table: "evidence" },
+  { schema: "smarttransfer", table: "draws" },
+  { schema: "smarttransfer", table: "order_sequences" },
   { schema: "_outbox", table: "messages" },
   { schema: "_inbox", table: "command_results" },
 ];

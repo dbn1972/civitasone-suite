@@ -10,6 +10,14 @@ import { cache, queue } from "./shared/infra.js";
 import { db, sqlClient } from "./shared/db.js";
 import { HttpError } from "./shared/context.js";
 import { cycleRoutes, commandStatusRoutes } from "./modules/movement/routes.js";
+import { requestRoutes } from "./modules/request/routes.js";
+import { preferenceRoutes } from "./modules/preference/routes.js";
+import { runRoutes } from "./modules/run/routes.js";
+import { assignmentRoutes } from "./modules/assignment/routes.js";
+import { orderRoutes } from "./modules/order/routes.js";
+import { relievingRoutes } from "./modules/relieving/routes.js";
+import { joiningRoutes } from "./modules/joining/routes.js";
+import { appealRoutes } from "./modules/appeal/routes.js";
 
 // Trust X-Forwarded-For only from internal peers (gateway / web tier), so req.ip is the real client and an
 // external caller cannot forge it. Same value as hrms-service INTERNAL_PROXY_TRUST. Deliberately not `true`.
@@ -55,6 +63,14 @@ export async function buildApp(): Promise<FastifyInstance> {
   registerSchemaErrorHandler(app, HttpError);
 
   await app.register(cycleRoutes);
+  await app.register(requestRoutes);
+  await app.register(preferenceRoutes);
+  await app.register(runRoutes);
+  await app.register(assignmentRoutes);
+  await app.register(orderRoutes);
+  await app.register(relievingRoutes);
+  await app.register(joiningRoutes);
+  await app.register(appealRoutes);
   await app.register(commandStatusRoutes);
 
   return app;
