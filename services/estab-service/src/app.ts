@@ -34,6 +34,7 @@ import { scanLinkRoutes } from "./modules/scan-link/routes.js";
 import { registerRoutes } from "./modules/register/routes.js";
 import { bookingRoutes } from "./modules/booking/routes.js";
 import { citizenLeaseRoutes } from "./modules/citizen-lease/routes.js";
+import { postRegisterRoutes } from "./modules/posts/routes.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -90,6 +91,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // mounted with their consumers (worker.ts) + tables (migrations 0050/0051).
   await app.register(bookingRoutes);
   await app.register(citizenLeaseRoutes);
+  await app.register(postRegisterRoutes);
 
   return app;
 }

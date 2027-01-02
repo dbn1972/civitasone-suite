@@ -29,6 +29,7 @@ import { registerBookingConsumers } from "./modules/booking/consumer.js";
 import { registerCitizenLeaseConsumers } from "./modules/citizen-lease/consumer.js";
 import { registerQuarterConsumers } from "./modules/quarters/consumer.js";
 import { registerFleetConsumers } from "./modules/fleet/consumer.js";
+import { registerPostRegisterConsumers } from "./modules/posts/consumer.js";
 
 const log = pino({ name: "estab-worker" });
 
@@ -72,6 +73,8 @@ registerQuarterConsumers(queue);
 // UAT FQ9 #17: fuel/trip logs, vehicle documents and driver roster were published by the fleet routes
 // (202) but no worker subscribed, so every one was dropped with queue_publish_no_subscribers.
 registerFleetConsumers(queue);
+// Post-register (sanctioned-strength control): proposals, maker-checker decisions, filled counts, rosters.
+registerPostRegisterConsumers(queue);
 
 await queue.start();
 const relay = startRelay(db, queue);

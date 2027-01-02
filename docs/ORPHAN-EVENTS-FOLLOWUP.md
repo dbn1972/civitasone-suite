@@ -80,3 +80,13 @@ Kept in the court-service PRODUCER_ONLY_ALLOWLIST so the contract gate stays gre
 - `court.allocation.transferred` (court-service): same three — notify the new officer and parties, re-list on the cause list, update the registry's assigned bench.
 - `court.allocation.recused` (court-service): notification of the recusal, cause-list re-listing, registry update.
 - `court.allocation.conflict_declared` is an honest audit/status fact (conflict-rule history); no consumer expected.
+
+### Estab post-register (sanctioned-strength control), 2027-01-02
+
+Kept in the PRODUCER_ONLY_ALLOWLIST so the contract gate stays green, but the first three are DEFERRED hand-offs, not "no consumer by design":
+- `estab.post.sanctioned` (estab-service, `posts.sanctioned_posts` create / temporary sanction): needs consumers in hrms-service (vacancy and recruitment-requisition feed), payroll-service (post-keyed pay-bill validation) and the budget side (post-based budget).
+- `estab.post.abolished` (estab-service): hrms-service must surface any incumbent of an abolished line for absorption or redeployment; payroll-service must stop keying pay to it.
+- `estab.post.revised` (estab-service, convert / upgrade / downgrade; carries `oldPostId` and `newPostId`): hrms-service must re-point incumbency to the successor line and payroll-service its post-keyed pay.
+- `estab.post_roster.point_changed` is an honest audit/status fact (reservation roster history); no consumer expected now.
+
+Related cross-service input that is NOT yet wired (no topic invented): the filled count per post is caller-supplied through `POST /v1/estab/post-register/posts/:id/filled-count` (`source: manual|hrms`). The follow-up is an hrms-service posting/incumbency signal (e.g. an `hrms.posting.incumbency_changed` event keyed by post number) consumed by estab-service to write `posts.post_filled_counts` with `source = hrms`.
