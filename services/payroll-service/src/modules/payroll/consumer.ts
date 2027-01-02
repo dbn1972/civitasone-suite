@@ -15,6 +15,8 @@ import { COMMANDS, EVENTS } from "../../topics.js";
 import { payrollPensioners } from "./schema.js";
 import * as repo from "./repo.js";
 import * as loansRepo from "../loans/repo.js";
+import { collectDueRecoveries, applyRecoveries } from "../advances/recovery.js";
+import type { Ex as AdvanceEx } from "../advances/repo.js";
 import * as lopRepo from "../integration/lop-repo.js";
 import { lopDeductionMinor, proratedPayMinor } from "../integration/lop-math.js";
 import { servicePeriodInMonth, structureEarningsMinor } from "./service-period.js";
@@ -2853,6 +2855,13 @@ async function processPayrollRun(
       if (lopDeduction > 0n) adHoc.push({ code: "LOP", name: "Loss of Pay", type: "deduction" as const, amountMinor: lopDeduction, lopDays, daysInMonth: Number(daysInMonth), notInServiceDays: notInServiceLopDays });
       if (emiTotal > 0n) adHoc.push({ code: "LOAN_EMI", name: "Loan EMI", type: "deduction" as const, amountMinor: emiTotal });
 
+      // Government advances (advances module): the schedule rows due in/before this period become ONE
+      // ADVANCE_RECOVERY deduction, subject to the same statutory / protected-net cap as LOAN_EMI. The rows
+      // are locked here and posted below for the amount the slip actually withheld.
+      const advanceDue = await collectDueRecoveries(tx as unknown as AdvanceEx, p.tenantId, emp.id, p.month);
+      const advanceDueTotal = advanceDue.reduce((sum, d) => sum + d.remainingMinor, 0n);
+      if (advanceDueTotal > 0n) adHoc.push({ code: "ADVANCE_RECOVERY", name: "Advance Recovery", type: "deduction" as const, amountMinor: advanceDueTotal });
+
       // P1: disburse recorded-but-dead earnings — pending/approved arrears,
       // approved bonus, approved reimbursements due by this month — as ad-hoc
       // EARNING components. Source rows are marked consumed after the slip is
@@ -3050,6 +3059,22 @@ async function processPayrollRun(
           status: newOutstanding <= 0n ? "closed" : "disbursed",
           updatedBy: msg.actorId,
         });
+      }
+
+      // Government advances: post what the slip ACTUALLY withheld (it may be trimmed by the protected-net
+      // floor); the unrecovered remainder stays pending and is collected by a later run.
+      if (advanceDue.length > 0) {
+        const appliedAdvance = result.deductions.find((d) => d.code === "ADVANCE_RECOVERY")?.amountMinor ?? 0n;
+        const applied = await applyRecoveries(tx as unknown as AdvanceEx, {
+          tenantId: p.tenantId, runId: p.id, actorId: msg.actorId, period: p.month, due: advanceDue, appliedMinor: appliedAdvance,
+        });
+        for (const a of applied) {
+          await enqueue(tx, {
+            topic: EVENTS.advanceRecovered, eventType: EVENTS.advanceRecovered,
+            tenantId: p.tenantId, actorId: msg.actorId, correlationId: msg.correlationId,
+            payload: { advanceId: a.advanceId, employeeId: emp.id, runId: p.id, period: p.month, principalMinor: a.principalMinor.toString(), interestMinor: a.interestMinor.toString(), closed: a.closed },
+          });
+        }
       }
 
       // C2: mark the consumed source rows so a concurrent/second run does NOT pay

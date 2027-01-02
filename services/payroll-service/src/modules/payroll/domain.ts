@@ -282,7 +282,7 @@ export function govtHraMinor(basicMinor: bigint, cityClass: CityClass, daRateBps
 }
 
 /** Deduction codes treated as "recovery" — subject to the protected-net floor. */
-const RECOVERY_CODES = new Set(["LOP", "LOAN_EMI", "ARREAR_RECOVERY"]);
+const RECOVERY_CODES = new Set(["LOP", "LOAN_EMI", "ARREAR_RECOVERY", "ADVANCE_RECOVERY"]);
 
 /**
  * Engagement-policy gate: whether an employee of this engagement type is paid
