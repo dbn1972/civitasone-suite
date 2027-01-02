@@ -21,6 +21,12 @@ import { NO_CONSUMER_BY_DESIGN, NO_CONSUMER_CATEGORY, NO_CONSUMER_DECISION_REF, 
  */
 export const PRODUCER_ONLY_ALLOWLIST: Record<string, string> = {
   ...NO_CONSUMER_BY_DESIGN,
+  // payroll-service: government loans & advances, and employee claims (feat/payroll-loans-claims).
+  "payroll.advance.sanctioned": `${NO_CONSUMER_CATEGORY} — 2027-01-02 — advance sanctioned audit/status fact in the loans-and-advances sanction history (the maker-checker outcome); no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "payroll.claim.sanctioned": `${NO_CONSUMER_CATEGORY} — 2027-01-02 — claim sanctioned audit/status fact in the employee-claims sanction history (the maker-checker outcome); no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
+  "payroll.advance.disbursed": `PLANNED — 2027-01-02 — advance disbursed is a hand-off event: the finance-service consumer that books the advance disbursement (employee advance receivable) is DEFERRED, not absent by design; tracked in docs/ORPHAN-EVENTS-FOLLOWUP.md (payroll loans & claims section)`,
+  "payroll.advance.recovered": `PLANNED — 2027-01-02 — advance recovered is a hand-off event (one per advance per payroll run): the finance-service consumer that clears the employee advance receivable against the salary recovery is DEFERRED, not absent by design; tracked in docs/ORPHAN-EVENTS-FOLLOWUP.md (payroll loans & claims section)`,
+  "payroll.claim.payment_recorded": `PLANNED — 2027-01-02 — claim payment recorded is a hand-off event: the employee notification and the finance-service reimbursement booking consumers are DEFERRED, not absent by design; the payment itself already flows through payroll.payroll_reimbursements into the run; tracked in docs/ORPHAN-EVENTS-FOLLOWUP.md (payroll loans & claims section)`,
   "project.dpr.transitioned": `${NO_CONSUMER_CATEGORY} — 2026-10-07 — dpr transitioned audit/status fact in the project lifecycle history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
   "project.escalation.actioned": `${NO_CONSUMER_CATEGORY} — 2026-10-07 — escalation actioned audit/status fact in the project lifecycle history; no business consumer expected — ${NO_CONSUMER_DECISION_REF}`,
   // DEF-49 (PR #2759): terminal audit/status facts of the physical-verification maker-checker. Their user-facing

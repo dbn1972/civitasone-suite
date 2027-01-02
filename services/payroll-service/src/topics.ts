@@ -129,6 +129,20 @@ export const COMMANDS = {
   payGroupSettingsSet:    "payroll.paygroup.settings.set",
   pensionerSetStatus:     "payroll.pensioner.set_status",
   salaryRevisionDecide:   "payroll.salary_revision.decide",
+  // Government loans & advances (advances module): application, maker-checker sanction, disbursal, foreclosure.
+  advanceApply:           "payroll.advance.apply",
+  advanceSanction:        "payroll.advance.sanction",
+  advanceReject:          "payroll.advance.reject",
+  advanceDisburse:        "payroll.advance.disburse",
+  advanceForeclose:       "payroll.advance.foreclose",
+  advanceTypeSet:         "payroll.advance_type.set",
+  // Employee claims (claims module): LTC / medical / CEA / TA-DA.
+  claimSubmit:            "payroll.claim.submit",
+  claimVerify:            "payroll.claim.verify",
+  claimSanction:          "payroll.claim.sanction",
+  claimReject:            "payroll.claim.reject",
+  claimRecordPayment:     "payroll.claim.record_payment",
+  claimRuleSet:           "payroll.claim_rule.set",
 } as const;
 
 export const EVENTS = {
@@ -171,6 +185,12 @@ export const EVENTS = {
   bankFileSigningUpdated: "payroll.bank_file_signing.updated",
   letterheadUpserted:     "payroll.letterhead.upserted",
   returnFilingRecorded:   "payroll.return_filing.recorded",
+  advanceSanctioned:      "payroll.advance.sanctioned",
+  advanceDisbursed:       "payroll.advance.disbursed",
+  /** One per advance per payroll run that took a recovery instalment from salary. */
+  advanceRecovered:       "payroll.advance.recovered",
+  claimSanctioned:        "payroll.claim.sanctioned",
+  claimPaymentRecorded:   "payroll.claim.payment_recorded",
 } as const;
 
 export const CONSUMED_EVENTS = {
